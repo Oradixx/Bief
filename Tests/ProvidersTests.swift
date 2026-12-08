@@ -1,7 +1,7 @@
 // Tests du moteur sur de faux clients écrits dans un dossier temporaire : aucun compte réel n'est interrogé.
 //
-//   swiftc -swift-version 6 -parse-as-library Sources/Providers.swift Tests/ProvidersTests.swift \
-//     -o /tmp/providers-tests && /tmp/providers-tests
+//   swiftc -swift-version 6 -target arm64-apple-macos13.0 -parse-as-library Sources/Providers.swift \
+//     Tests/ProvidersTests.swift -o /tmp/providers-tests && /tmp/providers-tests
 
 import Foundation
 
@@ -152,6 +152,7 @@ struct ProvidersTests {
         let value = reading(Provider.kiro.probe(at: fake(usage: usage), timeout: 10))
         check(value?.plan == "Kiro Free" && value?.limits.map(\.used) == [25, 10], "Kiro")
         check(value?.limits.last?.reset != nil, "date Kiro")
+        check(value?.limits.map(\.id) == ["bonus.essai", "plan"], "identifiants Kiro stables")
         check(Provider.kiro.probe(at: fake(account: #"{"account":null}"#, usage: ""), timeout: 10) == .signedOut,
               "Kiro déconnecté")
         check(failed(Provider.kiro.probe(at: fake(version: "3.3.9", usage: usage), timeout: 10)), "Kiro trop ancien")
@@ -170,6 +171,8 @@ struct ProvidersTests {
         let out = fake(usage: "echo 'Error: Please sign in to view account usage.' >&2; exit 1")
         check(Provider.antigravity.probe(at: out, timeout: 10) == .signedOut, "Antigravity déconnecté")
         check(failed(Provider.antigravity.probe(at: fake(usage: "exit 1"), timeout: 10)), "Antigravity en panne")
+        let proxy = fake(usage: "echo 'Error: 407 Proxy Authentication Required; not signed in to proxy (optional)' >&2; exit 1")
+        check(failed(Provider.antigravity.probe(at: proxy, timeout: 10)), "Antigravity : un proxy n'est pas une déconnexion")
         check(failed(Provider.antigravity.probe(at: fake(version: "1.5.21", usage: usage), timeout: 10)),
               "Antigravity trop ancien : aucune commande ambiguë")
     }

@@ -304,7 +304,6 @@ private func probeKiro(_ session: Session) throws -> ProbeResult {
 func kiroReading(_ text: String) -> ProbeResult {
     var plan: String?, reset: Date?
     var limits: [Quota] = []
-    var bonuses = 0
     for raw in stripANSI(text).split(whereSeparator: \.isNewline) {
         let line = raw.trimmingCharacters(in: .whitespaces)
         if let found = groups(line, #"resets on (\d{4}-\d{2}-\d{2})(?:\s*\|\s*(.+))?"#) {
@@ -312,8 +311,10 @@ func kiroReading(_ text: String) -> ProbeResult {
             plan = found[1].isEmpty ? plan : found[1].trimmingCharacters(in: .whitespaces).capitalized
         } else if let found = groups(line, #"^(.+?): ([\d.]+)/([\d.]+) credits used"#),
                   let used = Double(found[1]), let total = Double(found[2]), total > 0 {
-            bonuses += 1
-            limits.append(Quota(id: "bonus.\(bonuses)", title: "Bonus \(found[0])", used: clamp(used / total * 100),
+            // Identifiant tiré du nom : l'historique ne change pas de série quand un autre bonus expire.
+            var id = "bonus." + slug(found[0])
+            while limits.contains(where: { $0.id == id }) { id += "+" }
+            limits.append(Quota(id: id, title: "Bonus \(found[0])", used: clamp(used / total * 100),
                                 reset: nil, weekly: false))
         } else if let found = groups(line, #"^Credits \(([\d.]+) of ([\d.]+) covered in plan\)"#),
                   let used = Double(found[0]), let total = Double(found[1]), total > 0 {
@@ -335,11 +336,12 @@ private func probeAntigravity(_ session: Session) throws -> ProbeResult {
     }
     let output = try session.run(["usage"])
     if output.status == 0 { return antigravityReading(output.out) }
-    let text = (output.out + "\n" + output.err).lowercased()
-    if ["please sign in", "not signed in", "not logged in", "authentication required"].contains(where: text.contains) {
+    // Phrases entières : « Proxy Authentication Required », par exemple, n'est pas une déconnexion.
+    let text = output.out + "\n" + output.err
+    if ["Please sign in to view account usage", "Error: authentication required. Run"].contains(where: text.contains) {
         return .signedOut
     }
-    if output.status == 2, text.contains("api key") || text.contains("api_key") {
+    if output.status == 2, text.contains("API key") || text.contains("API_KEY") {
         return .available(Reading(plan: "Clé API", limits: []))
     }
     return .failed("Quota Antigravity momentanément indisponible.")

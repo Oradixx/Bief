@@ -4,7 +4,7 @@ Retrouve les quotas de tes assistants IA dans la barre des menus de macOS. Chois
 
 ## Installer la première version
 
-Cette édition se compile sur ton Mac avec les outils de développement d’Apple. Prévois macOS 13 ou ultérieur sur un Mac Apple Silicon ou Intel. L’installation de M5Bar se fait dans ton dossier Applications personnel.
+Cette édition se compile sur ton Mac avec les outils de développement d’Apple (Swift 5.9 ou ultérieur). Le binaire cible macOS 13 ou ultérieur sur un Mac Apple Silicon ou Intel. L’installation de M5Bar se fait dans ton dossier Applications personnel.
 
 1. [Télécharge les sources](https://github.com/Oradixx/M5Bar/releases/latest) et décompresse l’archive.
 2. Ouvre **Install.command** depuis le dossier décompressé. Si les outils Apple manquent, le script propose leur installation. Relance-le quand elle est terminée.
@@ -27,8 +27,8 @@ Si Finder refuse d’ouvrir le script téléchargé, tu peux consulter son conte
 | Claude | Claude Code |
 | Codex | Codex CLI |
 | GitHub Copilot | GitHub CLI |
-| Kiro | Kiro CLI |
-| Antigravity | Antigravity CLI |
+| Kiro | Kiro CLI 3.4 ou ultérieur |
+| Antigravity | Antigravity CLI 1.5.22 ou ultérieur |
 | Mistral Vibe | Vibe et son app-server |
 
 La recherche initiale vérifie la présence des clients. **Suivre le quota** autorise ensuite M5Bar à interroger le client choisi. Si la session doit être ouverte, **Se connecter…** lance le parcours officiel dans Terminal. La connexion existante sert quand elle est déjà valide. Pour un client installé à un emplacement inhabituel, choisis **Choisir l’exécutable…** dans son menu.
