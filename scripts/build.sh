@@ -50,7 +50,7 @@ for arch in arm64 x86_64; do
   echo "Compilation $arch…"
   mkdir "$stage/$arch"
   ZERO_AR_DATE=1 xcrun --sdk macosx swiftc -O -whole-module-optimization -swift-version 5 -parse-as-library \
-    -module-name M5Bar -module-cache-path "$stage/modules" -file-prefix-map "$ROOT=." \
+    -module-name M5Bar -file-prefix-map "$ROOT=." \
     -target "$arch-apple-macos13.0" -o "$stage/$arch/M5Bar" "${sources[@]}"
 done
 lipo -create "$stage/arm64/M5Bar" "$stage/x86_64/M5Bar" -output "$app/Contents/MacOS/M5Bar"
