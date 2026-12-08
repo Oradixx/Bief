@@ -21,7 +21,10 @@ class Bief < Formula
   end
 
   def caveats
-    "Run bief to open the menu bar app and choose your providers."
+    <<~EOS
+      Launch Bief with the bief command, including after restarting your Mac.
+      Quit Bief before upgrading it or switching installation methods.
+    EOS
   end
 
   test do

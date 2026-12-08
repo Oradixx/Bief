@@ -10,14 +10,14 @@ Retrouve les quotas de tes assistants IA dans la barre des menus de macOS. Chois
 
 ## Installer Bief
 
-Choisis l’une des deux méthodes ci-dessous. Toutes deux sont gratuites et compilent la même app sur ton Mac. Bief cible macOS 13 ou ultérieur (Apple Silicon et Intel) et demande les outils de développement d’Apple avec Swift 5.9 ou ultérieur.
+Choisis l’une des deux méthodes ci-dessous. Toutes deux sont gratuites et compilent la même app sur ton Mac. Bief cible macOS 13 ou ultérieur (Apple Silicon et Intel) et demande les outils de développement d’Apple avec Swift 5.9 ou ultérieur. La première compilation peut prendre quelques minutes.
 
 ### Depuis le Finder
 
 **[Télécharger Bief 0.2.0 pour macOS (ZIP à compiler)][archive-macos]**
 
 1. Décompresse l’archive et ouvre **Install.command**. Si les outils Apple manquent, accepte leur installation, puis relance **Install.command**. Apple peut demander un compte administrateur.
-2. Le script installe **Bief.app** dans ton dossier Applications personnel et l’ouvre. Si Finder bloque le script, ouvre Terminal dans le dossier décompressé et lance `bash Install.command`.
+2. Le script installe **Bief.app** dans ton dossier Applications personnel et l’ouvre. macOS peut bloquer le double-clic sur un script téléchargé. Dans ce cas, tu peux consulter **Install.command** dans un éditeur de texte. Ouvre ensuite Terminal, tape `bash` suivi d’un espace, glisse **Install.command** dans la fenêtre et appuie sur **Entrée**.
 
 Pour mettre Bief à jour, quitte l’app et relance l’installeur de la nouvelle version. Pour la désinstaller, quitte-la puis supprime `~/Applications/Bief.app`.
 
@@ -31,11 +31,11 @@ brew install oradixx/bief/bief
 bief
 ~~~
 
-La première commande est nécessaire une seule fois. La commande `bief` ouvre l’app depuis le dossier géré par Homebrew. Si les outils Apple manquent, lance `xcode-select --install`, attends la fin de leur installation, puis reprends la commande `brew install`.
+La première commande est nécessaire une seule fois. La commande `bief` ouvre l’app depuis le dossier géré par Homebrew. Après un redémarrage, relance-la avec cette même commande. Si les outils Apple manquent, lance `xcode-select --install`, attends la fin de leur installation, puis reprends la commande `brew install`.
 
 Pour mettre à jour, quitte Bief, lance `brew update` puis `brew upgrade oradixx/bief/bief` et rouvre `bief`. Pour désinstaller, quitte Bief et lance `brew uninstall oradixx/bief/bief`. Si Homebrew indique qu’une ancienne version est encore présente, `brew uninstall --force oradixx/bief/bief` retire toutes les versions de Bief installées par Homebrew.
 
-Les deux méthodes partagent les mêmes réglages et le même historique. Si tu passes de l’une à l’autre, quitte et désinstalle l’ancienne copie avant d’ouvrir la nouvelle.
+Les deux méthodes partagent les mêmes réglages, paiements et relevés. Utilise une seule copie à la fois pour éviter que deux processus écrivent dans le même historique. Si tu changes de méthode, quitte et désinstalle l’ancienne copie avant de lancer la nouvelle. Cela vaut aussi pour `~/Applications/M5Bar Public.app` si tu passes directement de cette ancienne édition publique à Homebrew.
 
 ### À la première ouverture
 
@@ -62,7 +62,7 @@ Déplie le suivi sous un fournisseur pour retrouver son historique et renseigner
 
 [Revue du parcours de première utilisation](docs/premier-lancement.md) · [Crédits des pictogrammes](Notices/README.md)
 
-Si tu utilisais **M5Bar Public**, quitte-la avant de lancer l’installeur. Bief reprend les réglages, le budget et l’historique de cette édition. Les fichiers locaux de cette édition se trouvent dans `~/Library/Application Support/io.github.oradixx.M5Bar/`. Les choix de fournisseurs sont enregistrés dans les préférences macOS de l’application.
+Si tu utilisais **M5Bar Public**, quitte-la avant de lancer l’installeur. Bief reprend les réglages, le budget et l’historique de cette édition. Les fichiers locaux de cette édition se trouvent dans `~/Library/Application Support/io.github.oradixx.M5Bar/`. Les choix de fournisseurs sont enregistrés dans `~/Library/Preferences/io.github.oradixx.M5Bar.plist`. Désinstaller l’app conserve ces données pour une réinstallation.
 
 ## Construire et vérifier
 
@@ -80,6 +80,6 @@ Les vérifications des fournisseurs, du budget et du premier lancement utilisent
 bash Tests/check.sh
 ~~~
 
-Pour publier une nouvelle version, mets d’abord son ZIP d’installation en ligne. Reporte ensuite son URL et son SHA-256 dans [la formule Homebrew](Formula/bief.rb) et actualise le lien de téléchargement de ce README. Un ZIP déjà publié doit garder la même empreinte pour les installations existantes.
+Pour publier une nouvelle version, mets d’abord son ZIP d’installation en ligne. Reporte ensuite son URL et son SHA-256 dans [la formule Homebrew](Formula/bief.rb) et actualise le lien de téléchargement de ce README. Avant de publier la formule, vérifie les versions, les liens et l’empreinte sur le ZIP de la release avec `bash Tests/check-homebrew.sh chemin/vers/Bief-VERSION-installation.zip`. Conserve chaque archive publiée à l’identique.
 
 [archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.2.0/Bief-0.2.0-installation.zip
