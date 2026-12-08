@@ -1,0 +1,36 @@
+class Bief < Formula
+  desc "Monitor AI subscription quotas in the macOS menu bar"
+  homepage "https://github.com/Oradixx/Bief"
+  url "https://github.com/Oradixx/Bief/releases/download/v0.2.0/Bief-0.2.0-installation.zip"
+  version "0.2.0"
+  sha256 "874c5a8e2bb1f93464765f425c85a6336c64f4cc9c172a23a6b192b60c4352eb"
+
+  depends_on macos: :ventura
+
+  def install
+    swift = Utils.safe_popen_read("/usr/bin/xcrun", "swiftc", "-version")[/Swift version (\d+(?:\.\d+)+)/, 1]
+    odie "Bief requires Swift 5.9 or later. Update the Apple Command Line Tools." if !swift || Version.new(swift) < "5.9"
+
+    system "/bin/bash", "scripts/build.sh", libexec/"Bief.app"
+    (bin/"bief").write <<~SH
+      #!/bin/sh
+      exec /usr/bin/open "#{opt_libexec}/Bief.app"
+    SH
+    chmod 0755, bin/"bief"
+  end
+
+  def caveats
+    "Run bief to open the menu bar app and choose your providers."
+  end
+
+  test do
+    app = libexec/"Bief.app"
+    assert_path_exists app/"Contents/MacOS/Bief"
+    plist = app/"Contents/Info.plist"
+    assert_predicate bin/"bief", :executable?
+    assert_equal "io.github.oradixx.M5Bar", Utils.safe_popen_read(
+      "/usr/bin/plutil", "-extract", "CFBundleIdentifier", "raw", "-o", "-", plist
+    ).strip
+    system "/usr/bin/codesign", "--verify", "--strict", app
+  end
+end

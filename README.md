@@ -6,21 +6,34 @@ Retrouve les quotas de tes assistants IA dans la barre des menus de macOS. Chois
 
 ## Installer Bief
 
-Cette édition se compile sur ton Mac avec les outils de développement d’Apple (Swift 5.9 ou ultérieur). Le binaire cible macOS 13 ou ultérieur sur un Mac Apple Silicon ou Intel. Bief s’installe dans ton dossier Applications personnel. Si les outils de développement manquent, leur installeur Apple peut demander un compte administrateur.
+Choisis l’une des deux méthodes ci-dessous. Toutes deux sont gratuites et compilent la même app sur ton Mac. Bief cible macOS 13 ou ultérieur (Apple Silicon et Intel) et demande les outils de développement d’Apple avec Swift 5.9 ou ultérieur.
 
-1. [Télécharge les sources](https://github.com/Oradixx/Bief/releases/latest) et décompresse l’archive.
-2. Ouvre **Install.command** depuis le dossier décompressé. Si les outils Apple manquent, le script propose leur installation. Relance-le quand elle est terminée.
-3. À l’ouverture de Bief, choisis **Suivre le quota** à côté d’un client détecté. Tu retrouveras ensuite Bief dans la barre des menus, en haut de ton écran.
+### Depuis le Finder
 
-Si tu utilises déjà Git et préfères le Terminal :
+**[Télécharger Bief 0.2.0 pour macOS (ZIP à compiler)](https://github.com/Oradixx/Bief/releases/download/v0.2.0/Bief-0.2.0-installation.zip)**
+
+1. Décompresse l’archive et ouvre **Install.command**. Si les outils Apple manquent, accepte leur installation, puis relance **Install.command**. Apple peut demander un compte administrateur.
+2. Le script installe **Bief.app** dans ton dossier Applications personnel et l’ouvre. Si Finder bloque le script, ouvre Terminal dans le dossier décompressé et lance `bash Install.command`.
+
+Pour mettre Bief à jour, quitte l’app et relance l’installeur de la nouvelle version. Pour la désinstaller, quitte-la puis supprime `~/Applications/Bief.app`.
+
+### Avec Homebrew
+
+Si tu utilises déjà [Homebrew](https://brew.sh/), ajoute le dépôt de Bief et installe sa formule :
 
 ~~~sh
-git clone https://github.com/Oradixx/Bief.git
-cd Bief
-bash Install.command
+brew tap oradixx/bief https://github.com/Oradixx/Bief.git
+brew install oradixx/bief/bief
+bief
 ~~~
 
-Si Finder refuse d’ouvrir le script téléchargé, ouvre Terminal dans le dossier décompressé, consulte le script puis lance `bash Install.command`. Pour mettre l’app à jour, quitte Bief et relance l’installeur de la nouvelle version. Pour la désinstaller, quitte-la puis supprime l’application installée.
+La première commande est nécessaire une seule fois. La commande `bief` ouvre l’app depuis le dossier géré par Homebrew. Si les outils Apple manquent, lance `xcode-select --install`, attends la fin de leur installation, puis reprends la commande `brew install`.
+
+Pour mettre à jour, quitte Bief, lance `brew update` puis `brew upgrade oradixx/bief/bief` et rouvre `bief`. Pour désinstaller, quitte Bief et lance `brew uninstall oradixx/bief/bief`. Les deux méthodes partagent les mêmes réglages et le même historique. Si tu passes de l’une à l’autre, quitte et désinstalle l’ancienne copie avant d’ouvrir la nouvelle.
+
+### À la première ouverture
+
+Dans **Tes fournisseurs**, clique sur **Suivre le quota** à côté d’un client détecté. L’icône apparaît dans la barre des menus. [Voir l’écran de configuration](docs/premier-lancement.png).
 
 ## Connecter un fournisseur
 
