@@ -4,7 +4,7 @@
 
 Retrouve les quotas de tes assistants IA dans la barre des menus de macOS. Choisis un fournisseur principal : l’icône affiche sa limite la plus consommée. Sept segments indiquent un quota hebdomadaire. Les autres périodes, dont la fenêtre de cinq heures, utilisent un arc continu. Un clic affiche la période exacte, le pourcentage et le prochain renouvellement quand le fournisseur le communique.
 
-**[Télécharger le ZIP pour macOS](https://github.com/Oradixx/Bief/releases/download/v0.2.0/Bief-0.2.0-installation.zip)** · **[Installer avec Homebrew](#avec-homebrew)**
+**[Télécharger le ZIP pour macOS][archive-macos]** · **[Installer avec Homebrew](#avec-homebrew)**
 
 <img src="docs/apercu-bief.png" alt="Jauge et panneau Bief avec des données de démonstration : Claude à 24 % sur cinq heures et 63 % sur la semaine." width="380">
 
@@ -14,7 +14,7 @@ Choisis l’une des deux méthodes ci-dessous. Toutes deux sont gratuites et com
 
 ### Depuis le Finder
 
-**[Télécharger Bief 0.2.0 pour macOS (ZIP à compiler)](https://github.com/Oradixx/Bief/releases/download/v0.2.0/Bief-0.2.0-installation.zip)**
+**[Télécharger Bief 0.2.0 pour macOS (ZIP à compiler)][archive-macos]**
 
 1. Décompresse l’archive et ouvre **Install.command**. Si les outils Apple manquent, accepte leur installation, puis relance **Install.command**. Apple peut demander un compte administrateur.
 2. Le script installe **Bief.app** dans ton dossier Applications personnel et l’ouvre. Si Finder bloque le script, ouvre Terminal dans le dossier décompressé et lance `bash Install.command`.
@@ -23,7 +23,7 @@ Pour mettre Bief à jour, quitte l’app et relance l’installeur de la nouvell
 
 ### Avec Homebrew
 
-Si tu utilises déjà [Homebrew](https://brew.sh/), ajoute le dépôt de Bief et installe sa formule :
+Si tu utilises déjà [Homebrew](https://brew.sh/) sur une [version de macOS prise en charge](https://docs.brew.sh/Support-Tiers), ajoute le dépôt de Bief et installe sa formule :
 
 ~~~sh
 brew tap oradixx/bief https://github.com/Oradixx/Bief.git
@@ -77,3 +77,7 @@ Les vérifications des fournisseurs, du budget et du premier lancement utilisent
 ~~~sh
 bash Tests/check.sh
 ~~~
+
+Pour publier une nouvelle version, mets d’abord son ZIP d’installation en ligne. Reporte ensuite son URL et son SHA-256 dans [la formule Homebrew](Formula/bief.rb) et actualise le lien de téléchargement de ce README. Un ZIP déjà publié doit garder la même empreinte pour les installations existantes.
+
+[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.2.0/Bief-0.2.0-installation.zip
