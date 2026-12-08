@@ -33,7 +33,9 @@ bief
 
 La première commande est nécessaire une seule fois. La commande `bief` ouvre l’app depuis le dossier géré par Homebrew. Si les outils Apple manquent, lance `xcode-select --install`, attends la fin de leur installation, puis reprends la commande `brew install`.
 
-Pour mettre à jour, quitte Bief, lance `brew update` puis `brew upgrade oradixx/bief/bief` et rouvre `bief`. Pour désinstaller, quitte Bief et lance `brew uninstall oradixx/bief/bief`. Les deux méthodes partagent les mêmes réglages et le même historique. Si tu passes de l’une à l’autre, quitte et désinstalle l’ancienne copie avant d’ouvrir la nouvelle.
+Pour mettre à jour, quitte Bief, lance `brew update` puis `brew upgrade oradixx/bief/bief` et rouvre `bief`. Pour désinstaller, quitte Bief et lance `brew uninstall oradixx/bief/bief`. Si Homebrew indique qu’une ancienne version est encore présente, `brew uninstall --force oradixx/bief/bief` retire toutes les versions de Bief installées par Homebrew.
+
+Les deux méthodes partagent les mêmes réglages et le même historique. Si tu passes de l’une à l’autre, quitte et désinstalle l’ancienne copie avant d’ouvrir la nouvelle.
 
 ### À la première ouverture
 
