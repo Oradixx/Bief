@@ -24,7 +24,7 @@ Choose one of the two methods below. Both are free and compile the same app on y
 
 **[Download Bief 0.2.1 for macOS (ZIP to build)][archive-macos]**
 
-1. Unzip the archive and open **Install.command**. If Apple’s tools are missing, accept their installation (press **Return** at the installer’s French prompt), then run **Install.command** again. Apple may ask for an administrator account.
+1. Unzip the archive and open **Install.command**. If Apple’s tools are missing, accept their installation (**Install.command** asks in French; press **Return** to say yes), then run **Install.command** again. Apple may ask for an administrator account.
 2. The script installs **Bief.app** in your personal Applications folder and opens it.
 
 macOS may block double-clicking a downloaded script. In that case, you can read **Install.command** in a text editor first. Then open Terminal, type `bash` followed by a space, drag **Install.command** into the window and press **Return**.
@@ -100,7 +100,7 @@ The [first-run review](docs/premier-lancement.md) (in French) records the fricti
 
 ## License and credits
 
-No license has been chosen for Bief’s own code yet, so default copyright applies to it. Third-party material keeps its own terms.
+Bief’s code is available under the [MIT License](LICENSE), including the code in release 0.2.1. Third-party material keeps its own terms.
 
 Provider icons come from [OpenUsage](https://github.com/robinebers/openusage) and the [Mistral Vibe repository](https://github.com/mistralai/mistral-vibe). See [icon sources and notices](Notices/README.md). Bief is an independent app, not affiliated with or endorsed by these projects or providers. Names and logos belong to their owners.
 

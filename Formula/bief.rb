@@ -3,6 +3,7 @@ class Bief < Formula
   homepage "https://github.com/Oradixx/Bief"
   url "https://github.com/Oradixx/Bief/releases/download/v0.2.1/Bief-0.2.1-installation.zip"
   sha256 "42726b7d33ee606e62ffa14d8111477b14d50449458ac12a3468e712596e7cfa"
+  license "MIT"
 
   depends_on macos: :ventura
 
