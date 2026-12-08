@@ -2,14 +2,15 @@ class Bief < Formula
   desc "Monitor AI subscription quotas in the macOS menu bar"
   homepage "https://github.com/Oradixx/Bief"
   url "https://github.com/Oradixx/Bief/releases/download/v0.2.0/Bief-0.2.0-installation.zip"
-  version "0.2.0"
   sha256 "874c5a8e2bb1f93464765f425c85a6336c64f4cc9c172a23a6b192b60c4352eb"
 
   depends_on macos: :ventura
 
   def install
     swift = Utils.safe_popen_read("/usr/bin/xcrun", "swiftc", "-version")[/Swift version (\d+(?:\.\d+)+)/, 1]
-    odie "Bief requires Swift 5.9 or later. Update the Apple Command Line Tools." if !swift || Version.new(swift) < "5.9"
+    if !swift || Version.new(swift) < "5.9"
+      odie "Update the Apple Command Line Tools to build Bief with Swift 5.9 or later."
+    end
 
     system "/bin/bash", "scripts/build.sh", libexec/"Bief.app"
     (bin/"bief").write <<~SH

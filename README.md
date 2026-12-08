@@ -4,6 +4,10 @@
 
 Retrouve les quotas de tes assistants IA dans la barre des menus de macOS. Choisis un fournisseur principal : l’icône affiche sa limite la plus consommée. Sept segments indiquent un quota hebdomadaire. Les autres périodes, dont la fenêtre de cinq heures, utilisent un arc continu. Un clic affiche la période exacte, le pourcentage et le prochain renouvellement quand le fournisseur le communique.
 
+**[Télécharger le ZIP pour macOS](https://github.com/Oradixx/Bief/releases/download/v0.2.0/Bief-0.2.0-installation.zip)** · **[Installer avec Homebrew](#avec-homebrew)**
+
+<img src="docs/apercu-bief.png" alt="Jauge et panneau Bief avec des données de démonstration : Claude à 24 % sur cinq heures et 63 % sur la semaine." width="380">
+
 ## Installer Bief
 
 Choisis l’une des deux méthodes ci-dessous. Toutes deux sont gratuites et compilent la même app sur ton Mac. Bief cible macOS 13 ou ultérieur (Apple Silicon et Intel) et demande les outils de développement d’Apple avec Swift 5.9 ou ultérieur.
