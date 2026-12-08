@@ -56,6 +56,7 @@ done
 lipo -create "$stage/arm64/Bief" "$stage/x86_64/Bief" -output "$app/Contents/MacOS/Bief"
 
 cp Resources/Info.plist "$app/Contents/Info.plist"
+cp Resources/Bief.icns "$app/Contents/Resources/"
 cp "${logos[@]}" "$app/Contents/Resources/logos/"
 [ ${#data[@]} -eq 0 ] || cp "${data[@]}" "$app/Contents/Resources/"
 if [ ${#notices[@]} -gt 0 ]; then

@@ -20,7 +20,7 @@ p="$tmp/projet source"
 mkdir -p "$p/scripts" "$p/Sources" "$p/Resources/logos" "$p/Notices"
 cp "$ROOT/Install.command" "$p/"
 cp "$ROOT/scripts/build.sh" "$ROOT/scripts/package.sh" "$p/scripts/"
-cp "$ROOT/Resources/Info.plist" "$p/Resources/"
+cp "$ROOT/Resources/Info.plist" "$ROOT/Resources/Bief.icns" "$p/Resources/"
 cat > "$p/Sources/App.swift" <<'SWIFT'
 import SwiftUI
 @main struct BiefApp: App { var body: some Scene { MenuBarExtra("test") { Text(origine()) } } }
@@ -70,6 +70,8 @@ for arch in arm64 x86_64; do
 done
 [ "$(plutil -extract CFBundleIdentifier raw -o - "$dest/Contents/Info.plist")" = io.github.oradixx.M5Bar ] || fail "identifiant"
 [ "$(plutil -extract CFBundleExecutable raw -o - "$dest/Contents/Info.plist")" = Bief ] || fail "nom de l'exécutable"
+[ "$(plutil -extract CFBundleIconFile raw -o - "$dest/Contents/Info.plist")" = Bief.icns ] || fail "icône déclarée"
+cmp "$p/Resources/Bief.icns" "$dest/Contents/Resources/Bief.icns" || fail "icône absente ou modifiée"
 [ -f "$dest/Contents/Resources/logos/essai.svg" ] && [ -f "$dest/Contents/Resources/Notices/essai.txt" ] || fail "ressources"
 codesign --verify --deep --strict "$dest" || fail "signature"
 if grep -aqF -e "$tmp" -e /Users/ "$bin"; then fail "chemin de la machine dans le binaire"; fi

@@ -48,7 +48,7 @@ struct ProviderLogo: View {
                let image = NSImage(contentsOf: url) {
                 Image(nsImage: image).renderingMode(.template).resizable().aspectRatio(contentMode: .fit)
             } else {
-                Image(systemName: provider == .mistral ? "m.square" : "k.square")
+                Image(systemName: provider == .kiro ? "k.square" : "circle.dashed")
                     .resizable().aspectRatio(contentMode: .fit)
             }
         }

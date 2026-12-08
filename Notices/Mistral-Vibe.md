@@ -1,0 +1,1 @@
+- Mistral Vibe uses the icon from the [official Vibe repository](https://github.com/mistralai/mistral-vibe/blob/0634fdb8368ad71b1f52597c2ad82339f5163d87/distribution/zed/icons/mistral_vibe.svg). See the [Apache 2.0 notice](Mistral-Vibe-Apache-2.0.txt). Mistral Vibe branding belongs to Mistral AI.

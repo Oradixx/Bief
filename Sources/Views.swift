@@ -36,6 +36,19 @@ struct ConnectionsView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(2)
             }
             Divider()
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Tu cherches un outil ou un skill ?")
+                    .font(.subheadline)
+                HStack(spacing: 14) {
+                    Link(destination: URL(string: "https://oradixx.github.io/AI-library/")!) {
+                        Label("Explorer AI Library", systemImage: "arrow.up.right")
+                    }
+                    Link(destination: URL(string: "https://oradixx.github.io/AI-library/#rayon=Skills")!) {
+                        Label("Voir les skills", systemImage: "arrow.up.right")
+                    }
+                }
+                .font(.caption)
+            }
             if let error = accounts.actionError {
                 Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
