@@ -1,29 +1,41 @@
 # Bief
 
-**Vos quotas IA en un coup d’œil.**
+**Your AI quotas at a glance.**
 
-Retrouve les quotas de tes assistants IA dans la barre des menus de macOS. Choisis un fournisseur principal : l’icône affiche sa limite la plus consommée. Sept segments indiquent un quota hebdomadaire. Les autres périodes, dont la fenêtre de cinq heures, utilisent un arc continu. Un clic affiche la période exacte, le pourcentage et le prochain renouvellement quand le fournisseur le communique.
+[![Download for macOS](https://img.shields.io/badge/Download_for_macOS-2ea44f?style=for-the-badge)][archive-macos]
 
-**[Télécharger le ZIP pour macOS][archive-macos]** · **[Installer avec Homebrew](#avec-homebrew)**
+Free · ZIP that builds on your Mac · macOS 13 or later · or [install with Homebrew](#with-homebrew)
 
-<img src="docs/apercu-bief.png" alt="Jauge et panneau Bief avec des données de démonstration : Claude à 24 % sur cinq heures et 63 % sur la semaine." width="380">
+[Install](#install) · [Providers](#connect-a-provider) · [Privacy](#budget-and-privacy) · [Build](#build-and-test) · [License](#license-and-credits)
 
-## Installer Bief
+Bief shows the quotas of your AI assistants in the macOS menu bar. Pick a main provider and the icon shows its most used limit. Seven segments mean a weekly quota. Other periods, including the five-hour window, use a continuous arc. Click the icon to see the exact period, the percentage and the next reset when the provider reports it.
 
-Choisis l’une des deux méthodes ci-dessous. Toutes deux sont gratuites et compilent la même app sur ton Mac. Bief cible macOS 13 ou ultérieur (Apple Silicon et Intel) et demande les outils de développement d’Apple avec Swift 5.9 ou ultérieur. La première compilation peut prendre quelques minutes.
+The app’s interface is currently in French. This page quotes its buttons as they appear, followed by their meaning.
 
-### Depuis le Finder
+<img src="docs/apercu-bief.png" alt="Bief gauge and panel with demo data: Claude at 24% of its five-hour window and 63% of its week." width="380">
 
-**[Télécharger Bief 0.2.0 pour macOS (ZIP à compiler)][archive-macos]**
+<a id="installer-bief"></a>
 
-1. Décompresse l’archive et ouvre **Install.command**. Si les outils Apple manquent, accepte leur installation, puis relance **Install.command**. Apple peut demander un compte administrateur.
-2. Le script installe **Bief.app** dans ton dossier Applications personnel et l’ouvre. macOS peut bloquer le double-clic sur un script téléchargé. Dans ce cas, tu peux consulter **Install.command** dans un éditeur de texte. Ouvre ensuite Terminal, tape `bash` suivi d’un espace, glisse **Install.command** dans la fenêtre et appuie sur **Entrée**.
+## Install
 
-Pour mettre Bief à jour, quitte l’app et relance l’installeur de la nouvelle version. Pour la désinstaller, quitte-la puis supprime `~/Applications/Bief.app`.
+Choose one of the two methods below. Both are free and compile the same app on your Mac. Bief targets macOS 13 or later (Apple Silicon and Intel) and needs Apple’s developer tools with Swift 5.9 or later. The first build can take a few minutes.
 
-### Avec Homebrew
+### From the Finder
 
-Si tu utilises déjà [Homebrew](https://brew.sh/) sur une [version de macOS prise en charge](https://docs.brew.sh/Support-Tiers), ajoute le dépôt de Bief et installe sa formule :
+**[Download Bief 0.2.1 for macOS (ZIP to build)][archive-macos]**
+
+1. Unzip the archive and open **Install.command**. If Apple’s tools are missing, accept their installation (press **Return** at the installer’s French prompt), then run **Install.command** again. Apple may ask for an administrator account.
+2. The script installs **Bief.app** in your personal Applications folder and opens it.
+
+macOS may block double-clicking a downloaded script. In that case, you can read **Install.command** in a text editor first. Then open Terminal, type `bash` followed by a space, drag **Install.command** into the window and press **Return**.
+
+To update, quit Bief and run the installer from the new version. To uninstall, quit it and delete `~/Applications/Bief.app`.
+
+<a id="avec-homebrew"></a>
+
+### With Homebrew
+
+If you already use [Homebrew](https://brew.sh/) on a [supported version of macOS](https://docs.brew.sh/Support-Tiers), add Bief’s repository and install its formula:
 
 ~~~sh
 brew tap oradixx/bief https://github.com/Oradixx/Bief.git
@@ -31,55 +43,65 @@ brew install oradixx/bief/bief
 bief
 ~~~
 
-La première commande est nécessaire une seule fois. La commande `bief` ouvre l’app depuis le dossier géré par Homebrew. Après un redémarrage, relance-la avec cette même commande. Si les outils Apple manquent, lance `xcode-select --install`, attends la fin de leur installation, puis reprends la commande `brew install`.
+You only need the first command once. The `bief` command opens the app from the folder Homebrew manages. After a restart, launch it with the same command. If Apple’s tools are missing, run `xcode-select --install`, wait for the installation to finish, then run `brew install` again.
 
-Pour mettre à jour, quitte Bief, lance `brew update` puis `brew upgrade oradixx/bief/bief` et rouvre `bief`. Pour désinstaller, quitte Bief et lance `brew uninstall oradixx/bief/bief`. Si Homebrew indique qu’une ancienne version est encore présente, `brew uninstall --force oradixx/bief/bief` retire toutes les versions de Bief installées par Homebrew.
+To update, quit Bief, run `brew update` then `brew upgrade oradixx/bief/bief`, and reopen it with `bief`. To uninstall, quit Bief and run `brew uninstall oradixx/bief/bief`. If Homebrew reports that an older version is still installed, `brew uninstall --force oradixx/bief/bief` removes every version of Bief installed by Homebrew.
 
-Les deux méthodes partagent les mêmes réglages, paiements et relevés. Utilise une seule copie à la fois pour éviter que deux processus écrivent dans le même historique. Si tu changes de méthode, quitte et désinstalle l’ancienne copie avant de lancer la nouvelle. Cela vaut aussi pour `~/Applications/M5Bar Public.app` si tu passes directement de cette ancienne édition publique à Homebrew.
+### Switching methods or upgrading from M5Bar Public
 
-### À la première ouverture
+Both methods share the same settings, payments and readings. Use only one copy at a time so that two processes never write to the same history. If you change methods, quit and uninstall the old copy before launching the new one. This also applies to `~/Applications/M5Bar Public.app` if you move straight from that earlier public edition to Homebrew.
 
-Dans **Tes fournisseurs**, clique sur **Suivre le quota** à côté d’un client détecté. L’icône apparaît dans la barre des menus. [Voir l’écran de configuration](docs/premier-lancement.png).
+If you used **M5Bar Public**, quit it before running the installer. Bief keeps that edition’s settings, budget and history. Its local files are in `~/Library/Application Support/io.github.oradixx.M5Bar/`, and your provider choices are stored in `~/Library/Preferences/io.github.oradixx.M5Bar.plist`. Uninstalling the app keeps this data for a reinstall.
 
-## Connecter un fournisseur
+### First launch
 
-| Fournisseur | Client utilisé |
+Under **Tes fournisseurs** (your providers), click **Suivre le quota** (track quota) next to a detected client. The icon appears in the menu bar. [See the setup screen](docs/premier-lancement.png).
+
+The same window links to [AI Library](https://oradixx.github.io/AI-library/) and its [Skills section](https://oradixx.github.io/AI-library/#rayon=Skills).
+
+## Connect a provider
+
+| Provider | Client used |
 | --- | --- |
-| Claude | Claude Code |
-| Codex | Codex CLI |
-| GitHub Copilot | GitHub CLI |
-| Kiro | Kiro CLI 3.4 ou ultérieur |
-| Antigravity | Antigravity CLI 1.5.22 ou ultérieur |
-| Mistral Vibe | Vibe et son app-server |
+| Claude | [Claude Code](https://code.claude.com/docs/en/setup) |
+| Codex | [Codex CLI](https://developers.openai.com/codex/cli) |
+| GitHub Copilot | [GitHub CLI](https://cli.github.com/) |
+| Kiro | [Kiro CLI](https://kiro.dev/cli/) 3.4 or later |
+| Antigravity | [Antigravity CLI](https://antigravity.google/product/antigravity-cli) 1.5.22 or later |
+| Mistral Vibe | [Vibe](https://docs.mistral.ai/vibe/code/cli) and its app-server |
 
-La recherche initiale vérifie la présence des clients. **Suivre le quota** autorise ensuite Bief à interroger le client choisi. Si la session doit être ouverte, **Se connecter…** lance le parcours officiel dans Terminal. La connexion existante sert quand elle est déjà valide. Pour un client installé à un emplacement inhabituel, choisis **Choisir l’exécutable…** dans son menu.
+The initial search only checks which clients are present. **Suivre le quota** then allows Bief to query the client you chose. If you need to sign in, **Se connecter…** (sign in) starts the official flow in Terminal. An existing session is used when it is still valid. For a client installed in an unusual location, pick **Choisir l’exécutable…** (choose the executable) from its menu.
 
-Chaque compte doit avoir accès au service concerné. Le type de forfait et les quotas dépendent des données que le client sait fournir. Certains formats de quota, en particulier Claude et Copilot, peuvent changer lors d’une mise à jour. Un échec de lecture est signalé dans le panneau.
+Each account must have access to the service concerned. Plan type and quotas depend on what the client can report. Some quota formats, Claude’s and Copilot’s in particular, may change with an update. The panel tells you when a reading fails.
 
-## Budget et confidentialité
+## Budget and privacy
 
-Déplie le suivi sous un fournisseur pour retrouver son historique et renseigner le montant que tu paies. Les relevés numériques et les montants saisis restent sur le Mac. La recherche et les relevés n’analysent ni les conversations ni les cookies du navigateur. Les clients activés communiquent avec leurs propres services. Bief n’a ni compte à créer ni service de télémétrie.
+Expand the tracking section under a provider to see its history and enter the amount you pay. Numeric readings and the amounts you enter stay on your Mac. Neither the search nor the readings analyze your conversations or browser cookies. The clients you enable communicate with their own services. Bief has no account to create and no telemetry service.
 
-[Revue du parcours de première utilisation](docs/premier-lancement.md) · [Crédits des pictogrammes](Notices/README.md)
+## Build and test
 
-Si tu utilisais **M5Bar Public**, quitte-la avant de lancer l’installeur. Bief reprend les réglages, le budget et l’historique de cette édition. Les fichiers locaux de cette édition se trouvent dans `~/Library/Application Support/io.github.oradixx.M5Bar/`. Les choix de fournisseurs sont enregistrés dans `~/Library/Preferences/io.github.oradixx.M5Bar.plist`. Désinstaller l’app conserve ces données pour une réinstallation.
-
-## Construire et vérifier
-
-Pour compiler uniquement l’application dans un dossier de travail :
+To compile just the app into a working folder:
 
 ~~~sh
 bash scripts/build.sh "$PWD/dist/Bief.app"
 ~~~
 
-Un DMG d’essai local se construit avec `bash scripts/package.sh dist`. La commande de distribution `bash scripts/package.sh --release dist` attend une identité **Developer ID Application** dans `BIEF_SIGN_IDENTITY` et le nom du profil notarytool dans `BIEF_NOTARY_PROFILE`. Elle signe puis soumet le paquet au service de notarisation d’Apple. [Distribution d’apps macOS](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+`bash scripts/package.sh dist` builds a local test DMG. The distribution command, `bash scripts/package.sh --release dist`, expects a **Developer ID Application** identity in `BIEF_SIGN_IDENTITY` and a notarytool profile name in `BIEF_NOTARY_PROFILE`. It signs the package, then submits it to Apple’s notary service. See [notarizing macOS software](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
 
-Les vérifications des fournisseurs, du budget et du premier lancement utilisent des données fictives :
+The provider, budget and first-launch checks use fake data:
 
 ~~~sh
 bash Tests/check.sh
 ~~~
 
-Pour publier une nouvelle version, mets d’abord son ZIP d’installation en ligne. Reporte ensuite son URL et son SHA-256 dans [la formule Homebrew](Formula/bief.rb) et actualise le lien de téléchargement de ce README. Avant de publier la formule, vérifie les versions, les liens et l’empreinte sur le ZIP de la release avec `bash Tests/check-homebrew.sh chemin/vers/Bief-VERSION-installation.zip`. Conserve chaque archive publiée à l’identique.
+To publish a new version, upload its installation ZIP first. Then put its URL and SHA-256 in [the Homebrew formula](Formula/bief.rb) and update the download link in this README. Before publishing the formula, check versions, links and checksum against the ZIP from the release with `bash Tests/check-homebrew.sh path/to/Bief-VERSION-installation.zip`. Keep every published archive unchanged.
 
-[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.2.0/Bief-0.2.0-installation.zip
+The [first-run review](docs/premier-lancement.md) (in French) records the friction points this onboarding addresses.
+
+## License and credits
+
+No license has been chosen for Bief’s own code yet, so default copyright applies to it. Third-party material keeps its own terms.
+
+Provider icons come from [OpenUsage](https://github.com/robinebers/openusage) and the [Mistral Vibe repository](https://github.com/mistralai/mistral-vibe). See [icon sources and notices](Notices/README.md). Bief is an independent app, not affiliated with or endorsed by these projects or providers. Names and logos belong to their owners.
+
+[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.2.1/Bief-0.2.1-installation.zip
