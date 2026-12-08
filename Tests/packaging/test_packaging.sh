@@ -51,9 +51,10 @@ if grep -aqF -e "$tmp" -e /Users/ "$bin"; then fail "chemin de la machine dans l
 [ -z "$(find "$HOME/Applications" -name '.m5bar-build.*')" ] || fail "dossier de préparation oublié"
 ok "installation neuve : universelle, macOS 13, ressources, signature, aucun chemin local"
 
-run bash "$p/scripts/build.sh" "$tmp/bis/M5Bar.app"
+cp -R "$p" "$tmp/autre copie du projet"
+run bash "$tmp/autre copie du projet/scripts/build.sh" "$tmp/bis/M5Bar.app"
 cmp "$bin" "$tmp/bis/M5Bar.app/Contents/MacOS/M5Bar" || fail "binaire non reproductible"
-ok "deux compilations donnent le même binaire"
+ok "deux copies du projet, à des chemins différents, donnent le même binaire"
 
 echo '<svg xmlns="http://www.w3.org/2000/svg"/>' > "$p/Resources/logos/nouveau.svg"
 run bash "$p/Install.command" --no-open

@@ -51,7 +51,7 @@ MSG
 fi
 
 # Les expressions switch du code nécessitent Swift 5.9.
-if ! xcrun swiftc -version | awk '/Swift version/ { sub(/^.*Swift version /,""); split($1,v,"."); ok = (v[1]+0 > 5 || (v[1]+0 == 5 && v[2]+0 >= 9)) } END { exit !ok }'; then
+if ! xcrun swiftc -version 2>/dev/null | awk '/Swift version/ { sub(/^.*Swift version /,""); split($1,v,"."); ok = (v[1]+0 > 5 || (v[1]+0 == 5 && v[2]+0 >= 9)) } END { exit !ok }'; then
   die "Swift 5.9 ou ultérieur est nécessaire. Mets à jour les outils de développement Apple puis relance Install.command."
 fi
 
@@ -59,6 +59,7 @@ running=0
 ps -axo command= 2>/dev/null | grep -F -- "$dest/Contents/MacOS/M5Bar" | grep -qv grep && running=1
 
 echo "Installation de M5Bar dans : $dest"
+echo "La première compilation peut prendre quelques minutes."
 bash "$ROOT/scripts/build.sh" "$dest" ||
   die "installation interrompue ; une version déjà installée reste en place (détail ci-dessus)."
 

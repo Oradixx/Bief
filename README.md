@@ -4,7 +4,7 @@ Retrouve les quotas de tes assistants IA dans la barre des menus de macOS. Chois
 
 ## Installer la première version
 
-Cette édition se compile sur ton Mac avec les outils de développement d’Apple (Swift 5.9 ou ultérieur). Le binaire cible macOS 13 ou ultérieur sur un Mac Apple Silicon ou Intel. L’installation de M5Bar se fait dans ton dossier Applications personnel.
+Cette édition se compile sur ton Mac avec les outils de développement d’Apple (Swift 5.9 ou ultérieur). Le binaire cible macOS 13 ou ultérieur sur un Mac Apple Silicon ou Intel. M5Bar s’installe dans ton dossier Applications personnel. Si les outils de développement manquent, leur installeur Apple peut demander un compte administrateur.
 
 1. [Télécharge les sources](https://github.com/Oradixx/M5Bar/releases/latest) et décompresse l’archive.
 2. Ouvre **Install.command** depuis le dossier décompressé. Si les outils Apple manquent, le script propose leur installation. Relance-le quand elle est terminée.
@@ -18,7 +18,7 @@ cd M5Bar
 bash Install.command
 ~~~
 
-Si Finder refuse d’ouvrir le script téléchargé, tu peux consulter son contenu puis utiliser la commande Terminal ci-dessus. Pour mettre l’app à jour, quitte M5Bar et relance l’installeur de la nouvelle version. Pour la désinstaller, quitte-la puis supprime l’application installée.
+Si Finder refuse d’ouvrir le script téléchargé, ouvre Terminal dans le dossier décompressé, consulte le script puis lance `bash Install.command`. Pour mettre l’app à jour, quitte M5Bar et relance l’installeur de la nouvelle version. Pour la désinstaller, quitte-la puis supprime l’application installée.
 
 ## Connecter un fournisseur
 
