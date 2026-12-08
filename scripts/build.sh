@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compile M5Bar (universel arm64 + x86_64, macOS 13) vers le .app donné.
+# Compile Bief (universel arm64 + x86_64, macOS 13) vers le .app donné.
 # Usage : scripts/build.sh <destination.app>
 # Signature ad hoc (usage local). Une destination existante n'est remplacée que si c'est déjà cette application,
 # et seulement après vérification de la nouvelle. Mêmes sources et même toolchain : même binaire.
@@ -34,7 +34,7 @@ notices=(Notices/* LICENSE*)
 
 # Préparation à côté de la destination : les renommages restent sur le même volume.
 mkdir -p "$(dirname "$dest")"
-stage="$(mktemp -d "$(dirname "$dest")/.m5bar-build.XXXXXX")"
+stage="$(mktemp -d "$(dirname "$dest")/.bief-build.XXXXXX")"
 cleanup() {
   if [ -d "$stage/old.app" ] && [ ! -e "$dest" ]; then
     mv "$stage/old.app" "$dest" || { echo "Ancienne version conservée dans $stage/old.app" >&2; return; }
@@ -50,10 +50,10 @@ for arch in arm64 x86_64; do
   echo "Compilation $arch…"
   mkdir "$stage/$arch"
   ZERO_AR_DATE=1 xcrun --sdk macosx swiftc -O -whole-module-optimization -swift-version 5 -parse-as-library \
-    -module-name M5Bar -file-prefix-map "$ROOT=." \
-    -target "$arch-apple-macos13.0" -o "$stage/$arch/M5Bar" "${sources[@]}"
+    -module-name Bief -file-prefix-map "$ROOT=." \
+    -target "$arch-apple-macos13.0" -o "$stage/$arch/Bief" "${sources[@]}"
 done
-lipo -create "$stage/arm64/M5Bar" "$stage/x86_64/M5Bar" -output "$app/Contents/MacOS/M5Bar"
+lipo -create "$stage/arm64/Bief" "$stage/x86_64/Bief" -output "$app/Contents/MacOS/Bief"
 
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp "${logos[@]}" "$app/Contents/Resources/logos/"
@@ -68,8 +68,8 @@ codesign --force --sign - "$app"
 # Vérification avant de toucher à la version en place.
 plutil -lint -s "$app/Contents/Info.plist" || die "Info.plist invalide"
 [ "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = "$ID" ] || die "identifiant inattendu"
-[ -x "$app/Contents/MacOS/M5Bar" ] || die "exécutable absent"
-archs=" $(lipo -archs "$app/Contents/MacOS/M5Bar") "
+[ -x "$app/Contents/MacOS/Bief" ] || die "exécutable absent"
+archs=" $(lipo -archs "$app/Contents/MacOS/Bief") "
 for arch in arm64 x86_64; do
   case "$archs" in *" $arch "*) ;; *) die "architecture $arch absente" ;; esac
 done

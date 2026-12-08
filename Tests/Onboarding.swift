@@ -3,7 +3,7 @@ import Foundation
 @main @MainActor
 enum OnboardingChecks {
     static func main() async throws {
-        let suite = "M5Bar-check-" + UUID().uuidString
+        let suite = "Bief-check-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)

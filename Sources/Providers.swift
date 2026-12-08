@@ -196,7 +196,7 @@ func claudeReading(_ body: [String: Any], plan knownPlan: String?) -> ProbeResul
 private func probeCodex(_ session: Session) throws -> ProbeResult {
     let client = try session.start(["app-server"])
     defer { client.stop() }
-    _ = try client.call(1, "initialize", ["clientInfo": ["name": "m5bar", "version": "1"]]).result()
+    _ = try client.call(1, "initialize", ["clientInfo": ["name": "bief", "version": "1"]]).result()
     try client.send(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()])
 
     let identity = try client.call(2, "account/read", ["refreshToken": false]).result()
@@ -378,7 +378,7 @@ private func probeMistral(_ session: Session) throws -> ProbeResult {
     }
     let client = try session.start([], executable: server)
     defer { client.stop() }
-    _ = try client.call(1, "initialize", ["clientInfo": ["name": "m5bar", "version": "1"]]).result()
+    _ = try client.call(1, "initialize", ["clientInfo": ["name": "bief", "version": "1"]]).result()
     try client.send(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()])
     let opened = try client.call(2, "session/start", ["kind": "ephemeral", "sessionOnly": true])
     if opened.error?["code"] as? String == "unauthorized" { return .signedOut }
@@ -641,7 +641,7 @@ private func uptime() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
 
 // Dossier fixe et vide : aucun projet à charger, et pas une nouvelle entrée par relevé dans les réglages des clients.
 private func neutralDirectory() -> String {
-    let path = NSTemporaryDirectory() + "M5Bar-probe"
+    let path = NSTemporaryDirectory() + "Bief-probe"
     try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true,
                                              attributes: [.posixPermissions: 0o700])
     return FileManager.default.fileExists(atPath: path) ? path : NSTemporaryDirectory()

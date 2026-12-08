@@ -13,7 +13,7 @@ struct ConnectionsView: View {
                     Label("Rechercher", systemImage: "arrow.clockwise")
                 }.help("Rechercher les clients installés et relire les quotas suivis")
             }
-            Text("Choisis les quotas à suivre dans la barre des menus. M5Bar utilise la session du client officiel pour chaque fournisseur activé.")
+            Text("Choisis les quotas à suivre dans la barre des menus. Bief utilise la session du client officiel pour chaque fournisseur activé.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             ScrollView {
@@ -119,13 +119,13 @@ struct QuotasPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("M5Bar").font(.headline)
+                Text("Bief").font(.headline)
                 Spacer()
                 Button("Fournisseurs…", action: configure)
                 Menu {
                     Button("Actualiser les quotas") { accounts.discover(); accounts.monitored.forEach(accounts.refresh) }
                     Divider()
-                    Button("Quitter M5Bar") { NSApp.terminate(nil) }
+                    Button("Quitter Bief") { NSApp.terminate(nil) }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Actions")
             }

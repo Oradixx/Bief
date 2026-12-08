@@ -58,7 +58,7 @@ enum HistoryBudgetTests {
         expect(Payment(amount: 120, currency: "EUR", annual: true).monthly == 10, "annuel ramené au mois")
 
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("m5bar-tests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("bief-tests-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let history = directory.appendingPathComponent("usage-history.json")
 

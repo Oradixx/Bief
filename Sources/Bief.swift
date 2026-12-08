@@ -4,7 +4,7 @@ import SwiftUI
 
 @main
 @MainActor
-final class M5Bar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let accounts = Accounts()
     private var item: NSStatusItem!
     private let panel = NSPopover()
@@ -14,7 +14,7 @@ final class M5Bar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     static func main() {
         let app = NSApplication.shared
-        let delegate = M5Bar()
+        let delegate = Bief()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
         withExtendedLifetime(delegate) { app.run() }
@@ -49,8 +49,8 @@ final class M5Bar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.image = NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: nil)
             title = accounts.primary.map { "\($0.name) · \(accounts.status($0))" } ?? "Configurer les fournisseurs"
         }
-        button.toolTip = "M5Bar · \(title)"
-        button.setAccessibilityLabel("M5Bar")
+        button.toolTip = "Bief · \(title)"
+        button.setAccessibilityLabel("Bief")
         button.setAccessibilityValue(title)
     }
 
@@ -70,7 +70,7 @@ final class M5Bar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self?.window?.close()
             })
             let w = NSWindow(contentViewController: NSHostingController(rootView: content))
-            w.title = "Fournisseurs · M5Bar"
+            w.title = "Fournisseurs · Bief"
             w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             let rows = accounts.clients.isEmpty ? Provider.allCases.count : accounts.clients.count
             w.setContentSize(NSSize(width: 540, height: min(540, 270 + CGFloat(rows) * 46)))

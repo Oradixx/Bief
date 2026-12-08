@@ -158,7 +158,7 @@ final class Accounts: ObservableObject {
         do {
             // Terminal runs only the chosen executable and the provider’s fixed login arguments.
             func quote(_ word: String) -> String { "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-            let script = FileManager.default.temporaryDirectory.appendingPathComponent("M5Bar-\(UUID().uuidString).command")
+            let script = FileManager.default.temporaryDirectory.appendingPathComponent("Bief-\(UUID().uuidString).command")
             let path = login.deletingLastPathComponent().path + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
             let args = ([login.path] + Array(p.loginCommand.dropFirst())).map(quote).joined(separator: " ")
             let body = "#!/bin/sh\n/bin/rm -f -- \"$0\"\ncd \"$HOME\" || exit 1\nexport PATH=" + quote(path) + "\nexec " + args + "\n"
