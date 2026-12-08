@@ -1,0 +1,1 @@
+Les quatre pictogrammes de fournisseurs proviennent de la collection ProviderIcons du projet OpenUsage de Robin Ebers. Ils identifient les services de leurs propriétaires respectifs. M5Bar est une application indépendante. Voir [le projet source](https://github.com/robinebers/openusage) et [la notice MIT](OpenUsage-MIT.txt).

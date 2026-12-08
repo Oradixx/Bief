@@ -1,0 +1,181 @@
+import AppKit
+import SwiftUI
+
+enum AccountState {
+    case idle, loading, ready, signedOut, failed(String)
+}
+
+@MainActor
+final class Accounts: ObservableObject {
+    @Published private(set) var clients: [Provider: URL] = [:]
+    @Published private(set) var enabled: Set<Provider>
+    @Published private(set) var primary: Provider?
+    @Published private(set) var states: [Provider: AccountState] = [:]
+    @Published private(set) var readings: [Provider: (value: Reading, date: Date)] = [:]
+    @Published var actionError: String?
+    let journal: UsageJournal
+    private let locate: (Provider, String?) -> URL?
+
+    private let defaults: UserDefaults
+    private var paths: [String: String]
+    private var awaitingLogin: Set<Provider> = []
+    private var requests: [Provider: UUID] = [:]
+    private var lastAttempt: [Provider: Date] = [:]
+
+    init(defaults: UserDefaults = .standard, journal: UsageJournal? = nil,
+         locate: @escaping (Provider, String?) -> URL? = { $0.executable(customPath: $1) }) {
+        self.journal = journal ?? UsageJournal()
+        self.locate = locate
+        self.defaults = defaults
+        enabled = Set((defaults.stringArray(forKey: "providers") ?? []).compactMap(Provider.init(rawValue:)))
+        primary = defaults.string(forKey: "primary").flatMap(Provider.init(rawValue:))
+        paths = defaults.dictionary(forKey: "clientPaths") as? [String: String] ?? [:]
+        if primary.map(enabled.contains) != true { primary = Provider.allCases.first(where: enabled.contains) }
+        discover()
+    }
+
+    var monitored: [Provider] {
+        Provider.allCases.filter { enabled.contains($0) }.sorted { $0 == primary && $1 != primary }
+    }
+
+    func discover() {
+        var found: [Provider: URL] = [:]
+        for p in Provider.allCases { found[p] = locate(p, paths[p.rawValue]) }
+        clients = found
+    }
+
+    func choosePath(for p: Provider) {
+        let picker = NSOpenPanel()
+        picker.message = "Choisis l’exécutable \(p.executableName) installé sur ton Mac."
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        guard url.lastPathComponent == p.executableName, FileManager.default.isExecutableFile(atPath: url.path),
+              !url.hasDirectoryPath else {
+            actionError = "Sélectionne le fichier exécutable \(p.executableName)."
+            return
+        }
+        paths[p.rawValue] = url.path
+        defaults.set(paths, forKey: "clientPaths")
+        requests[p] = nil
+        states[p] = nil
+        readings[p] = nil
+        discover()
+        if enabled.contains(p) { refresh(p) }
+    }
+
+    func follow(_ p: Provider) {
+        enabled.insert(p)
+        defaults.set(Provider.allCases.filter(enabled.contains).map(\.rawValue), forKey: "providers")
+        if primary == nil { select(p) }
+        refresh(p)
+    }
+
+    func stop(_ p: Provider) {
+        enabled.remove(p)
+        defaults.set(Provider.allCases.filter(enabled.contains).map(\.rawValue), forKey: "providers")
+        requests[p] = nil
+        states[p] = nil
+        readings[p] = nil
+        lastAttempt[p] = nil
+        if primary == p { select(Provider.allCases.first(where: enabled.contains)) }
+    }
+
+    func select(_ p: Provider?) {
+        guard p.map(enabled.contains) != false else { return }
+        primary = p
+        defaults.set(p?.rawValue, forKey: "primary")
+    }
+
+    func refreshDue() {
+        discover()
+        for p in monitored {
+            let interval: TimeInterval = p == .antigravity ? 1800 : 300
+            if Date().timeIntervalSince(lastAttempt[p] ?? .distantPast) >= interval { refresh(p) }
+        }
+    }
+
+    func refresh(_ p: Provider) {
+        guard enabled.contains(p), requests[p] == nil else { return }
+        lastAttempt[p] = Date()
+        guard let executable = clients[p] else {
+            states[p] = .failed("Client introuvable. Vérifie son installation.")
+            return
+        }
+        let request = UUID()
+        requests[p] = request
+        states[p] = .loading
+        Task {
+            let result = await Task.detached(priority: .utility) { p.probe(at: executable) }.value
+            guard requests[p] == request else { return }
+            requests[p] = nil
+            switch result {
+            case .available(let reading):
+                let date = Date()
+                readings[p] = (reading, date)
+                states[p] = .ready
+                journal.record(reading, for: p, at: date)
+            case .signedOut:
+                readings[p] = nil
+                states[p] = .signedOut
+            case .failed(let reason):
+                states[p] = .failed(reason)
+            }
+        }
+    }
+
+    func status(_ p: Provider) -> String {
+        guard clients[p] != nil else { return "Client à installer" }
+        switch states[p] ?? .idle {
+        case .idle: return "Client détecté"
+        case .loading: return "Lecture du quota…"
+        case .ready: return readings[p]?.value.plan ?? "Session reconnue"
+        case .signedOut: return "Connexion requise"
+        case .failed(let message): return message
+        }
+    }
+
+    var currentQuota: Quota? {
+        guard let p = primary, clients[p] != nil, let sample = readings[p],
+              Date().timeIntervalSince(sample.date) < 3600 else { return nil }
+        if case .failed = states[p] { return nil }
+        return sample.value.limits.filter { $0.used.isFinite && ($0.reset ?? .distantFuture) > Date() }
+            .max(by: { $0.used < $1.used })
+    }
+
+    func returnedFromLogin() {
+        let pending = awaitingLogin
+        awaitingLogin.removeAll()
+        discover()
+        for p in pending where enabled.contains(p) { refresh(p) }
+    }
+
+    func connect(_ p: Provider) {
+        guard let client = clients[p], let command = p.loginCommand.first else { return }
+        let login = command == client.lastPathComponent ? client : client.deletingLastPathComponent().appendingPathComponent(command)
+        guard FileManager.default.isExecutableFile(atPath: login.path) else {
+            actionError = "Le client de connexion \(command) est introuvable à côté de \(client.lastPathComponent)."
+            return
+        }
+        do {
+            // Terminal runs only the chosen executable and the provider’s fixed login arguments.
+            func quote(_ word: String) -> String { "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+            let script = FileManager.default.temporaryDirectory.appendingPathComponent("M5Bar-\(UUID().uuidString).command")
+            let path = login.deletingLastPathComponent().path + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+            let args = ([login.path] + Array(p.loginCommand.dropFirst())).map(quote).joined(separator: " ")
+            let body = "#!/bin/sh\n/bin/rm -f -- \"$0\"\ncd \"$HOME\" || exit 1\nexport PATH=" + quote(path) + "\nexec " + args + "\n"
+            try body.write(to: script, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+            guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+                try? FileManager.default.removeItem(at: script)
+                actionError = "Terminal est introuvable."
+                return
+            }
+            awaitingLogin.insert(p)
+            NSWorkspace.shared.open([script], withApplicationAt: terminal, configuration: .init()) { _, error in
+                if let error {
+                    try? FileManager.default.removeItem(at: script)
+                    Task { @MainActor in self.actionError = error.localizedDescription }
+                }
+            }
+        } catch { actionError = error.localizedDescription }
+    }
+}

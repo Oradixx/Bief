@@ -1,0 +1,107 @@
+// Tests synthétiques, sans XCTest. À compiler depuis la racine du dépôt :
+// swiftc -parse-as-library Sources/Providers.swift Sources/HistoryBudget.swift \
+//     Tests/HistoryBudgetTests.swift -o /tmp/history-budget-tests && /tmp/history-budget-tests
+
+import Foundation
+
+@main
+@MainActor
+enum HistoryBudgetTests {
+    static let now = Date(timeIntervalSince1970: 2_000_000_000)
+    static let day: TimeInterval = 86400
+    static var failures = 0
+
+    static func expect(_ condition: Bool, _ name: String, line: UInt = #line) {
+        if !condition {
+            failures += 1
+            print("ÉCHEC ligne \(line) : \(name)")
+        }
+    }
+
+    static func sample(_ used: Double, resetAgo: Double, hoursBefore: Double = 1, jitter: Double = 0,
+                       weekly: Bool = true) -> UsageJournal.Sample {
+        let reset = now.addingTimeInterval(-resetAgo * day + jitter)
+        return .init(provider: "claude", quota: "week", date: reset.addingTimeInterval(-hoursBefore * 3600),
+                     used: used, reset: reset, weekly: weekly)
+    }
+
+    static func reading(_ used: Double, reset: Date?, weekly: Bool = true) -> Reading {
+        Reading(plan: nil, limits: [Quota(id: "week", title: "Semaine", used: used, reset: reset, weekly: weekly)])
+    }
+
+    static func main() throws {
+        typealias Peak = UsageJournal.Peak
+        let peak = { UsageJournal.weeklyPeak($0, now: now) }
+
+        expect(peak([]) == Peak(percent: nil, covered: 0), "aucun relevé")
+        expect(peak([sample(40, resetAgo: 1), sample(50, resetAgo: 8)]) == Peak(percent: nil, covered: 2),
+               "deux semaines ne suffisent pas")
+        let three = [sample(40, resetAgo: 1), sample(70, resetAgo: 8), sample(20, resetAgo: 15)]
+        expect(peak(three) == Peak(percent: 70, covered: 3), "pic sur trois semaines")
+        expect(peak(three + [sample(90, resetAgo: 22, hoursBefore: 48)]) == Peak(percent: 90, covered: 3),
+               "une semaine non couverte compte dans le pic")
+        expect(peak(three + [sample(100, resetAgo: 22, hoursBefore: 48)]) == Peak(percent: 100, covered: 4),
+               "100 % couvre la semaine")
+        expect(peak(three + [sample(99, resetAgo: 29), sample(99, resetAgo: -2, hoursBefore: 72),
+                             sample(99, resetAgo: 1, weekly: false), sample(99, resetAgo: 8, hoursBefore: 200)])
+               == Peak(percent: 70, covered: 3), "hors fenêtre, semaine en cours et quota non hebdomadaire exclus")
+        expect(peak([sample(10, resetAgo: 1), sample(30, resetAgo: 1, jitter: 3), sample(20, resetAgo: 8)]).covered == 2,
+               "variation de quelques secondes : une seule semaine")
+
+        typealias Payment = UsageJournal.Payment
+        expect(Payment.amount(from: "12,50") == 12.5, "virgule")
+        expect(Payment.amount(from: " 1 200 ") == 1200, "espaces")
+        expect(Payment.amount(from: "0") == 0, "gratuit")
+        for invalid in ["", "-3", "abc", "1.234", "1e3", "nan"] {
+            expect(Payment.amount(from: invalid) == nil, "refus de « \(invalid) »")
+        }
+        expect(Payment(amount: 120, currency: "EUR", annual: true).monthly == 10, "annuel ramené au mois")
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("m5bar-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let history = directory.appendingPathComponent("usage-history.json")
+
+        let journal = UsageJournal(directory: directory)
+        expect(journal.samples.isEmpty && journal.payments.isEmpty, "rien de prérempli")
+        let start = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 3600).rounded(.down) * 3600)
+        let reset = start.addingTimeInterval(3 * day)
+        journal.record(reading(30, reset: reset), for: .claude, at: start)
+        journal.record(reading(50, reset: reset.addingTimeInterval(2)), for: .claude, at: start.addingTimeInterval(60))
+        journal.record(reading(45, reset: reset), for: .claude, at: start.addingTimeInterval(120))
+        expect(journal.samples.map(\.used) == [50], "un point par heure, au maximum")
+        expect(UsageJournal(directory: directory).samples.map(\.used) == [30], "écritures espacées")
+        journal.flush()
+        expect(UsageJournal(directory: directory).samples == journal.samples, "aller-retour disque")
+        let permissions = try FileManager.default.attributesOfItem(atPath: history.path)[.posixPermissions] as? Int
+        expect(permissions == 0o600, "fichier en 0600")
+        let text = try String(contentsOf: history, encoding: .utf8)
+        expect(!text.contains("Semaine"), "libellés non écrits")
+
+        journal.record(Reading(plan: nil, limits: [
+            Quota(id: "bad", title: "x", used: .nan, reset: nil, weekly: false),
+            Quota(id: "over", title: "x", used: 140, reset: nil, weekly: false),
+        ]), for: .codex, at: start)
+        expect(journal.series(for: .codex).map(\.quota) == ["over"], "valeur non finie ignorée")
+        expect(journal.series(for: .codex).first?.samples.first?.used == 100, "plafond à 100")
+
+        journal.record(reading(10, reset: nil), for: .claude, at: start.addingTimeInterval(8 * day))
+        expect(journal.series(for: .codex).isEmpty, "quota court purgé après 7 jours")
+        expect(journal.series(for: .claude).first?.samples.count == 2, "hebdomadaire conservé")
+        journal.record(reading(10, reset: nil), for: .claude, at: start.addingTimeInterval(50 * day))
+        expect(journal.samples.count == 1, "hebdomadaire purgé après 35 jours")
+
+        journal.setPayment(Payment(amount: 18, currency: "CHF", annual: false), for: .kiro)
+        expect(UsageJournal(directory: directory).payment(for: .kiro)?.currency == "CHF", "paiement relu")
+        journal.setPayment(nil, for: .kiro)
+        expect(UsageJournal(directory: directory).payment(for: .kiro) == nil, "paiement effacé")
+
+        try Data("pas du JSON".utf8).write(to: history)
+        expect(UsageJournal(directory: directory).samples.isEmpty, "fichier corrompu : journal vide")
+        expect(FileManager.default.fileExists(atPath: history.appendingPathExtension("unreadable").path),
+               "fichier corrompu mis de côté")
+
+        print(failures == 0 ? "HistoryBudget : tous les tests passent" : "HistoryBudget : \(failures) échec(s)")
+        exit(failures == 0 ? 0 : 1)
+    }
+}

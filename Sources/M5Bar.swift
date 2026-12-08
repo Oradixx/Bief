@@ -1,0 +1,94 @@
+import AppKit
+import Combine
+import SwiftUI
+
+@main
+@MainActor
+final class M5Bar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private let accounts = Accounts()
+    private var item: NSStatusItem!
+    private let panel = NSPopover()
+    private var window: NSWindow?
+    private var observer: AnyCancellable?
+    private var timer: Timer?
+
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = M5Bar()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.target = self
+        item.button?.action = #selector(togglePanel)
+        panel.behavior = .transient
+        panel.contentViewController = NSHostingController(rootView: QuotasPanel(accounts: accounts, configure: { [weak self] in self?.showConnections() }))
+        observer = accounts.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.updateIcon() }
+        updateIcon()
+        accounts.refreshDue()
+        if accounts.enabled.isEmpty && !UserDefaults.standard.bool(forKey: "welcomed") { showConnections() }
+        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.accounts.refreshDue(); self?.updateIcon() }
+        }
+    }
+
+    private func updateIcon() {
+        guard let button = item?.button else { return }
+        let title: String
+        if let p = accounts.primary, let quota = accounts.currentQuota {
+            let renderer = ImageRenderer(content: StatusGauge(provider: p, quota: quota))
+            renderer.scale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+            let image = renderer.nsImage
+            image?.isTemplate = true
+            button.image = image
+            title = "\(p.name) · \(quota.title) · \((quota.used / 100).formatted(.percent.precision(.fractionLength(0)))) consommés"
+        } else {
+            button.image = NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: nil)
+            title = accounts.primary.map { "\($0.name) · \(accounts.status($0))" } ?? "Configurer les fournisseurs"
+        }
+        button.toolTip = "M5Bar · \(title)"
+        button.setAccessibilityLabel("M5Bar")
+        button.setAccessibilityValue(title)
+    }
+
+    @objc private func togglePanel() {
+        if panel.isShown { panel.performClose(nil); return }
+        guard let button = item.button else { return }
+        accounts.refreshDue()
+        panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    private func showConnections() {
+        panel.performClose(nil)
+        accounts.discover()
+        if window == nil {
+            let content = ConnectionsView(accounts: accounts, finish: { [weak self] in
+                UserDefaults.standard.set(true, forKey: "welcomed")
+                self?.window?.close()
+            })
+            let w = NSWindow(contentViewController: NSHostingController(rootView: content))
+            w.title = "Fournisseurs · M5Bar"
+            w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+            let rows = accounts.clients.isEmpty ? Provider.allCases.count : accounts.clients.count
+            w.setContentSize(NSSize(width: 540, height: min(540, 270 + CGFloat(rows) * 46)))
+            w.contentMinSize = NSSize(width: 480, height: 320)
+            w.isReleasedWhenClosed = false
+            w.center()
+            window = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        accounts.returnedFromLogin()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showConnections()
+        return true
+    }
+}

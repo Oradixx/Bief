@@ -1,0 +1,738 @@
+// Lecture des quotas par les clients officiels de chaque fournisseur.
+//
+// Règles : le client s'authentifie lui-même (aucun jeton lu), aucune commande ne lance de génération, et un échec
+// passager n'est jamais présenté comme une déconnexion : `signedOut` demande une réponse explicite du client.
+
+import Foundation
+
+// MARK: - Contrat
+
+struct Quota: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let used: Double  // pourcentage, de 0 à 100
+    let reset: Date?
+    let weekly: Bool
+}
+
+struct Reading: Equatable, Sendable {
+    let plan: String?
+    let limits: [Quota]
+}
+
+enum ProbeResult: Equatable, Sendable {
+    case available(Reading)
+    case signedOut
+    case failed(String)
+}
+
+enum Provider: String, CaseIterable, Identifiable, Sendable {
+    case claude, codex, copilot, kiro, antigravity, mistral
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .claude: "Claude"
+        case .codex: "Codex"
+        case .copilot: "GitHub Copilot"
+        case .kiro: "Kiro"
+        case .antigravity: "Antigravity"
+        case .mistral: "Mistral Vibe"
+        }
+    }
+
+    var installURL: URL {
+        let address = switch self {
+        case .claude: "https://code.claude.com/docs/en/setup"
+        case .codex: "https://developers.openai.com/codex/cli"
+        case .copilot: "https://cli.github.com/"
+        case .kiro: "https://kiro.dev/cli/"
+        case .antigravity: "https://antigravity.google/product/antigravity-cli"
+        case .mistral: "https://docs.mistral.ai/vibe/code/cli"
+        }
+        return URL(string: address)!
+    }
+
+    // Le quota Copilot se lit avec GitHub CLI, d'où `gh`.
+    var executableName: String {
+        switch self {
+        case .claude: "claude"
+        case .codex: "codex"
+        case .copilot: "gh"
+        case .kiro: "kiro-cli"
+        case .antigravity: "agy"
+        case .mistral: "vibe"
+        }
+    }
+
+    var loginCommand: [String] {
+        let arguments: [String] = switch self {
+        case .claude: ["auth", "login"]
+        case .codex: ["login"]
+        case .copilot: ["auth", "login", "--hostname", "github.com", "--web"]
+        case .kiro: ["login"]
+        case .antigravity: []  // la connexion s'ouvre au lancement interactif
+        case .mistral: ["--setup"]
+        }
+        return [executableName] + arguments
+    }
+
+    /// Un chemin choisi par la personne n'est jamais remplacé en silence : s'il est invalide, le résultat est `nil`.
+    func executable(customPath: String? = nil) -> URL? {
+        if let custom = customPath?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            let path = (custom as NSString).expandingTildeInPath
+            return isExecutableFile(path) ? URL(fileURLWithPath: path) : nil
+        }
+        var directories = searchDirectories()
+        switch self {
+        case .claude: directories.append(NSHomeDirectory() + "/.claude/local")
+        case .codex: directories.append("/Applications/Codex.app/Contents/Resources")
+        case .kiro: directories.append("/Applications/Kiro CLI.app/Contents/MacOS")
+        default: break
+        }
+        return directories.map { $0 + "/" + executableName }.first(where: isExecutableFile)
+            .map { URL(fileURLWithPath: $0) }
+    }
+
+    /// Synchrone (jusqu'à 45 s) : à appeler hors du fil principal.
+    func probe(at executable: URL) -> ProbeResult {
+        let seconds: TimeInterval = switch self {
+        case .claude: 25
+        case .codex, .copilot: 20
+        case .mistral: 30
+        case .kiro, .antigravity: 45
+        }
+        return probe(at: executable, timeout: seconds)
+    }
+
+    /// `timeout` couvre l'ensemble des commandes d'un relevé.
+    func probe(at executable: URL, timeout: TimeInterval) -> ProbeResult {
+        guard isExecutableFile(executable.path) else { return .failed("Client \(name) introuvable ou non exécutable.") }
+        let session = Session(executable: executable, deadline: uptime() + timeout)
+        do {
+            switch self {
+            case .claude: return try probeClaude(session)
+            case .codex: return try probeCodex(session)
+            case .copilot: return try probeCopilot(session)
+            case .kiro: return try probeKiro(session)
+            case .antigravity: return try probeAntigravity(session)
+            case .mistral: return try probeMistral(session)
+            }
+        } catch ClientError.timeout {
+            return .failed("\(name) n'a pas répondu à temps.")
+        } catch ClientError.overflow {
+            return .failed("Réponse anormalement longue de \(name).")
+        } catch ClientError.launch {
+            return .failed("Impossible de lancer le client \(name).")
+        } catch {
+            return .failed("Le client \(name) s'est arrêté sans réponse exploitable.")
+        }
+    }
+}
+
+// MARK: - Claude
+
+// `auth status` dit si un compte est connecté ; la requête de contrôle `get_usage` (expérimentale) donne les quotas.
+// Aucun message n'est envoyé au modèle.
+private func probeClaude(_ session: Session) throws -> ProbeResult {
+    // La sortie contient aussi l'identité du compte : seuls ces deux champs sont lus.
+    let status = jsonObject(try session.run(["auth", "status", "--json"]).out)
+    let loggedIn = status?["loggedIn"] as? Bool
+    if loggedIn == false { return .signedOut }
+    let plan = planName(status?["subscriptionType"])
+
+    let client = try session.start([
+        "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+        "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--tools", "",
+    ])
+    defer { client.stop() }
+    try client.send(["type": "control_request", "request_id": "init", "request": ["subtype": "initialize"]])
+    try client.send(["type": "control_request", "request_id": "usage",
+                     "request": ["subtype": "get_usage", "skip_behaviors": true]])
+    var tokenSource: String?
+    while true {
+        let message = try client.message()
+        guard message["type"] as? String == "control_response",
+              let response = message["response"] as? [String: Any] else { continue }
+        let body = response["response"] as? [String: Any]
+        switch response["request_id"] as? String {
+        case "init":
+            tokenSource = (body?["account"] as? [String: Any])?["tokenSource"] as? String
+        case "usage":
+            if loggedIn == nil, tokenSource == "none" { return .signedOut }
+            guard let body else { return .failed("Claude n'a pas fourni le quota. Une mise à jour du client peut aider.") }
+            return claudeReading(body, plan: plan)
+        default: continue
+        }
+    }
+}
+
+func claudeReading(_ body: [String: Any], plan knownPlan: String?) -> ProbeResult {
+    let plan = knownPlan ?? planName(body["subscription_type"])
+    guard let rates = body["rate_limits"] as? [String: Any] else {
+        // Compte sans quota d'abonnement (clé d'API, fournisseur tiers) ; sinon la lecture a échoué.
+        if body["rate_limits_available"] as? Bool == false { return .available(Reading(plan: plan, limits: [])) }
+        return .failed("Quota Claude momentanément indisponible.")
+    }
+    var limits: [Quota] = []
+    for (id, title, weekly) in [("five_hour", "5 heures", false), ("seven_day", "Semaine", true)] {
+        if let window = rates[id] as? [String: Any], let used = percent(window["utilization"]) {
+            limits.append(Quota(id: id, title: title, used: used, reset: isoDate(window["resets_at"]), weekly: weekly))
+        } else if rates[id] is NSNull {  // rien de consommé depuis la réinitialisation
+            limits.append(Quota(id: id, title: title, used: 0, reset: nil, weekly: weekly))
+        }
+    }
+    for window in rates["model_scoped"] as? [[String: Any]] ?? [] {
+        guard let model = window["display_name"] as? String, let used = percent(window["utilization"]) else { continue }
+        limits.append(Quota(id: "seven_day." + slug(model), title: "Semaine · \(model)", used: used,
+                            reset: isoDate(window["resets_at"]), weekly: true))
+    }
+    return .available(Reading(plan: plan, limits: limits))
+}
+
+// MARK: - Codex
+
+private func probeCodex(_ session: Session) throws -> ProbeResult {
+    let client = try session.start(["app-server"])
+    defer { client.stop() }
+    _ = try client.call(1, "initialize", ["clientInfo": ["name": "m5bar", "version": "1"]]).result()
+    try client.send(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()])
+
+    let identity = try client.call(2, "account/read", ["refreshToken": false]).result()
+    guard let account = identity["account"] as? [String: Any] else {
+        if identity["requiresOpenaiAuth"] as? Bool == true { return .signedOut }
+        if identity["requiresOpenaiAuth"] as? Bool == false {  // fournisseur configuré sans compte OpenAI
+            return .available(Reading(plan: nil, limits: []))
+        }
+        return .failed("Format du compte Codex non reconnu.")
+    }
+    switch account["type"] as? String {
+    case "apiKey": return .available(Reading(plan: "Clé API", limits: []))
+    case "amazonBedrock": return .available(Reading(plan: "Amazon Bedrock", limits: []))
+    case "gcp": return .available(Reading(plan: "Vertex AI", limits: []))
+    default: break
+    }
+    let reply = try client.call(3, "account/rateLimits/read", [:])
+    if let message = reply.error?["message"] as? String, message.contains("codex account authentication required") {
+        return .signedOut
+    }
+    return codexReading(try reply.result(), plan: planName(account["planType"]))
+}
+
+func codexReading(_ result: [String: Any], plan knownPlan: String?) -> ProbeResult {
+    guard let main = result["rateLimits"] as? [String: Any] else { return .failed("Format du quota Codex non reconnu.") }
+    let mainID = main["limitId"] as? String
+    var buckets: [(prefix: String, name: String?, value: [String: Any])] = [("", nil, main)]
+    let others = result["rateLimitsByLimitId"] as? [String: [String: Any]] ?? [:]
+    for (key, value) in others.sorted(by: { $0.key < $1.key }) where key != mainID && key != "codex" {
+        buckets.append((key + ".", value["limitName"] as? String ?? key, value))
+    }
+    var limits: [Quota] = []
+    for bucket in buckets {
+        for key in ["primary", "secondary"] {
+            guard let window = bucket.value[key] as? [String: Any], let used = percent(window["usedPercent"]) else { continue }
+            let minutes = number(window["windowDurationMins"]).flatMap { Int(exactly: $0) } ?? 0
+            let span = windowTitle(minutes: minutes)
+            limits.append(Quota(id: bucket.prefix + key, title: bucket.name.map { "\($0) · \(span)" } ?? span, used: used,
+                                reset: epochDate(window["resetsAt"]), weekly: minutes == 10_080))
+        }
+    }
+    return .available(Reading(plan: knownPlan ?? planName(main["planType"]), limits: limits))
+}
+
+private func windowTitle(minutes: Int) -> String {
+    if minutes <= 0 { return "Quota" }
+    if minutes == 10_080 { return "Semaine" }
+    if minutes % 1_440 == 0 { return minutes == 1_440 ? "Jour" : "\(minutes / 1_440) jours" }
+    if minutes % 60 == 0 { return minutes == 60 ? "1 heure" : "\(minutes / 60) heures" }
+    return "\(minutes) min"
+}
+
+// MARK: - GitHub Copilot
+
+// Requête de quota des extensions Copilot (interne, non documentée) ; le jeton reste géré par `gh`.
+private func probeCopilot(_ session: Session) throws -> ProbeResult {
+    let output = try session.run(["api", "/copilot_internal/user", "--hostname", "github.com"])
+    if output.status == 0 { return copilotReading(output.out) }
+    // 4 : code de GitHub CLI pour « authentification requise ».
+    if output.status == 4 || output.err.contains("HTTP 401") { return .signedOut }
+    if output.err.contains("HTTP 404") { return .failed("GitHub ne fournit pas de quota Copilot pour ce compte.") }
+    return .failed("Quota Copilot momentanément indisponible.")
+}
+
+func copilotReading(_ text: String) -> ProbeResult {
+    guard let object = jsonObject(text) else { return .failed("Format du quota Copilot non reconnu.") }
+    let sku = object["access_type_sku"] as? String ?? ""
+    let plan = sku.contains("educational") ? "Student" : sku.contains("free") ? "Free" : planName(object["copilot_plan"])
+    let snapshots = object["quota_snapshots"] as? [String: Any]
+    guard plan != nil || snapshots != nil else { return .failed("Format du quota Copilot non reconnu.") }
+    let reset = isoDate(object["quota_reset_date_utc"]) ?? dayDate(object["quota_reset_date"])
+    let titles = ["premium_interactions": "Requêtes premium · mois", "chat": "Chat · mois",
+                  "completions": "Complétions · mois"]
+    var limits: [Quota] = []
+    for (id, value) in (snapshots ?? [:]).sorted(by: { $0.key > $1.key }) {  // premium en premier
+        guard let quota = value as? [String: Any], quota["unlimited"] as? Bool != true,
+              let total = number(quota["entitlement"]), total > 0,
+              let left = number(quota["quota_remaining"]) ?? number(quota["remaining"]) else { continue }
+        limits.append(Quota(id: id, title: titles[id] ?? "\(id) · mois", used: clamp((total - left) / total * 100),
+                            reset: reset, weekly: false))
+    }
+    return .available(Reading(plan: plan, limits: limits))
+}
+
+// MARK: - Kiro
+
+private func probeKiro(_ session: Session) throws -> ProbeResult {
+    // Avant 3.4, « /usage » n'est pas garanti comme commande locale : il pourrait partir comme message au modèle.
+    let version = try session.run(["--version"])
+    guard version.status == 0, atLeast(version.out, [3, 4, 0]) else {
+        return .failed("Mettez à jour Kiro CLI (3.4 ou plus récent) pour lire le quota.")
+    }
+    let identity = try session.run(["whoami", "--format", "json"])
+    if let object = jsonObject(identity.out), object["account"] is NSNull { return .signedOut }
+    guard identity.status == 0 else { return .failed("Impossible de vérifier le compte Kiro.") }
+    let output = try session.run(["chat", "--no-interactive", "--trust-tools=", "/usage"])
+    guard output.status == 0 else { return .failed("Quota Kiro momentanément indisponible.") }
+    return kiroReading(output.out + "\n" + output.err)
+}
+
+// Sortie texte attendue :
+//   Estimated Usage | resets on AAAA-MM-JJ | KIRO FREE
+//   <bonus>: 1.5/100 credits used, expires in 3 days
+//   Credits (0.00 of 50 covered in plan), 0.0%
+func kiroReading(_ text: String) -> ProbeResult {
+    var plan: String?, reset: Date?
+    var limits: [Quota] = []
+    var bonuses = 0
+    for raw in stripANSI(text).split(whereSeparator: \.isNewline) {
+        let line = raw.trimmingCharacters(in: .whitespaces)
+        if let found = groups(line, #"resets on (\d{4}-\d{2}-\d{2})(?:\s*\|\s*(.+))?"#) {
+            reset = dayDate(found[0])
+            plan = found[1].isEmpty ? plan : found[1].trimmingCharacters(in: .whitespaces).capitalized
+        } else if let found = groups(line, #"^(.+?): ([\d.]+)/([\d.]+) credits used"#),
+                  let used = Double(found[1]), let total = Double(found[2]), total > 0 {
+            bonuses += 1
+            limits.append(Quota(id: "bonus.\(bonuses)", title: "Bonus \(found[0])", used: clamp(used / total * 100),
+                                reset: nil, weekly: false))
+        } else if let found = groups(line, #"^Credits \(([\d.]+) of ([\d.]+) covered in plan\)"#),
+                  let used = Double(found[0]), let total = Double(found[1]), total > 0 {
+            limits.append(Quota(id: "plan", title: "Crédits · mois", used: clamp(used / total * 100), reset: reset,
+                                weekly: false))
+        }
+    }
+    if plan == nil, limits.isEmpty { return .failed("Format du quota Kiro non reconnu.") }
+    return .available(Reading(plan: plan, limits: limits))
+}
+
+// MARK: - Antigravity
+
+private func probeAntigravity(_ session: Session) throws -> ProbeResult {
+    // La sous-commande `usage` (1.5.22) ne démarre aucune conversation.
+    let version = try session.run(["--version"])
+    guard version.status == 0, atLeast(version.out, [1, 5, 22]) else {
+        return .failed("Mettez à jour Antigravity CLI (1.5.22 ou plus récent) pour lire le quota.")
+    }
+    let output = try session.run(["usage"])
+    if output.status == 0 { return antigravityReading(output.out) }
+    let text = (output.out + "\n" + output.err).lowercased()
+    if ["please sign in", "not signed in", "not logged in", "authentication required"].contains(where: text.contains) {
+        return .signedOut
+    }
+    if output.status == 2, text.contains("api key") || text.contains("api_key") {
+        return .available(Reading(plan: "Clé API", limits: []))
+    }
+    return .failed("Quota Antigravity momentanément indisponible.")
+}
+
+// Une ligne par fenêtre : « groupe ⇥ fenêtre Remaining ⇥ N % ⇥ date ISO ».
+func antigravityReading(_ text: String) -> ProbeResult {
+    var limits: [Quota] = []
+    for line in stripANSI(text).split(whereSeparator: \.isNewline) {
+        let fields = line.replacingOccurrences(of: #"\s{2,}"#, with: "\t", options: .regularExpression)
+            .split(separator: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard fields.count >= 3, fields[1].hasSuffix("Remaining"), fields[2].hasSuffix("%"),
+              let left = Double(fields[2].dropLast().trimmingCharacters(in: .whitespaces)), left.isFinite else { continue }
+        let group = fields[0].replacingOccurrences(of: " models", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: " and ", with: " et ")
+        let label = fields[1].dropLast("Remaining".count).trimmingCharacters(in: .whitespaces)
+        let lower = label.lowercased()
+        let weekly = lower.contains("week")
+        let short = lower.contains("five") || lower.contains("5")
+        let window = weekly ? "semaine" : short ? "5 heures" : label
+        limits.append(Quota(id: slug(group) + "." + slug(window), title: "\(group) · \(window)", used: clamp(100 - left),
+                            reset: fields.count > 3 ? isoDate(fields[3]) : nil, weekly: weekly))
+    }
+    if limits.isEmpty { return .failed("Format du quota Antigravity non reconnu.") }
+    return .available(Reading(plan: nil, limits: limits))
+}
+
+// MARK: - Mistral Vibe
+
+// Le quota vient du serveur applicatif livré avec Vibe, par une session éphémère sans aucun tour.
+private func probeMistral(_ session: Session) throws -> ProbeResult {
+    guard let server = vibeServer(near: session.executable) else {
+        return .failed("vibe-app-server introuvable à côté de Vibe. Mettez à jour Mistral Vibe.")
+    }
+    let client = try session.start([], executable: server)
+    defer { client.stop() }
+    _ = try client.call(1, "initialize", ["clientInfo": ["name": "m5bar", "version": "1"]]).result()
+    try client.send(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()])
+    let opened = try client.call(2, "session/start", ["kind": "ephemeral", "sessionOnly": true])
+    if opened.error?["code"] as? String == "unauthorized" { return .signedOut }
+    let state = try opened.result()["state"] as? [String: Any]
+    guard let id = (state?["session"] as? [String: Any])?["id"] as? String else {
+        return .failed("Format de session Vibe non reconnu.")
+    }
+    let reply = try client.call(3, "account/read", ["sessionId": id])
+    if reply.error?["code"] as? String == "unauthorized" { return .signedOut }
+    return mistralReading(try reply.result())
+}
+
+private func vibeServer(near executable: URL) -> URL? {
+    if executable.lastPathComponent == "vibe-app-server" { return executable }
+    return [executable, executable.resolvingSymlinksInPath()]
+        .map { $0.deletingLastPathComponent().appendingPathComponent("vibe-app-server") }
+        .first { isExecutableFile($0.path) }
+}
+
+func mistralReading(_ result: [String: Any]) -> ProbeResult {
+    guard let account = result["account"] as? [String: Any], let status = account["status"] as? String else {
+        return .failed("Format du compte Vibe non reconnu.")
+    }
+    let details = account["plan"] as? [String: Any]
+    let plan = details?["title"] as? String ?? planName(details?["name"])
+    switch status {
+    case "missing_key", "unauthorized": return .signedOut
+    case "ready": break
+    case "unavailable" where plan != nil: break
+    default: return .failed("Compte Vibe momentanément indisponible.")
+    }
+    var limits: [Quota] = []
+    if let budget = account["budget"] as? [String: Any], let used = percent(budget["usagePercentage"]) {
+        limits.append(Quota(id: "monthly", title: "Mois", used: used, reset: isoDate(budget["resetAt"]), weekly: false))
+    }
+    return .available(Reading(plan: plan, limits: limits))
+}
+
+// MARK: - Processus clients
+
+private enum ClientError: Error {
+    case launch, timeout, overflow, closed, protocolError
+}
+
+private struct Session {
+    let executable: URL
+    let deadline: TimeInterval
+
+    func start(_ arguments: [String], executable other: URL? = nil) throws -> Client {
+        try Client(other ?? executable, arguments, deadline: deadline)
+    }
+
+    /// Lance une commande sans entrée et attend sa fin.
+    func run(_ arguments: [String]) throws -> Client.Output {
+        let client = try start(arguments)
+        defer { client.stop() }
+        return try client.finish()
+    }
+}
+
+private struct Reply {
+    let message: [String: Any]
+    var error: [String: Any]? { message["error"] as? [String: Any] }
+
+    func result() throws -> [String: Any] {
+        guard error == nil, let result = message["result"] as? [String: Any] else { throw ClientError.protocolError }
+        return result
+    }
+}
+
+/// Un processus dans sa propre session Unix (sans terminal de contrôle), lu par un seul fil. `stop()` termine tout le
+/// groupe, y compris les processus que le client a lui-même lancés.
+private final class Client {
+    struct Output {
+        let status: Int32
+        let out: String
+        let err: String
+    }
+
+    private static let outputLimit = 4 << 20
+    private var pid: pid_t = 0
+    private var input: Int32 = -1
+    private var output: Int32 = -1
+    private var errors: Int32 = -1
+    private var outputData = Data()
+    private var errorData = Data()
+    private var received = 0
+    private var status: Int32?
+    private let deadline: TimeInterval
+
+    init(_ executable: URL, _ arguments: [String], deadline: TimeInterval) throws {
+        self.deadline = deadline
+        guard uptime() < deadline else { throw ClientError.timeout }
+        var pipes = [[Int32]]()
+        for _ in 0..<3 {
+            var ends: [Int32] = [-1, -1]
+            guard pipe(&ends) == 0 else {
+                pipes.joined().forEach { _ = close($0) }
+                throw ClientError.launch
+            }
+            ends.forEach { _ = fcntl($0, F_SETFD, FD_CLOEXEC) }
+            pipes.append(ends)
+        }
+
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_adddup2(&actions, pipes[0][0], 0)
+        posix_spawn_file_actions_adddup2(&actions, pipes[1][1], 1)
+        posix_spawn_file_actions_adddup2(&actions, pipes[2][1], 2)
+        posix_spawn_file_actions_addchdir_np(&actions, neutralDirectory())
+
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        var defaults = sigset_t(), mask = sigset_t()
+        sigfillset(&defaults)
+        sigemptyset(&mask)
+        posix_spawnattr_setsigdefault(&attributes, &defaults)
+        posix_spawnattr_setsigmask(&attributes, &mask)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT
+                                                    | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+
+        let argv: [UnsafeMutablePointer<CChar>?] = ([executable.path] + arguments).map { strdup($0) } + [nil]
+        let envp: [UnsafeMutablePointer<CChar>?] = environment(for: executable).map { strdup("\($0)=\($1)") } + [nil]
+        defer { (argv + envp).forEach { free($0) } }
+        let code = posix_spawn(&pid, executable.path, &actions, &attributes, argv, envp)
+        close(pipes[0][0])
+        close(pipes[1][1])
+        close(pipes[2][1])
+        guard code == 0 else {
+            close(pipes[0][1])
+            close(pipes[1][0])
+            close(pipes[2][0])
+            pid = 0
+            throw ClientError.launch
+        }
+        input = pipes[0][1]
+        output = pipes[1][0]
+        errors = pipes[2][0]
+        _ = fcntl(input, F_SETNOSIGPIPE, 1)  // un client disparu donne EPIPE, pas un signal fatal à l'application
+        _ = fcntl(input, F_SETFL, O_NONBLOCK)
+    }
+
+    deinit { stop() }
+
+    // Les messages envoyés tiennent largement dans le tampon d'un tuyau : une écriture partielle est un échec.
+    func send(_ object: [String: Any]) throws {
+        let data = try JSONSerialization.data(withJSONObject: object) + Data([0x0A])
+        let written = data.withUnsafeBytes { write(input, $0.baseAddress, $0.count) }
+        guard written == data.count else { throw ClientError.closed }
+    }
+
+    /// Prochaine ligne JSON de la sortie standard ; les autres lignes sont ignorées.
+    func message() throws -> [String: Any] {
+        while true {
+            while let newline = outputData.firstIndex(of: 0x0A) {
+                let line = Data(outputData[outputData.startIndex..<newline])
+                outputData.removeSubrange(outputData.startIndex...newline)
+                if let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] { return object }
+            }
+            guard output >= 0 else { throw ClientError.closed }
+            if !(try pump(wait: 100)), exited() { throw ClientError.closed }
+        }
+    }
+
+    /// Appel JSON-RPC : ignore les notifications et les requêtes venant du serveur.
+    func call(_ id: Int, _ method: String, _ params: [String: Any]) throws -> Reply {
+        try send(["jsonrpc": "2.0", "id": id, "method": method, "params": params])
+        while true {
+            let reply = try message()
+            if reply["method"] == nil, (reply["id"] as? NSNumber)?.intValue == id { return Reply(message: reply) }
+        }
+    }
+
+    func finish() throws -> Output {
+        closeInput()
+        while output >= 0 || errors >= 0 {
+            // Un descendant peut garder les tuyaux ouverts après la fin du client : on ne l'attend pas.
+            if !(try pump(wait: 100)), exited() { break }
+        }
+        while !exited() {
+            guard uptime() < deadline else { throw ClientError.timeout }
+            usleep(10_000)
+        }
+        reap()
+        return Output(status: status ?? -1, out: String(decoding: outputData, as: UTF8.self),
+                      err: String(decoding: errorData, as: UTF8.self))
+    }
+
+    func stop() {
+        closeInput()
+        if pid > 0 {
+            if !exited(within: 0.3) {
+                kill(-pid, SIGTERM)
+                _ = exited(within: 0.5)
+            }
+            reap()
+        }
+        if output >= 0 { close(output); output = -1 }
+        if errors >= 0 { close(errors); errors = -1 }
+    }
+
+    private func closeInput() {
+        if input >= 0 { close(input); input = -1 }
+    }
+
+    // WNOWAIT : le processus reste réservé, son numéro de groupe ne peut pas être réattribué avant `reap()`.
+    private func exited() -> Bool {
+        guard pid > 0 else { return true }
+        var info = siginfo_t()
+        return waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == pid
+    }
+
+    private func exited(within seconds: TimeInterval) -> Bool {
+        let end = uptime() + seconds
+        while !exited() {
+            if uptime() >= end { return false }
+            usleep(10_000)
+        }
+        return true
+    }
+
+    private func reap() {
+        guard pid > 0 else { return }
+        kill(-pid, SIGKILL)  // le client, s'il résiste, et tout descendant restant
+        var raw: Int32 = 0
+        while waitpid(pid, &raw, 0) == -1 && errno == EINTR {}
+        status = raw & 0x7F == 0 ? (raw >> 8) & 0xFF : 128 + (raw & 0x7F)
+        pid = 0
+    }
+
+    /// Lit ce qui est disponible ; vrai si des octets sont arrivés.
+    @discardableResult
+    private func pump(wait milliseconds: Int32) throws -> Bool {
+        guard uptime() < deadline else { throw ClientError.timeout }
+        var descriptors = [pollfd(fd: output, events: Int16(POLLIN), revents: 0),
+                           pollfd(fd: errors, events: Int16(POLLIN), revents: 0)]  // un fd négatif est ignoré
+        guard poll(&descriptors, 2, milliseconds) > 0 else { return false }
+        var chunk = [UInt8](repeating: 0, count: 65_536)
+        var any = false
+        for (index, descriptor) in descriptors.enumerated() where descriptor.revents != 0 {
+            let count = read(descriptor.fd, &chunk, chunk.count)
+            if count > 0 {
+                any = true
+                received += count
+                guard received <= Self.outputLimit else { throw ClientError.overflow }
+                if index == 0 { outputData.append(contentsOf: chunk[0..<count]) }
+                else { errorData.append(contentsOf: chunk[0..<count]) }
+            } else if count == 0 || errno != EINTR {
+                close(descriptor.fd)
+                if index == 0 { output = -1 } else { errors = -1 }
+            }
+        }
+        return any
+    }
+}
+
+private func uptime() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+// Dossier fixe et vide : aucun projet à charger, et pas une nouvelle entrée par relevé dans les réglages des clients.
+private func neutralDirectory() -> String {
+    let path = NSTemporaryDirectory() + "M5Bar-probe"
+    try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true,
+                                             attributes: [.posixPermissions: 0o700])
+    return FileManager.default.fileExists(atPath: path) ? path : NSTemporaryDirectory()
+}
+
+// Liste fermée : ni jeton ni variable héritée d'une session d'agent ; seuls les réglages d'emplacement et de réseau.
+private func environment(for executable: URL) -> [String: String] {
+    let inherited = ProcessInfo.processInfo.environment
+    let keys = ["HOME", "USER", "LOGNAME", "TMPDIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GH_CONFIG_DIR", "VIBE_HOME",
+                "XDG_CONFIG_HOME", "XDG_DATA_HOME", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy",
+                "no_proxy", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"]
+    var result = keys.reduce(into: [String: String]()) { $0[$1] = inherited[$1] }
+    result["HOME"] = result["HOME"] ?? NSHomeDirectory()
+    let own = [executable, executable.resolvingSymlinksInPath()].map { $0.deletingLastPathComponent().path }
+    result["PATH"] = (own + searchDirectories() + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]).joined(separator: ":")
+    result.merge(["LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8", "TERM": "dumb", "NO_COLOR": "1",
+                  "BROWSER": "/usr/bin/false", "DISABLE_AUTOUPDATER": "1", "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+                  "GH_NO_UPDATE_NOTIFIER": "1", "GH_PROMPT_DISABLED": "1"]) { $1 }
+    return result
+}
+
+// Emplacements usuels (Homebrew Apple Silicon et Intel, installations par utilisateur) : une application lancée depuis
+// le Finder n'hérite pas du PATH du terminal.
+private func searchDirectories() -> [String] {
+    let home = NSHomeDirectory()
+    let nvm = home + "/.nvm/versions/node"
+    let nodes = ((try? FileManager.default.contentsOfDirectory(atPath: nvm)) ?? [])
+        .sorted { $0.compare($1, options: .numeric) == .orderedDescending }.map { "\(nvm)/\($0)/bin" }
+    return ["/opt/homebrew/bin", "/usr/local/bin"]
+        + ["/.local/bin", "/bin", "/.npm-global/bin", "/.volta/bin", "/.bun/bin", "/Library/pnpm",
+           "/.local/share/mise/shims", "/.asdf/shims"].map { home + $0 }
+        + nodes
+}
+
+private func isExecutableFile(_ path: String) -> Bool {
+    var isDirectory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && !isDirectory.boolValue
+        && FileManager.default.isExecutableFile(atPath: path)
+}
+
+// MARK: - Lecture des valeurs
+
+private func jsonObject(_ text: String) -> [String: Any]? {
+    (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
+}
+
+private func number(_ value: Any?) -> Double? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+          number.doubleValue.isFinite else { return nil }
+    return number.doubleValue
+}
+
+private func clamp(_ value: Double) -> Double { min(100, max(0, value)) }
+
+private func percent(_ value: Any?) -> Double? { number(value).map(clamp) }
+
+private func planName(_ value: Any?) -> String? {
+    guard let text = value as? String, !text.isEmpty, text != "unknown" else { return nil }
+    return text.replacingOccurrences(of: "_", with: " ").capitalized
+}
+
+private func isoDate(_ value: Any?) -> Date? {
+    guard let text = value as? String else { return nil }  // fraction de seconde de longueur variable : retirée
+    return ISO8601DateFormatter().date(from: text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression))
+}
+
+private func epochDate(_ value: Any?) -> Date? {
+    number(value).map { Date(timeIntervalSince1970: $0) }
+}
+
+private func dayDate(_ value: Any?) -> Date? {
+    guard let text = value as? String else { return nil }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyy-MM-dd"
+    return formatter.date(from: text)
+}
+
+private func atLeast(_ output: String, _ minimum: [Int]) -> Bool {
+    guard let found = groups(output, #"(\d+)\.(\d+)\.(\d+)"#) else { return false }
+    return !found.compactMap { Int($0) }.lexicographicallyPrecedes(minimum)
+}
+
+private func groups(_ text: String, _ pattern: String) -> [String]? {
+    guard let match = try? NSRegularExpression(pattern: pattern)
+        .firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+    return (1..<match.numberOfRanges).map { Range(match.range(at: $0), in: text).map { String(text[$0]) } ?? "" }
+}
+
+private func stripANSI(_ text: String) -> String {
+    text.replacingOccurrences(of: "\u{1B}\\[[0-9;?]*[ -/]*[@-~]", with: "", options: .regularExpression)
+}
+
+private func slug(_ text: String) -> String {
+    text.lowercased().replacingOccurrences(of: " ", with: "-")
+}

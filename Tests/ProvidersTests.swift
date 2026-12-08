@@ -1,0 +1,253 @@
+// Tests du moteur sur de faux clients écrits dans un dossier temporaire : aucun compte réel n'est interrogé.
+//
+//   swiftc -swift-version 6 -parse-as-library Sources/Providers.swift Tests/ProvidersTests.swift \
+//     -o /tmp/providers-tests && /tmp/providers-tests
+
+import Foundation
+
+@main
+struct ProvidersTests {
+    nonisolated(unsafe) static var failures = 0
+    nonisolated(unsafe) static var checks = 0
+    static let root = FileManager.default.temporaryDirectory.appendingPathComponent("providers-\(UUID().uuidString)")
+
+    static func check(_ condition: Bool, _ label: String) {
+        checks += 1
+        if !condition {
+            failures += 1
+            print("ÉCHEC : \(label)")
+        }
+    }
+
+    static func client(_ name: String, _ script: String) -> URL {
+        let directory = root.appendingPathComponent(UUID().uuidString)
+        try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(name)
+        try! ("#!/bin/sh\n" + script + "\n").write(to: url, atomically: true, encoding: .utf8)
+        try! FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        return url
+    }
+
+    static func reading(_ result: ProbeResult) -> Reading? {
+        if case .available(let reading) = result { return reading }
+        return nil
+    }
+
+    static func failed(_ result: ProbeResult) -> Bool {
+        if case .failed = result { return true }
+        return false
+    }
+
+    /// Faux serveur JSON : répond à chaque ligne reçue selon le motif qu'elle contient.
+    static func server(_ answers: [(String, String)]) -> String {
+        "while IFS= read -r line; do\ncase \"$line\" in\n"
+            + answers.map { "*'\($0.0)'*) printf '%s\\n' '\($0.1)' ;;" }.joined(separator: "\n")
+            + "\nesac\ndone"
+    }
+
+    static func main() {
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            print("\(checks - failures)/\(checks) vérifications réussies")
+            if failures > 0 { exit(1) }
+        }
+        contract()
+        claude()
+        codex()
+        copilot()
+        kiro()
+        antigravity()
+        mistral()
+        processes()
+    }
+
+    static func contract() {
+        for provider in Provider.allCases {
+            check(provider.loginCommand.first == provider.executableName, "connexion \(provider.id)")
+            check(provider.installURL.scheme == "https", "adresse \(provider.id)")
+        }
+        let tool = client("claude", "exit 0")
+        check(Provider.claude.executable(customPath: tool.path) == tool, "chemin choisi")
+        check(Provider.claude.executable(customPath: "/nulle/part") == nil, "chemin choisi invalide : pas de repli")
+        check(failed(Provider.claude.probe(at: URL(fileURLWithPath: "/nulle/part"))), "client absent")
+    }
+
+    static func claude() {
+        func fake(status: String, token: String = "oauth", usage: String) -> URL {
+            client("claude", "if [ \"$1\" = auth ]; then printf '%s' '\(status)'; exit 0; fi\n" + server([
+                ("\"initialize\"", #"{"type":"control_response","response":{"request_id":"init","response":{"account":{"tokenSource":""# + token + #""}}}}"#),
+                ("get_usage", #"{"type":"control_response","response":{"request_id":"usage","response":"# + usage + "}}"),
+            ]))
+        }
+        let connected = #"{"loggedIn":true,"subscriptionType":"pro"}"#
+        let usage = #"{"rate_limits_available":true,"rate_limits":{"five_hour":null,"seven_day":{"utilization":42.5,"resets_at":"2030-01-07T10:00:00.123456+00:00"},"model_scoped":[{"display_name":"Exemple","utilization":7}]}}"#
+        let value = reading(Provider.claude.probe(at: fake(status: connected, usage: usage), timeout: 10))
+        check(value?.plan == "Pro", "forfait Claude")
+        check(value?.limits.map(\.used) == [0, 42.5, 7], "fenêtres Claude")
+        check(value?.limits.map(\.weekly) == [false, true, true], "semaine Claude")
+        check(value?.limits[1].reset != nil, "date Claude avec fraction")
+        check(Provider.claude.probe(at: client("claude", #"printf '{"loggedIn":false}'; exit 1"#), timeout: 10) == .signedOut,
+              "Claude déconnecté")
+        let key = fake(status: #"{"loggedIn":true}"#, usage: #"{"rate_limits_available":false,"rate_limits":null}"#)
+        check(reading(Provider.claude.probe(at: key, timeout: 10)) == Reading(plan: nil, limits: []), "Claude sans quota")
+        let down = fake(status: connected, usage: #"{"rate_limits_available":true,"rate_limits":null}"#)
+        check(failed(Provider.claude.probe(at: down, timeout: 10)), "Claude : quota indisponible n'est pas une déconnexion")
+        let old = fake(status: "texte", token: "none", usage: #"{"rate_limits_available":false}"#)
+        check(Provider.claude.probe(at: old, timeout: 10) == .signedOut, "Claude ancien sans compte")
+        check(failed(Provider.claude.probe(at: client("claude", "exit 1"), timeout: 5)), "Claude en panne")
+    }
+
+    static func codex() {
+        func fake(account: String, limits: String) -> URL {
+            client("codex", server([
+                ("\"initialize\"", #"{"id":1,"result":{}}"#),
+                // Une notification et une requête du serveur portant le même numéro doivent être ignorées.
+                ("account\\/read", #"{"method":"avis","params":{}}"# + "' '" + #"{"id":2,"method":"demande"}"# + "' '" + #"{"id":2,"result":"# + account + "}"),
+                ("rateLimits\\/read", limits),
+            ]))
+        }
+        let chatgpt = #"{"requiresOpenaiAuth":true,"account":{"type":"chatgpt","planType":"plus","email":null}}"#
+        let limits = #"{"id":3,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1900000000},"secondary":{"usedPercent":130,"windowDurationMins":10080}},"rateLimitsByLimitId":{"codex":{},"autre":{"limitName":"Autre","primary":{"usedPercent":3,"windowDurationMins":43200}}}}}"#
+        let value = reading(Provider.codex.probe(at: fake(account: chatgpt, limits: limits), timeout: 10))
+        check(value?.plan == "Plus", "forfait Codex")
+        check(value?.limits.map(\.title) == ["5 heures", "Semaine", "Autre · 30 jours"], "titres Codex")
+        check(value?.limits.map(\.used) == [12, 100, 3], "pourcentages Codex bornés")
+        check(value?.limits.map(\.weekly) == [false, true, false], "semaine Codex")
+        let out = fake(account: #"{"requiresOpenaiAuth":true,"account":null}"#, limits: limits)
+        check(Provider.codex.probe(at: out, timeout: 10) == .signedOut, "Codex déconnecté")
+        let error = fake(account: chatgpt, limits: #"{"id":3,"error":{"code":-32603,"message":"network"}}"#)
+        check(failed(Provider.codex.probe(at: error, timeout: 10)), "Codex : erreur réseau")
+        let empty = fake(account: chatgpt, limits: #"{"id":3,"result":{"rateLimits":{}}}"#)
+        check(reading(Provider.codex.probe(at: empty, timeout: 10)) == Reading(plan: "Plus", limits: []), "Codex sans fenêtre")
+        let key = fake(account: #"{"requiresOpenaiAuth":true,"account":{"type":"apiKey"}}"#, limits: limits)
+        check(reading(Provider.codex.probe(at: key, timeout: 10))?.plan == "Clé API", "Codex avec clé d'API")
+    }
+
+    static func copilot() {
+        let body = #"{"copilot_plan":"individual","quota_reset_date":"2030-02-01","quota_snapshots":{"chat":{"unlimited":true},"premium_interactions":{"unlimited":false,"entitlement":300,"quota_remaining":225}}}"#
+        let value = reading(Provider.copilot.probe(at: client("gh", "printf '%s' '\(body)'"), timeout: 10))
+        check(value?.plan == "Individual" && value?.limits.map(\.used) == [25], "Copilot")
+        check(value?.limits.first?.reset != nil, "date Copilot")
+        check(Provider.copilot.probe(at: client("gh", "echo 'please run: gh auth login' >&2; exit 4"), timeout: 10) == .signedOut,
+              "Copilot déconnecté")
+        check(failed(Provider.copilot.probe(at: client("gh", "echo 'error connecting' >&2; exit 1"), timeout: 10)),
+              "Copilot hors ligne")
+        check(failed(Provider.copilot.probe(at: client("gh", "echo '{}'"), timeout: 10)), "Copilot format inconnu")
+        let free = reading(Provider.copilot.probe(at: client("gh", #"echo '{"access_type_sku":"free_limited_copilot"}'"#), timeout: 10))
+        check(free == Reading(plan: "Free", limits: []), "Copilot forfait sans quota reconnu")
+    }
+
+    static func kiro() {
+        func fake(version: String = "3.8.0", account: String = #"{"accountType":"BuilderId"}"#, usage: String) -> URL {
+            client("kiro-cli", """
+            case "$1" in
+            --version) echo 'kiro-cli \(version)' ;;
+            whoami) echo '\(account)' ;;
+            chat) [ "$*" = 'chat --no-interactive --trust-tools= /usage' ] || exit 9
+            printf '%b' '\(usage)' ;;
+            esac
+            """)
+        }
+        let usage = #"\033[1mEstimated Usage | resets on 2030-02-01 | KIRO FREE\033[0m\nessai: 25/100 credits used, expires in 3 days\nCredits (5.00 of 50 covered in plan), 10.0%\n"#
+        let value = reading(Provider.kiro.probe(at: fake(usage: usage), timeout: 10))
+        check(value?.plan == "Kiro Free" && value?.limits.map(\.used) == [25, 10], "Kiro")
+        check(value?.limits.last?.reset != nil, "date Kiro")
+        check(Provider.kiro.probe(at: fake(account: #"{"account":null}"#, usage: ""), timeout: 10) == .signedOut,
+              "Kiro déconnecté")
+        check(failed(Provider.kiro.probe(at: fake(version: "3.3.9", usage: usage), timeout: 10)), "Kiro trop ancien")
+        check(failed(Provider.kiro.probe(at: fake(usage: "autre chose"), timeout: 10)), "Kiro format inconnu")
+    }
+
+    static func antigravity() {
+        func fake(version: String = "1.5.25", usage: String) -> URL {
+            client("agy", "case \"$1\" in\n--version) echo \(version) ;;\nusage) \(usage) ;;\n*) exit 9 ;;\nesac")
+        }
+        let usage = #"printf 'Gemini Models\tWeekly Remaining\t80 %%\t2030-01-07T00:00:00Z\nClaude and GPT models\tFive Hour Remaining\t55%%\n'"#
+        let value = reading(Provider.antigravity.probe(at: fake(usage: usage), timeout: 10))
+        check(value?.limits.map(\.used) == [20, 45], "Antigravity")
+        check(value?.limits.map(\.title) == ["Gemini · semaine", "Claude et GPT · 5 heures"], "titres Antigravity")
+        check(value?.limits.map(\.weekly) == [true, false], "semaine Antigravity")
+        let out = fake(usage: "echo 'Error: Please sign in to view account usage.' >&2; exit 1")
+        check(Provider.antigravity.probe(at: out, timeout: 10) == .signedOut, "Antigravity déconnecté")
+        check(failed(Provider.antigravity.probe(at: fake(usage: "exit 1"), timeout: 10)), "Antigravity en panne")
+        check(failed(Provider.antigravity.probe(at: fake(version: "1.5.21", usage: usage), timeout: 10)),
+              "Antigravity trop ancien : aucune commande ambiguë")
+    }
+
+    static func mistral() {
+        func fake(open: String, account: String) -> URL {
+            let vibe = client("vibe", "exit 9")
+            let source = client("vibe-app-server", server([
+                ("\"initialize\"", #"{"id":1,"result":{}}"#),
+                ("session\\/start", open),
+                ("account\\/read", #"{"id":3,"result":{"account":"# + account + "}}"),
+            ]))
+            try! FileManager.default.moveItem(at: source, to: vibe.deletingLastPathComponent().appendingPathComponent("vibe-app-server"))
+            return vibe
+        }
+        let open = #"{"id":2,"result":{"state":{"session":{"id":"s"}}}}"#
+        let ready = #"{"status":"ready","plan":{"name":"INDIVIDUAL","title":"Pro"},"budget":{"usagePercentage":33,"resetAt":"2030-02-01T00:00:00Z"}}"#
+        let value = reading(Provider.mistral.probe(at: fake(open: open, account: ready), timeout: 10))
+        check(value?.plan == "Pro" && value?.limits.map(\.used) == [33], "Vibe")
+        let refused = #"{"id":2,"error":{"code":"unauthorized","message":"clé absente"}}"#
+        check(Provider.mistral.probe(at: fake(open: refused, account: ready), timeout: 10) == .signedOut, "Vibe sans clé")
+        check(Provider.mistral.probe(at: fake(open: open, account: #"{"status":"missing_key"}"#), timeout: 10) == .signedOut,
+              "Vibe clé manquante")
+        check(failed(Provider.mistral.probe(at: fake(open: open, account: #"{"status":"unavailable"}"#), timeout: 10)),
+              "Vibe indisponible")
+        check(failed(Provider.mistral.probe(at: client("vibe", "exit 0"), timeout: 5)), "serveur Vibe absent")
+    }
+
+    static func processes() {
+        func timed(_ tool: URL, _ provider: Provider, timeout: TimeInterval) -> (ProbeResult, TimeInterval) {
+            let start = Date()
+            let result = provider.probe(at: tool, timeout: timeout)
+            return (result, Date().timeIntervalSince(start))
+        }
+        func alive(_ file: URL) -> Bool {
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { return true }  // PID jamais écrit
+            let pids = text.split(whereSeparator: \.isWhitespace).compactMap { pid_t($0) }
+            usleep(200_000)
+            return pids.isEmpty || pids.contains { kill($0, 0) == 0 }
+        }
+        // Client et descendant qui ignorent SIGTERM.
+        for provider in [Provider.copilot, .codex, .claude] {
+            let pids = root.appendingPathComponent("pids-\(provider.id)")
+            let stubborn = client(provider.executableName,
+                                  "trap '' TERM\nsleep 60 &\necho $$ $! > '\(pids.path)'\nwhile :; do sleep 1; done")
+            let (result, duration) = timed(stubborn, provider, timeout: 1.5)
+            check(failed(result), "\(provider.id) : silence = échec")
+            check(duration < 4, "\(provider.id) : délai respecté (\(duration) s)")
+            check(!alive(pids), "\(provider.id) : aucun processus survivant")
+        }
+        // Un descendant garde les tuyaux ouverts après la fin du client.
+        let pids = root.appendingPathComponent("pids-orphan")
+        let orphan = client("gh", "sleep 60 &\necho $! > '\(pids.path)'\necho '{\"copilot_plan\":\"pro\"}'")
+        let (result, duration) = timed(orphan, .copilot, timeout: 8)
+        check(reading(result)?.plan == "Pro" && duration < 3, "tuyaux hérités (\(duration) s)")
+        check(!alive(pids), "descendant terminé")
+
+        let (flood, floodTime) = timed(client("gh", "exec yes"), .copilot, timeout: 10)
+        check(failed(flood) && floodTime < 5, "sortie bornée")
+        let (stderrFlood, _) = timed(client("codex", "exec yes >&2"), .codex, timeout: 10)
+        check(failed(stderrFlood), "erreurs bornées")
+        // Client parti avant la première écriture : pas de SIGPIPE.
+        for _ in 0..<20 { check(failed(Provider.codex.probe(at: client("codex", "exit 0"), timeout: 5)), "client parti") }
+        // Relevés simultanés.
+        let tool = client("gh", #"echo '{"copilot_plan":"pro"}'"#)
+        let lock = NSLock()
+        nonisolated(unsafe) var successes = 0
+        DispatchQueue.concurrentPerform(iterations: 24) { _ in
+            if case .available = Provider.copilot.probe(at: tool, timeout: 10) {
+                lock.lock()
+                successes += 1
+                lock.unlock()
+            }
+        }
+        check(successes == 24, "relevés simultanés (\(successes)/24)")
+        // Environnement : aucun secret hérité.
+        setenv("GH_TOKEN", "ne-doit-pas-passer", 1)
+        let env = client("gh", #"if [ -z "$GH_TOKEN" ]; then echo '{"copilot_plan":"pro"}'; else exit 4; fi"#)
+        check(reading(Provider.copilot.probe(at: env, timeout: 10)) != nil, "environnement filtré")
+    }
+}
