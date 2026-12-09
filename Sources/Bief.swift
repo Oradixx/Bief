@@ -81,10 +81,12 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 button.image = barImage(gauge, for: button)
             }
             title = gauges.map {
-                "\($0.provider.name) · \($0.quota.title) · \((($0.quota.used ?? 0) / 100).formatted(.percent.precision(.fractionLength(0)))) consommés"
+                "\($0.provider.name) · \($0.quota.title) · \(barPercent($0.quota.used)) % consommés"
             }.joined(separator: "\n")
         } else {
-            if let accessory {
+            if let provider = accounts.barFallbackProvider {
+                button.image = barImage(beside(BarLogo(provider: provider), accessory), for: button)
+            } else if let accessory {
                 button.image = barImage(beside(Image(systemName: "gauge.medium"), accessory), for: button)
             } else {
                 button.image = NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: nil)
@@ -97,10 +99,10 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         button.setAccessibilityValue(title)
     }
 
-    private func beside(_ gauge: some View, _ accessory: BarAccessory) -> some View {
+    private func beside(_ gauge: some View, _ accessory: BarAccessory?) -> some View {
         HStack(spacing: 4) {
             gauge
-            accessory.view
+            if let accessory { accessory.view }
         }
         .frame(height: 22)
         .foregroundStyle(.black)

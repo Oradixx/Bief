@@ -253,6 +253,14 @@ final class Accounts: ObservableObject {
         return BarMetrics.pick(barMetrics, from: candidates, primary: primary, now: Date())
     }
 
+    /// Le fournisseur principal, quand la barre devrait montrer sa limite la plus chargée mais qu’il n’a aucun pourcentage
+    /// (compteurs seuls, relevé absent ou trop ancien) : la barre montre alors son logo plutôt que l’icône générique.
+    var barFallbackProvider: Provider? {
+        guard barMetrics.contains(BarMetrics.primaryMax), let primary, enabled.contains(primary),
+              barGauges.isEmpty else { return nil }
+        return primary
+    }
+
     /// Limites en pourcentage d’un relevé récent.
     private func gaugeQuotas(of p: Provider) -> [Quota] {
         guard clients[p] != nil, let sample = readings[p], Date().timeIntervalSince(sample.date) < 3600 else { return [] }

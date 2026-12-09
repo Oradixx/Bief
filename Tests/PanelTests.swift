@@ -157,6 +157,18 @@ enum PanelTests {
         try await wait { counted.readings.count == 3 }
         expect(counted.barGauges.isEmpty, "compteurs : aucune jauge")
         expect(counted.journal.samples.isEmpty, "compteurs : rien au journal")
+        // Sans pourcentage, la barre montre le logo du principal plutôt que l'icône générique.
+        let chosen = counted.barMetrics
+        if !chosen.contains("primary_max") { counted.toggleBarMetric("primary_max") }
+        expect(counted.primary != nil && counted.barFallbackProvider == counted.primary, "barre : logo du principal sans jauge")
+        counted.toggleBarMetric("primary_max")
+        expect(counted.barFallbackProvider == nil, "barre : autre choix que le principal, icône générique")
+        defaults.set(chosen, forKey: "barMetrics")
+        expect(accounts.barFallbackProvider == nil, "barre : une jauge, pas de logo seul")
+        expect(barPercent(99.6) == 99 && barPercent(99.4) == 99 && barPercent(100) == 100 && barPercent(180) == 100
+                   && barPercent(0.4) == 0 && barPercent(42.5) == 43 && barPercent(-3) == 0 && barPercent(nil) == 0,
+               "pourcentage de la barre plafonné à 99 tant que la limite n'est pas atteinte")
+        expect(ImageRenderer(content: BarLogo(provider: .claude)).nsImage?.size.height == 22, "logo seul dessiné")
 
         // Cartes masquées : le suivi continue, le principal reste en tête d’Essentiel.
         defaults.removeObject(forKey: "essentials")

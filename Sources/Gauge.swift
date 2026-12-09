@@ -144,6 +144,22 @@ func shortPeriod(_ quota: Quota) -> String {
     return quota.weekly ? "sem." : ""
 }
 
+/// Pourcentage écrit ou tracé dans la barre : jamais 100 tant que la limite n’est pas atteinte (99,6 % : 99).
+func barPercent(_ used: Double?) -> Int {
+    let used = min(100, max(0, used ?? 0))
+    return used >= 100 ? 100 : min(99, Int(used.rounded()))
+}
+
+/// Logo seul, dans la barre, d’un fournisseur sans pourcentage à montrer.
+struct BarLogo: View {
+    let provider: Provider
+    var body: some View {
+        GaugeLogo(provider: provider, size: 15)
+            .frame(width: 22, height: 22)
+            .foregroundStyle(.black)
+    }
+}
+
 /// Jauges côte à côte, resserrées quand elles sont trois.
 struct BarGauges: View {
     let gauges: [BarGauge]
@@ -165,7 +181,7 @@ struct StatusGauge: View {
     /// Entre plusieurs jauges, l’arc précise aussi une période que son tracé ne dit pas (ni 5 heures ni semaine).
     var labelled = false
     var body: some View {
-        let percent = Int(min(100, max(0, quota.used ?? 0)).rounded())
+        let percent = barPercent(quota.used)
         Group {
             switch style {
             case .arc:
