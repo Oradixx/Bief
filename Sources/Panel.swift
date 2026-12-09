@@ -186,13 +186,15 @@ struct QuotasPanel: View {
 
     private func card(_ p: Provider) -> some View {
         let sample = accounts.readings[p]
+        let primary = accounts.primary == p
+        let trendQuota = primary && !shared ? TrendDisclosure.anchor(in: sample?.value.limits ?? []) : nil
         return Card(compact: panel.compact) {
             HStack {
                 ProviderLogo(provider: p, size: 18)
                 Text(p.name).font(.headline)
                     .help(sample.map { readingHelp($0, provider: p) } ?? accounts.status(p))
                 Spacer()
-                if accounts.primary == p {
+                if primary {
                     Text("Principal").font(.caption).foregroundStyle(.secondary)
                         .help("Fournisseur principal")
                 }
@@ -204,8 +206,11 @@ struct QuotasPanel: View {
                 Text(accounts.status(p)).foregroundStyle(.secondary).font(.caption)
             }
             if let sample {
-                ForEach(sample.value.limits) {
-                    QuotaRow(quota: $0, compact: panel.compact, showWarningIcon: panel.tab == .essential)
+                ForEach(sample.value.limits) { quota in
+                    QuotaRow(quota: quota, compact: panel.compact, showWarningIcon: panel.tab == .essential)
+                    if quota.id == trendQuota?.id {
+                        TrendDisclosure(provider: p, journal: accounts.journal, quota: quota)
+                    }
                 }
                 if sample.value.limits.isEmpty { Text("Ce client ne fournit aucun quota chiffré.").font(.caption) }
                 if !panel.compact {
@@ -217,7 +222,11 @@ struct QuotasPanel: View {
                 if case .signedOut = accounts.states[p], accounts.canConnect(p) {
                     Button("Se connecter…") { open(.providers) }
                 }
-                if !panel.compact { HistoryDisclosure(provider: p, budget: budget, open: open) }
+                if primary {
+                    if trendQuota == nil { TrendDisclosure(provider: p, journal: accounts.journal) }
+                } else if !panel.compact {
+                    HistoryDisclosure(provider: p, budget: budget, open: open)
+                }
             }
         }
     }

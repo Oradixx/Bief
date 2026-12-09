@@ -343,7 +343,7 @@ struct HistoryDisclosure: View {
                     .controlSize(.small)
                 }
                 Divider()
-                history(journal.series(for: provider))
+                QuotaHistory(provider: provider, journal: journal, showBudgetPeak: true)
             }
             .padding(.top, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -362,10 +362,43 @@ struct HistoryDisclosure: View {
         .font(.caption)
     }
 
-    @ViewBuilder private func history(_ all: [(quota: String, samples: [UsageJournal.Sample])]) -> some View {
+}
+
+struct TrendDisclosure: View {
+    let provider: Provider
+    @ObservedObject var journal: UsageJournal
+    var quota: Quota? = nil
+    @StateObject private var disclosure = Disclosure()
+
+    /// Sous la première limite hebdomadaire chiffrée, ou en fin de carte si le client n’en fournit pas.
+    static func anchor(in quotas: [Quota]) -> Quota? { quotas.first { $0.weekly && $0.used != nil } }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $disclosure.expanded) {
+            if disclosure.expanded {
+                QuotaHistory(provider: provider, journal: journal, quota: quota).padding(.top, 4)
+            }
+        } label: {
+            Text("Tendance et historique")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { disclosure.expanded.toggle() }
+        }
+        .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+struct QuotaHistory: View {
+    let provider: Provider
+    @ObservedObject var journal: UsageJournal
+    var quota: Quota? = nil
+    var showBudgetPeak = false
+
+    var body: some View {
         // La purge n'a lieu qu'à un nouveau relevé : un fournisseur muet peut garder des points hors du graphique.
         let now = Date()
-        let series = all.compactMap { item -> (quota: String, samples: [UsageJournal.Sample])? in
+        let series = journal.series(for: provider).compactMap { item -> (quota: String, samples: [UsageJournal.Sample])? in
+            if let quota, item.quota != quota.id { return nil }
             let recent = UsageJournal.recentSamples(item.samples, now: now)
             return recent.isEmpty ? nil : (item.quota, recent)
         }
@@ -374,24 +407,27 @@ struct HistoryDisclosure: View {
         } else {
             ForEach(series, id: \.quota) { item in
                 let weekly = item.samples.last?.weekly == true
-                let title = journal.title(of: item.quota, for: provider) ?? (weekly ? "Quota hebdomadaire" : "Quota")
+                let title = quota?.title ?? journal.title(of: item.quota, for: provider)
+                    ?? (weekly ? "Quota hebdomadaire" : "Quota")
                 let weeks = weekly ? journal.weeks(for: provider.rawValue, quota: item.quota, recent: item.samples, now: now) : []
                 let trend = UsageJournal.hasTrend(item.samples)
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text(title).lineLimit(1)
-                        Spacer(minLength: 4)
-                        if !weeks.isEmpty {
-                            Text("Pics par semaine").foregroundStyle(.secondary)
-                        } else if trend {
-                            Text(weekly ? "Sur 8 semaines" : "Sur 7 jours").foregroundStyle(.secondary)
-                        } else if let last = item.samples.last {
-                            Text("Dernier relevé · \(Int(last.used.rounded())) %").foregroundStyle(.secondary)
+                    if quota == nil || (!trend && weeks.isEmpty) {
+                        HStack {
+                            Text(title).lineLimit(1)
+                            Spacer(minLength: 4)
+                            if !weeks.isEmpty {
+                                Text("Pics par semaine").foregroundStyle(.secondary)
+                            } else if trend {
+                                Text(weekly ? "Sur 8 semaines" : "Sur 7 jours").foregroundStyle(.secondary)
+                            } else if let last = item.samples.last {
+                                Text("Dernier relevé · \(Int(last.used.rounded())) %").foregroundStyle(.secondary)
+                            }
                         }
                     }
                     if !weeks.isEmpty {
                         WeekHistory(samples: item.samples, weeks: weeks, title: title)
-                        peak(UsageJournal.weeklyPeak(from: weeks, now: now))
+                        if showBudgetPeak { peak(UsageJournal.weeklyPeak(from: weeks, now: now)) }
                     } else if trend {
                         chart(item.samples, days: weekly ? UsageJournal.weeklyDays : 7, title: title, now: now)
                     }

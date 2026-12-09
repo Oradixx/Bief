@@ -32,6 +32,12 @@ enum HistoryBudgetTests {
         typealias Peak = UsageJournal.Peak
         let peak = { UsageJournal.weeklyPeak($0, now: now) }
 
+        let short = Quota(id: "short", title: "5 heures", used: 40, reset: nil, weekly: false)
+        let weekly = Quota(id: "week", title: "Semaine", used: 20, reset: nil, weekly: true)
+        let model = Quota(id: "model", title: "Semaine · modèle", used: 10, reset: nil, weekly: true)
+        expect(TrendDisclosure.anchor(in: [short, weekly, model]) == weekly, "tendance sous le quota hebdomadaire principal")
+        expect(TrendDisclosure.anchor(in: [short]) == nil, "tendance en fin de carte sans quota hebdomadaire")
+
         expect(peak([]) == Peak(percent: nil, covered: 0), "aucun relevé")
         expect(peak([sample(40, resetAgo: 1), sample(50, resetAgo: 8)]) == Peak(percent: nil, covered: 2),
                "deux semaines ne suffisent pas")
