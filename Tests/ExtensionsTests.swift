@@ -10,7 +10,7 @@ enum ExtensionsTests {
                      && ExtensionSlots.barAccessory == nil && ExtensionSlots.panelWillOpen.isEmpty
                      && ExtensionSlots.willQuit.isEmpty)
         panelOpening()
-        quitting()
+        await quitting()
         AppExtensions.register()  // sans fichier ajouté : ne fait rien
         precondition(Provider.allCases.count == BuiltinProvider.allCases.count)
         print("OK · identité par défaut, emplacements vides")
@@ -37,7 +37,7 @@ enum ExtensionsTests {
     }
 
     // Les crochets de fermeture ne partent que par « Quitter », avant l'arrêt, dans leur ordre.
-    static func quitting() {
+    static func quitting() async {
         var calls: [String] = []
         ExtensionSlots.notifyPanelWillOpen()
         ExtensionSlots.quit { calls.append("arrêt") }  // sans abonné : seulement l'arrêt
@@ -48,6 +48,23 @@ enum ExtensionsTests {
         ExtensionSlots.quit { calls.append("arrêt") }
         precondition(calls == ["un", "deux", "arrêt"])
         ExtensionSlots.willQuit = []
+
+        calls = []
+        ExtensionSlots.willQuitAsync = {
+            calls.append("début")
+            await Task.yield()
+            calls.append("fin")
+        }
+        await withCheckedContinuation { continuation in
+            ExtensionSlots.quit {
+                calls.append("arrêt")
+                continuation.resume()
+            }
+            precondition(calls.isEmpty, "l'action rend la main au panneau")
+            ExtensionSlots.quit { preconditionFailure("deuxième arrêt") }
+        }
+        precondition(calls == ["début", "fin", "arrêt"])
+        ExtensionSlots.willQuitAsync = nil
     }
 
     static func stuckProbeAndLogo() async throws {

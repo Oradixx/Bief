@@ -81,10 +81,25 @@ enum ExtensionSlots {
     /// passent pas par là.
     static var willQuit: [@MainActor () -> Void] = []
 
+    /// Travail asynchrone à terminer entre les crochets synchrones et l'arrêt de l'application.
+    static var willQuitAsync: (@MainActor () async -> Void)?
+    private static var quitting = false
+
     /// Action « Quitter » du panneau : les crochets, puis l’arrêt (`terminate`, remplaçable pour un essai).
-    static func quit(terminate: @MainActor () -> Void = { NSApp.terminate(nil) }) {
+    static func quit(terminate: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
+        guard !quitting else { return }
+        quitting = true
         willQuit.forEach { $0() }
-        terminate()
+        guard let willQuitAsync else {
+            quitting = false
+            terminate()
+            return
+        }
+        Task {
+            await willQuitAsync()
+            quitting = false
+            terminate()
+        }
     }
 
     nonisolated static let barNeedsUpdate = Notification.Name("io.github.oradixx.bief.barNeedsUpdate")
