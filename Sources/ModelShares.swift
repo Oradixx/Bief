@@ -19,6 +19,34 @@ struct TokenSource: Sendable {
     let tokens: @Sendable (_ since: Date, _ days: Int) -> [TokenCount]
 }
 
+/// Arithmétique des compteurs lus dans des journaux qui ne sont pas les nôtres : une valeur absurde ne doit ni faire
+/// planter l’app ni fausser les totaux.
+enum TokenMath {
+    /// Au-delà, un compteur est tenu pour incohérent (mille milliards de tokens sur un seul message ou une session).
+    static let limit = 1_000_000_000_000
+
+    /// Entier de 0 à `limit` ; `nil` pour tout le reste (absent, négatif, décimal, booléen, trop grand).
+    static func value(_ any: Any?) -> Int? {
+        guard let number = any as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        if CFNumberIsFloatType(number) {
+            let double = number.doubleValue
+            guard double >= 0, double <= Double(limit), double == double.rounded() else { return nil }
+            return Int(double)
+        }
+        let int = number.int64Value
+        guard int >= 0, int <= Int64(limit), number.uint64Value == UInt64(int) else { return nil }
+        return Int(int)
+    }
+
+    /// Somme saturée à `Int.max` plutôt qu’un dépassement.
+    static func add(_ a: Int, _ b: Int) -> Int {
+        let (sum, overflow) = a.addingReportingOverflow(b)
+        return overflow ? (b < 0 ? Int.min : Int.max) : sum
+    }
+
+    static func sum<S: Sequence>(_ values: S) -> Int where S.Element == Int { values.reduce(0, add) }
+}
+
 struct ModelShares: Sendable {
     let days: Int
     let list: [TokenCount]  // le plus gros d’abord
@@ -27,7 +55,7 @@ struct ModelShares: Sendable {
 
     static let choices = [1, 7, 30]
 
-    var total: Int { list.reduce(0) { $0 + $1.tokens } }
+    var total: Int { TokenMath.sum(list.map(\.tokens)) }
 }
 
 // MARK: - Prix de l’API Claude
@@ -40,6 +68,14 @@ enum ClaudePrices {
         ("claude-opus-5-5", 4, 20, 5, 8, 0.20), ("claude-sonnet-5-5", 2, 10, 2.5, 4, 0.10),
         ("claude-haiku-5-5", 0.10, 0.50, 0.125, 0.20, 0.01), ("claude-fable-5-2", 8, 40, 10, 16, 0.20),
     ]
+
+    /// Les cinq compteurs d’un champ « usage » : tous absents ou valides, sinon le relevé est incohérent.
+    static func isConsistent(_ usage: [String: Any]) -> Bool {
+        let detail = usage["cache_creation"] as? [String: Any] ?? [:]
+        return (["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].map { usage[$0] }
+                + ["ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"].map { detail[$0] })
+            .allSatisfy { $0 == nil || TokenMath.value($0) != nil }
+    }
 
     /// Coût d’un message d’après son champ « usage » ; `nil` : modèle sans prix.
     static func cost(_ model: String, _ usage: [String: Any]) -> Double? {
@@ -81,7 +117,7 @@ final class TokenScanner: @unchecked Sendable {
         var counts: [String: TokenCount] = [:]
         func add(_ count: TokenCount) {
             let previous = counts[count.key]
-            counts[count.key] = TokenCount(key: count.key, tokens: (previous?.tokens ?? 0) + count.tokens,
+            counts[count.key] = TokenCount(key: count.key, tokens: TokenMath.add(previous?.tokens ?? 0, count.tokens),
                                            name: count.name ?? previous?.name, color: count.color ?? previous?.color)
         }
         var cost = 0.0
@@ -145,8 +181,9 @@ final class TokenScanner: @unchecked Sendable {
                                   let stamp = object["timestamp"] as? String,
                                   let date = precise.date(from: stamp) ?? plain.date(from: stamp), date >= since
                             else { continue }
-                            let tokens = ["input_tokens", "cache_creation_input_tokens", "output_tokens"]
-                                .reduce(0) { $0 + ((usage[$1] as? NSNumber)?.intValue ?? 0) }
+                            guard ClaudePrices.isConsistent(usage) else { continue }  // relevé incohérent : écarté
+                            let tokens = TokenMath.sum(["input_tokens", "cache_creation_input_tokens", "output_tokens"]
+                                .map { TokenMath.value(usage[$0]) ?? 0 })
                             messages[id] = (model, date, tokens, ClaudePrices.cost(model, usage))
                         }
                         carry = Data(data[data.index(after: end)...])
@@ -170,9 +207,8 @@ final class TokenScanner: @unchecked Sendable {
                 if rollouts[url.path]?.stamp != stamp {
                     guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
                     let fields = Self.last(#""total_token_usage":\{([^}]*)\}"#, in: text) ?? ""
-                    let tokens = max(0, Self.count("input_tokens", in: fields) - Self.count("cached_input_tokens", in: fields))
-                        + Self.count("output_tokens", in: fields)
-                    rollouts[url.path] = (stamp, Self.last(#""model":"([^"]+)""#, in: text) ?? "?", tokens)
+                    let tokens = Self.net(fields, input: "input_tokens", cached: "cached_input_tokens", output: "output_tokens")
+                    rollouts[url.path] = (stamp, Self.last(#""model":"([^"]+)""#, in: text) ?? "?", tokens ?? 0)
                 }
                 if let rollout = rollouts[url.path] {
                     result.append(TokenCount(key: "codex/" + rollout.model, tokens: rollout.tokens))
@@ -200,8 +236,8 @@ final class TokenScanner: @unchecked Sendable {
                     .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
                 var model = (meta?["config"] as? [String: Any])?["active_model"] as? String ?? "?"
                 if model.hasPrefix("mistral-medium") { model = "mistral-medium-latest" }  // un même modèle sous deux noms
-                let tokens = max(0, Self.count("inputTokens", in: fields) - Self.count("cachedInputTokens", in: fields))
-                    + Self.count("outputTokens", in: fields)
+                guard let tokens = Self.net(fields, input: "inputTokens", cached: "cachedInputTokens", output: "outputTokens")
+                else { return nil }  // relevé incohérent : écarté
                 return TokenCount(key: "vibe/" + model, tokens: tokens)
             }
         }
@@ -214,8 +250,17 @@ final class TokenScanner: @unchecked Sendable {
         return String(text[range])
     }
 
-    private static func count(_ key: String, in fields: String) -> Int {
-        last("\"\(key)\":(\\d+)", in: fields).flatMap(Int.init) ?? 0
+    /// Valeur d’un compteur : 0 si absent, `nil` si présent mais incohérent (hors de 0 à `TokenMath.limit`).
+    private static func count(_ key: String, in fields: String) -> Int? {
+        guard let digits = last("\"\(key)\":(\\d+)", in: fields) else { return 0 }
+        return Int(digits).flatMap { $0 <= TokenMath.limit ? $0 : nil }
+    }
+
+    /// Tokens hors lectures de cache d’un relevé ; `nil` si l’un des compteurs est incohérent.
+    private static func net(_ fields: String, input: String, cached: String, output: String) -> Int? {
+        guard let input = count(input, in: fields), let cached = count(cached, in: fields),
+              let output = count(output, in: fields) else { return nil }
+        return max(0, input - cached) + output
     }
 }
 
@@ -354,11 +399,11 @@ private struct Pie: View {
     var body: some View {
         let list = shares.list, total = shares.total
         let top = Array(list.prefix(list.count > 6 ? 5 : 6))
-        let rest = list.dropFirst(top.count).reduce(0) { $0 + $1.tokens }
+        let rest = TokenMath.sum(list.dropFirst(top.count).map(\.tokens))
         let slices = top.enumerated().map {
             (name: ShareFormat.name($1), tokens: $1.tokens, color: ShareFormat.color($1, rank: $0))
         } + (rest > 0 ? [(name: "Autres (\(list.count - top.count))", tokens: rest, color: Color.secondary.opacity(0.5))] : [])
-        let starts = slices.indices.map { i in Double(slices[..<i].reduce(0) { $0 + $1.tokens }) / Double(max(total, 1)) }
+        let starts = slices.indices.map { i in Double(TokenMath.sum(slices[..<i].map(\.tokens))) / Double(max(total, 1)) }
         HStack(spacing: 14) {
             ZStack {
                 ForEach(slices.indices, id: \.self) { i in

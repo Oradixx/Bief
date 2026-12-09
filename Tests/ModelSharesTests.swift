@@ -27,7 +27,7 @@ enum ModelSharesTests {
     }
 
     /// Écrit un fichier daté de `daysAgo` jours avant l’instant de l’essai.
-    static func write(_ path: String, _ text: String, daysAgo: Double = 0) throws {
+    static func write(_ path: String, _ text: String, daysAgo: Double = 0, in home: URL = home) throws {
         let url = home.appendingPathComponent(path)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try text.write(to: url, atomically: false, encoding: .utf8)
@@ -95,6 +95,35 @@ enum ModelSharesTests {
         expect(tokens("essai/m") == 7007, "source ajoutée, avec le début et la durée de la période")
         expect(tokens("vibe/mistral-medium-latest") == 500, "tokens additionnés par clé")
         expect(shares.list.map(\.tokens) == shares.list.map(\.tokens).sorted(by: >), "du plus gros au plus petit")
+
+        // Compteurs absurdes : relevé écarté, sans plantage, et les lignes voisines restent comptées.
+        let wild = FileManager.default.temporaryDirectory.appendingPathComponent("bief-journaux-fous-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: wild) }
+        let max = #"{"input_tokens":9223372036854775807,"output_tokens":9223372036854775807}"#
+        let wildRollout = [#"{"model":"gpt-fou"}"#,
+                           #"{"total_token_usage":{"input_tokens":9223372036854775807,"cached_input_tokens":0,"output_tokens":9223372036854775807}}"#]
+            .joined(separator: "\n")
+        try write(".claude/projects/p/s.jsonl", [claude("m1", "claude-opus-5-5", usage: max),
+                                                 claude("m2", "claude-opus-5-5", usage: #"{"input_tokens":-5,"output_tokens":7}"#),
+                                                 claude("m3", "claude-opus-5-5", usage: #"{"input_tokens":1.5,"output_tokens":7}"#),
+                                                 claude("m4", "claude-opus-5-5", usage: #"{"input_tokens":true,"output_tokens":7}"#),
+                                                 claude("m5", "claude-opus-5-5", usage: #"{"input_tokens":100,"output_tokens":7}"#)]
+                      .joined(separator: "\n") + "\n", in: wild)
+        try write(".codex/sessions/2030/01/rollout-fou.jsonl", wildRollout, in: wild)
+        try write(".vibe/logs/session/unified/f/journal/000.jsonl",
+                  #"{"tokenUsage":{"inputTokens":9223372036854775807,"cachedInputTokens":0,"outputTokens":9223372036854775807}}"#,
+                  in: wild)
+        let wildShares = TokenScanner(home: wild).shares(days: 7, now: now)
+        expect(wildShares.list.map(\.tokens) == [107], "valeurs absurdes écartées, ligne saine comptée")
+        let huge = TokenSource(name: "Énorme") { _, _ in
+            [TokenCount(key: "a/x", tokens: Int.max), TokenCount(key: "a/x", tokens: Int.max), TokenCount(key: "a/y", tokens: 5)]
+        }
+        let saturated = TokenScanner(home: wild).shares(days: 7, now: now, extra: [huge])
+        expect(saturated.list.first?.tokens == Int.max && saturated.total == Int.max, "sommes saturées, sans dépassement")
+        expect(ShareFormat.percent(Int.max, of: saturated.total) == "100 %", "part d’un total saturé")
+        expect(TokenMath.value(NSNumber(value: 12)) == 12 && TokenMath.value(NSNumber(value: 12.0)) == 12
+                   && TokenMath.value(NSNumber(value: -1)) == nil && TokenMath.value(NSNumber(value: UInt64.max)) == nil
+                   && TokenMath.value("12") == nil, "entiers bornés seulement")
 
         func name(_ key: String) -> String { ShareFormat.name(TokenCount(key: key, tokens: 1)) }
         expect(name("claude/claude-opus-5-5") == "Opus 5.5", "nom Claude")
