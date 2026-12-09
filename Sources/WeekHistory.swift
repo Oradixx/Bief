@@ -18,7 +18,7 @@ struct WeekHistory: View {
             }
             ForEach(weeks) { week in
                 HStack(spacing: 8) {
-                    Text(week.current ? "en cours" : "au " + Self.day(week.end.addingTimeInterval(-1)))
+                    Text(week.current ? "en cours" : "au " + Values.dayAndMonth(week.end.addingTimeInterval(-1)))
                         .monospacedDigit().foregroundStyle(.secondary).frame(width: 68, alignment: .leading)
                     QuotaBar(used: week.peak)
                     Text("\(Int(week.peak.rounded())) %").monospacedDigit().frame(width: 40, alignment: .trailing)
@@ -27,10 +27,6 @@ struct WeekHistory: View {
             }
         }
         .help("Plus haut relevé de chaque semaine. Une semaine sans relevé à sa fin peut avoir fini plus haut.")
-    }
-
-    private static func day(_ date: Date) -> String {
-        date.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "fr_FR")))
     }
 }
 

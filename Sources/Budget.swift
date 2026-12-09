@@ -18,17 +18,16 @@ struct PaymentDraft: Equatable {
 enum Budget {
     static let customPrefix = "custom/"
     static let currencies = ["EUR", "USD", "GBP", "CHF", "CAD"]
-    private static var locale: Locale { Locale(identifier: "fr_FR") }
 
     static func price(_ amount: Double, _ currency: String) -> String {
-        amount.formatted(.currency(code: currency).locale(locale)
+        amount.formatted(.currency(code: currency).locale(Values.french)
             .precision(.fractionLength(amount.rounded() == amount ? 0 : 2)))
     }
 
-    static func number(_ amount: Double) -> String { amount.formatted(.number.locale(locale).grouping(.never)) }
+    static func number(_ amount: Double) -> String { amount.formatted(.number.locale(Values.french).grouping(.never)) }
 
     static func date(_ date: Date) -> String {
-        date.formatted(.dateTime.day().month(.abbreviated).year().locale(locale))
+        date.formatted(.dateTime.day().month(.abbreviated).year().locale(Values.french))
     }
 
     /// Total mensuel confirmé, une somme par devise : aucune conversion.
@@ -43,7 +42,7 @@ enum Budget {
 
     /// Forme comparable d’un nom de forfait : « Kiro Pro+ » et « pro-plus » se reconnaissent.
     static func planKey(_ name: String) -> String {
-        name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: locale)
+        name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Values.french)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: #"^(kiro|chatgpt|copilot|claude|google|mistral)[ -]+"#, with: "",
                                   options: .regularExpression)

@@ -96,7 +96,7 @@ struct SubscriptionDetail: View {
     var body: some View {
         let payment = budget.payment(key)
         let detected = budget.detectedPlan(key)
-        let plan = budget.planName(key)
+        let plan = payment?.plan ?? detected
         let current = budget.offer(key, named: plan)
         VStack(alignment: .leading, spacing: 8) {
             Card {
@@ -268,7 +268,7 @@ struct PaymentEditor: View {
             if date.wrappedValue != nil {
                 DatePicker(title, selection: Binding(get: { date.wrappedValue ?? Date() },
                                                      set: { date.wrappedValue = $0 }), displayedComponents: .date)
-                    .labelsHidden().environment(\.locale, Locale(identifier: "fr_FR"))
+                    .labelsHidden().environment(\.locale, Values.french)
             }
         }
     }

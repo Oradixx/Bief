@@ -168,7 +168,7 @@ enum ExtensionsTests {
         precondition(accounts.readingAge(of: [codex], now: now)?.text == "Relevé il y a 2 h 00"
                      && accounts.readingAge(of: [codex], now: now)?.old == true)
         precondition(accounts.journal.samples.contains { $0.provider == "codex" && $0.date == old && $0.used == 33 })
-        precondition(accounts.barGauges.isEmpty, "un relevé de plus d’une heure ne dessine pas la barre")
+        precondition(accounts.barPresentation.gauges.isEmpty, "un relevé de plus d’une heure ne dessine pas la barre")
 
         // Relecture échue d'un complément rapide : l'état reste « prêt », et un relevé qui ne remonte pas le temps ne remplace rien.
         try await Task.sleep(nanoseconds: 400_000_000)
@@ -256,7 +256,7 @@ enum ExtensionsTests {
         precondition(accounts.status(copilot) == "Source détectée" && !accounts.canConnect(copilot))
         accounts.follow(copilot)
         try await wait { accounts.readings[copilot] != nil }
-        precondition(accounts.barGauges.first?.quota.used == 77 && accounts.status(copilot) == "Secours sans client")
+        precondition(accounts.barPresentation.gauges.first?.quota.used == 77 && accounts.status(copilot) == "Secours sans client")
         accounts.connect(copilot)  // sans client : ni Terminal ni erreur
         precondition(accounts.actionError == nil)
 
@@ -341,12 +341,12 @@ enum ExtensionsTests {
         precondition(accounts.status(added) == "Source indisponible")
         accounts.follow(added)
         guard case .failed("Source indisponible") = accounts.states[added] else { preconditionFailure("indisponible") }
-        precondition(accounts.primary == added && accounts.barGauges.isEmpty)
+        precondition(accounts.primary == added && accounts.barPresentation.gauges.isEmpty)
         fake.available = true
         accounts.discover()
         accounts.refresh(added)
         try await wait { accounts.readings[added] != nil }
-        precondition(accounts.barGauges.first?.quota.used == 42 && accounts.status(added) == "Essai")
+        precondition(accounts.barPresentation.gauges.first?.quota.used == 42 && accounts.status(added) == "Essai")
         precondition(journal.series(for: added).map(\.quota) == ["week"] && journal.samples.first?.provider == "fake")
         precondition(defaults.stringArray(forKey: "providers") == ["fake"] && defaults.string(forKey: "primary") == "fake")
         let reopened = Accounts(defaults: defaults, journal: journal, locate: lookup)
@@ -355,7 +355,7 @@ enum ExtensionsTests {
         fake.result = .signedOut
         accounts.refresh(added)
         try await wait { if case .signedOut = accounts.states[added] { true } else { false } }
-        precondition(accounts.barGauges.isEmpty && accounts.readings[added] == nil)
+        precondition(accounts.barPresentation.gauges.isEmpty && accounts.readings[added] == nil)
         fake.result = .available(Reading(plan: nil, limits: []))
         accounts.connect(added)
         precondition(fake.connections == 1)

@@ -91,7 +91,7 @@ enum Forecast {
         let hit = now.addingTimeInterval(projection.secondsToLimit)
         let format = calendar.isDate(hit, inSameDayAs: now) ? time
             : hit.timeIntervalSince(now) < 6 * 86400 ? weekday : monthDay
-        let style = Date.VerbatimFormatStyle(format: format, locale: Locale(identifier: "fr_FR"),
+        let style = Date.VerbatimFormatStyle(format: format, locale: Values.french,
                                              timeZone: calendar.timeZone, calendar: calendar)
         return ("Au rythme actuel : limite atteinte " + hit.formatted(style), true)
     }

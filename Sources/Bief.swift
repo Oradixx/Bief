@@ -81,7 +81,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let button = item?.button else { return }
         var title: String
         let accessory = ExtensionSlots.barAccessory?()
-        let gauges = accounts.barGauges
+        let (gauges, fallback) = accounts.barPresentation
         if !gauges.isEmpty {
             let gauge = BarGauges(gauges: gauges, style: .current)
             if let accessory {
@@ -93,7 +93,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 "\($0.provider.name) · \($0.quota.title) · \(barPercent($0.quota.used)) % consommés"
             }.joined(separator: "\n")
         } else {
-            if let provider = accounts.barFallbackProvider {
+            if let provider = fallback {
                 button.image = barImage(beside(BarLogo(provider: provider), accessory), for: button)
             } else if let accessory {
                 button.image = barImage(beside(Image(systemName: "gauge.medium"), accessory), for: button)

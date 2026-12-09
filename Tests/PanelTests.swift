@@ -81,27 +81,27 @@ enum PanelTests {
                      probe: { provider, _ in .available(reading(used[provider] ?? 0)) })
         }
         let accounts = open()
-        expect(accounts.checked == nil && accounts.essential == [.codex, .claude, .kiro] && accounts.others.isEmpty,
+        expect(accounts.checked == nil && accounts.sections.essential == [.codex, .claude, .kiro] && accounts.sections.others.isEmpty,
                "réglages existants : rien ne change")
         expect(defaults.object(forKey: "essentials") == nil && defaults.object(forKey: "barMetrics") == nil,
                "aucune clé écrite sans geste")
         accounts.refreshDue()
         try await wait { accounts.readings.count == 3 }
-        expect(accounts.barMetrics == ["primary_max"] && accounts.barGauges.map(\.provider) == [.codex]
-                   && accounts.barGauges.first?.quota.used == 25, "barre par défaut : une jauge du principal")
+        expect(accounts.barMetrics == ["primary_max"] && accounts.barPresentation.gauges.map(\.provider) == [.codex]
+                   && accounts.barPresentation.gauges.first?.quota.used == 25, "barre par défaut : une jauge du principal")
         defaults.set("highest", forKey: "barSource")
         expect(BarMetrics.load(defaults) == ["max"], "ancien réglage repris")
         accounts.toggleBarMetric("max")
         accounts.toggleBarMetric("primary_max")
-        expect(accounts.barMetrics == ["max"] && accounts.barGauges.map(\.provider) == [.claude]
-                   && accounts.barGauges.first?.quota.used == 40, "barre : la plus chargée de tous")
+        expect(accounts.barMetrics == ["max"] && accounts.barPresentation.gauges.map(\.provider) == [.claude]
+                   && accounts.barPresentation.gauges.first?.quota.used == 40, "barre : la plus chargée de tous")
         expect(accounts.barOptions.map(\.id) == ["auto", "primary_max", "max", "codex/mois", "claude/mois", "kiro/mois"],
                "choix proposés, principal d’abord")
         accounts.toggleBarMetric("kiro/mois")
         accounts.toggleBarMetric("disparu/mois")
         accounts.toggleBarMetric("codex/mois")
         expect(accounts.barMetrics == ["max", "kiro/mois", "disparu/mois"], "trois choix au plus")
-        expect(accounts.barGauges.map(\.id) == ["claude/mois", "kiro/mois"], "limite absente ignorée")
+        expect(accounts.barPresentation.gauges.map(\.id) == ["claude/mois", "kiro/mois"], "limite absente ignorée")
         expect(accounts.barOptions.last?.name == "disparu/mois (absente)", "choix absent décochable")
         accounts.toggleBarMetric("auto")
         expect(accounts.barMetrics == ["auto"], "automatique exclusif")
@@ -111,9 +111,9 @@ enum PanelTests {
         expect(accounts.isUnused(.kiro, now: Date()) && !accounts.isUnused(.codex, now: Date()), "inutilisés")
 
         accounts.setEssential(.claude, false)
-        expect(accounts.essential == [.codex, .kiro] && accounts.others == [.claude], "décoché")
+        expect(accounts.sections.essential == [.codex, .kiro] && accounts.sections.others == [.claude], "décoché")
         accounts.select(.claude)
-        expect(accounts.essential == [.claude, .codex, .kiro], "l’ancien principal reste dans Essentiel")
+        expect(accounts.sections.essential == [.claude, .codex, .kiro], "l’ancien principal reste dans Essentiel")
         accounts.setEssential(.codex, false)
         let reopened = open()
         expect(reopened.essential == [.claude, .kiro] && reopened.others == [.codex] && reopened.barMetrics == ["max"],
@@ -155,16 +155,16 @@ enum PanelTests {
                                probe: { _, _ in .available(Reading(plan: nil, limits: [counter])) })
         counted.refreshDue()
         try await wait { counted.readings.count == 3 }
-        expect(counted.barGauges.isEmpty, "compteurs : aucune jauge")
+        expect(counted.barPresentation.gauges.isEmpty, "compteurs : aucune jauge")
         expect(counted.journal.samples.isEmpty, "compteurs : rien au journal")
         // Sans pourcentage, la barre montre le logo du principal plutôt que l'icône générique.
         let chosen = counted.barMetrics
         if !chosen.contains("primary_max") { counted.toggleBarMetric("primary_max") }
-        expect(counted.primary != nil && counted.barFallbackProvider == counted.primary, "barre : logo du principal sans jauge")
+        expect(counted.primary != nil && counted.barPresentation.fallback == counted.primary, "barre : logo du principal sans jauge")
         counted.toggleBarMetric("primary_max")
-        expect(counted.barFallbackProvider == nil, "barre : autre choix que le principal, icône générique")
+        expect(counted.barPresentation.fallback == nil, "barre : autre choix que le principal, icône générique")
         defaults.set(chosen, forKey: "barMetrics")
-        expect(accounts.barFallbackProvider == nil, "barre : une jauge, pas de logo seul")
+        expect(accounts.barPresentation.fallback == nil, "barre : une jauge, pas de logo seul")
         expect(barPercent(99.6) == 99 && barPercent(99.4) == 99 && barPercent(100) == 100 && barPercent(180) == 100
                    && barPercent(0.4) == 0 && barPercent(42.5) == 43 && barPercent(-3) == 0 && barPercent(nil) == 0,
                "pourcentage de la barre plafonné à 99 tant que la limite n'est pas atteinte")
@@ -184,7 +184,7 @@ enum PanelTests {
         expect(!masked.isHidden(.codex) && masked.essential.first == .codex, "le principal ne se masque pas")
         expect(masked.essential == [.codex, .kiro] && masked.others.isEmpty && masked.monitored.contains(.claude),
                "carte masquée, quota toujours suivi")
-        expect(masked.barGauges.allSatisfy { $0.provider != .claude } && !masked.barOptions.contains { $0.id == "claude/mois" },
+        expect(masked.barPresentation.gauges.allSatisfy { $0.provider != .claude } && !masked.barOptions.contains { $0.id == "claude/mois" },
                "carte masquée : pas de jauge")
         expect(defaults.stringArray(forKey: "hiddenProviders") == ["autre-edition", "claude"], "identifiant inconnu conservé")
         expect(open().isHidden(.claude), "masquage relu")

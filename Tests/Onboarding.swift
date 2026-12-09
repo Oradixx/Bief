@@ -19,14 +19,14 @@ enum OnboardingChecks {
         var installed = false
         let lookup: (Provider, String?) -> URL? = { p, _ in p == .copilot && installed ? gh : nil }
         let accounts = Accounts(defaults: defaults, journal: journal, locate: lookup)
-        precondition(accounts.monitored.isEmpty && accounts.clients.isEmpty && accounts.barGauges.isEmpty)
+        precondition(accounts.monitored.isEmpty && accounts.clients.isEmpty && accounts.barPresentation.gauges.isEmpty)
         installed = true
         accounts.discover()
         accounts.refreshDue()
         precondition(accounts.clients[.copilot] == gh && !FileManager.default.fileExists(atPath: marker.path))
         accounts.follow(.copilot)
         for _ in 0..<120 where accounts.readings[.copilot] == nil { try await Task.sleep(nanoseconds: 50_000_000) }
-        precondition(accounts.barGauges.first?.quota.used == 12 && accounts.primary == .copilot)
+        precondition(accounts.barPresentation.gauges.first?.quota.used == 12 && accounts.primary == .copilot)
         let reopened = Accounts(defaults: defaults, journal: journal, locate: lookup)
         precondition(reopened.monitored == [.copilot] && reopened.primary == .copilot)
         try "#!/bin/sh\nexit 4\n".write(to: gh, atomically: false, encoding: .utf8)
@@ -36,15 +36,15 @@ enum OnboardingChecks {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         guard case .signedOut = accounts.states[.copilot] else { preconditionFailure("Connexion requise attendue") }
-        precondition(accounts.readings[.copilot] == nil && accounts.barGauges.isEmpty)
+        precondition(accounts.readings[.copilot] == nil && accounts.barPresentation.gauges.isEmpty)
         try fixture.write(to: gh, atomically: false, encoding: .utf8)
         accounts.refresh(.copilot)
         for _ in 0..<120 where accounts.readings[.copilot] == nil { try await Task.sleep(nanoseconds: 50_000_000) }
-        precondition(accounts.barGauges.first?.quota.used == 12)
+        precondition(accounts.barPresentation.gauges.first?.quota.used == 12)
         installed = false
         accounts.discover()
         accounts.refresh(.copilot)
-        precondition(accounts.barGauges.isEmpty && accounts.readings[.copilot] != nil)
+        precondition(accounts.barPresentation.gauges.isEmpty && accounts.readings[.copilot] != nil)
         accounts.stop(.copilot)
         precondition(accounts.monitored.isEmpty && accounts.primary == nil && accounts.readings.isEmpty)
         print("OK · Mac vierge, détection sans exécution, activation, quota, relance, déconnexion, reconnexion, client absent et arrêt")

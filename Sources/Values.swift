@@ -1,6 +1,22 @@
 import Foundation
 
 enum Values {
+    static let french = Locale(identifier: "fr_FR")
+    private static let iso = ISO8601DateFormatter()
+    private static let preciseISO: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    static func dayAndMonth(_ date: Date) -> String {
+        date.formatted(.dateTime.day().month(.abbreviated).locale(french))
+    }
+
+    static func timestamp(_ text: String) -> Date? {
+        preciseISO.date(from: text) ?? iso.date(from: text)
+    }
+
     static func number(_ value: Any?) -> Double? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
               number.doubleValue.isFinite else { return nil }
@@ -13,7 +29,7 @@ enum Values {
 
     static func isoDate(_ value: Any?) -> Date? {
         guard let text = value as? String else { return nil }  // fraction de seconde de longueur variable : retirée
-        return ISO8601DateFormatter().date(from: text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression))
+        return iso.date(from: text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression))
     }
 
     static func tokens(_ count: Int) -> String {

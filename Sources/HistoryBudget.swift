@@ -283,14 +283,13 @@ struct HistoryDisclosure: View {
     let provider: Provider
     let open: (SettingsPane) -> Void
     @ObservedObject var budget: BudgetModel
-    @ObservedObject private var journal: UsageJournal
+    private var journal: UsageJournal { budget.journal }
     @StateObject private var disclosure = Disclosure()
 
     init(provider: Provider, budget: BudgetModel, open: @escaping (SettingsPane) -> Void) {
         self.provider = provider
         self.open = open
         self.budget = budget
-        journal = budget.journal
     }
 
     var body: some View {

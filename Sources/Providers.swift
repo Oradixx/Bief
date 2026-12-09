@@ -311,16 +311,20 @@ func codexReading(_ result: [String: Any], plan knownPlan: String?) -> ProbeResu
     if let credits = main["credits"] as? [String: Any], credits["unlimited"] as? Bool != true,
        let balance = Values.number(credits["balance"]) ?? (credits["balance"] as? String).flatMap(Double.init),
        balance.isFinite, balance >= 0 {
-        let format = NumberFormatter()
-        format.locale = Locale(identifier: "fr_FR")
-        format.numberStyle = .decimal
-        format.maximumFractionDigits = 0
         limits.append(.counter(id: "credits", title: "Crédits",
-                               value: (format.string(from: NSNumber(value: balance)) ?? "\(Int(balance))") + " restants",
+                               value: (creditBalanceFormatter.string(from: NSNumber(value: balance)) ?? "\(Int(balance))") + " restants",
                                detail: "Solde, sans date d’expiration connue"))
     }
     return .available(Reading(plan: knownPlan ?? planName(main["planType"]), limits: limits))
 }
+
+private let creditBalanceFormatter: NumberFormatter = {
+    let formatter = NumberFormatter()
+    formatter.locale = Values.french
+    formatter.numberStyle = .decimal
+    formatter.maximumFractionDigits = 0
+    return formatter
+}()
 
 private func windowLabels(minutes: Int) -> (title: String, period: String?) {
     if minutes <= 0 { return ("Quota", nil) }

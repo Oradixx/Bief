@@ -71,8 +71,9 @@ final class Accounts: ObservableObject {
 
     /// Fournisseurs suivis dont la carte et les jauges sont affichées.
     var shown: [Provider] { monitored.filter { !isHidden($0) } }
-    var essential: [Provider] { Essentials.split(followed: shown, primary: primary, checked: checked).essential }
-    var others: [Provider] { Essentials.split(followed: shown, primary: primary, checked: checked).others }
+    var sections: (essential: [Provider], others: [Provider]) {
+        Essentials.split(followed: shown, primary: primary, checked: checked)
+    }
 
     /// Le fournisseur principal ne se masque pas : il reste en tête d’Essentiel.
     func isHidden(_ p: Provider) -> Bool { p != primary && hidden.contains(p.rawValue) }
@@ -261,17 +262,14 @@ final class Accounts: ObservableObject {
     }
 
     /// Ce que montre la barre ; à égalité, le principal l’emporte.
-    var barGauges: [BarGauge] {
+    var barPresentation: (gauges: [BarGauge], fallback: Provider?) {
         let candidates = shown.flatMap { p in gaugeQuotas(of: p).map { BarGauge(provider: p, quota: $0) } }
-        return BarMetrics.pick(barMetrics, from: candidates, primary: primary, now: Date())
-    }
-
-    /// Le fournisseur principal, quand la barre devrait montrer sa limite la plus chargée mais qu’il n’a aucun pourcentage
-    /// (compteurs seuls, relevé absent ou trop ancien) : la barre montre alors son logo plutôt que l’icône générique.
-    var barFallbackProvider: Provider? {
-        guard barMetrics.contains(BarMetrics.primaryMax), let primary, enabled.contains(primary),
-              barGauges.isEmpty else { return nil }
-        return primary
+        let gauges = BarMetrics.pick(barMetrics, from: candidates, primary: primary, now: Date())
+        // Quand la barre attend le quota du principal mais n’a aucun pourcentage à montrer, afficher son logo seul.
+        if gauges.isEmpty, barMetrics.contains(BarMetrics.primaryMax), let primary, enabled.contains(primary) {
+            return (gauges, primary)
+        }
+        return (gauges, nil)
     }
 
     /// Limites en pourcentage d’un relevé récent.

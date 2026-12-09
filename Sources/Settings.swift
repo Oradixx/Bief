@@ -265,7 +265,7 @@ private struct BarSettings: View {
 
     // Les jauges actuelles, à défaut un exemple, rendus comme dans la barre : image modèle, teintée selon l'apparence.
     private var preview: NSImage? {
-        var gauges = accounts.barGauges
+        var gauges = accounts.barPresentation.gauges
         if gauges.isEmpty {
             gauges = [BarGauge(provider: accounts.primary ?? .claude,
                                quota: Quota(id: "apercu", title: "5 heures", used: 62, reset: nil, weekly: false, period: "5 h"))]

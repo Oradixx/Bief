@@ -225,9 +225,6 @@ final class TokenScanner: @unchecked Sendable {
     // Claude Code écrit une ligne par bloc de réponse : le même message.id revient, et il est recopié dans les sessions
     // reprises, d’où le dédoublonnage. Seuls les octets ajoutés depuis le passage précédent sont lus.
     private func scanClaude(since: Date) {
-        let precise = ISO8601DateFormatter()
-        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
         let marker = Data(#""usage""#.utf8)
         var live = Set<String>()
         for url in journals(under: claudeRoot) {
@@ -243,7 +240,7 @@ final class TokenScanner: @unchecked Sendable {
                           let model = message["model"] as? String, model.hasPrefix("claude"),
                           let id = message["id"] as? String, let usage = message["usage"] as? [String: Any],
                           let stamp = object["timestamp"] as? String,
-                          let date = precise.date(from: stamp) ?? plain.date(from: stamp), date >= since,
+                          let date = Values.timestamp(stamp), date >= since,
                           ClaudePrices.isConsistent(usage)  // relevé incohérent : écarté
                     else { return }
                     let tokens = TokenMath.sum(["input_tokens", "cache_creation_input_tokens", "output_tokens"]
@@ -308,12 +305,6 @@ final class TokenScanner: @unchecked Sendable {
         } while stream.restart
     }
 
-    private static let stampFormatter: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
-
     // Codex : « turn_context » donne le modèle actif ; « token_count » le cumul de la session (« total_token_usage »).
     private func codexReading(_ line: Data, _ stream: TokenStream, _ fallback: Date) -> CumulativeReading? {
         guard line.range(of: Data("token_count".utf8)) != nil || line.range(of: Data("turn_context".utf8)) != nil,
@@ -326,7 +317,7 @@ final class TokenScanner: @unchecked Sendable {
         case "event_msg":
             guard payload["type"] as? String == "token_count", let info = payload["info"] as? [String: Any],
                   let total = info["total_token_usage"] as? [String: Any], let stamp = object["timestamp"] as? String,
-                  let date = Self.stampFormatter.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp),
+                  let date = Values.timestamp(stamp),
                   let input = TokenMath.value(total["input_tokens"]), let output = TokenMath.value(total["output_tokens"]),
                   let cached = total["cached_input_tokens"] == nil ? 0 : TokenMath.value(total["cached_input_tokens"])
             else { return nil }  // absent ou incohérent : écarté
@@ -482,7 +473,7 @@ enum ShareFormat {
     static func dollars(_ value: Double) -> String {
         if value == 0 { return "0 $" }
         let digits = value >= 10 ? 0 : value < 0.1 ? 4 : 2
-        return value.formatted(.number.precision(.fractionLength(digits)).locale(Locale(identifier: "fr_FR"))) + " $"
+        return value.formatted(.number.precision(.fractionLength(digits)).locale(Values.french)) + " $"
     }
 
     static func days(_ count: Int) -> String { "\(count) jour\(count > 1 ? "s" : "")" }
