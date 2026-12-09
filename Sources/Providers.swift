@@ -283,6 +283,18 @@ func codexReading(_ result: [String: Any], plan knownPlan: String?) -> ProbeResu
                                 window: minutes > 0 ? .duration(Double(minutes) * 60) : nil))
         }
     }
+    // Solde de crédits achetés en plus du forfait : un compteur, sans plafond ni échéance connus.
+    if let credits = main["credits"] as? [String: Any], credits["unlimited"] as? Bool != true,
+       let balance = number(credits["balance"]) ?? (credits["balance"] as? String).flatMap(Double.init),
+       balance.isFinite, balance >= 0 {
+        let format = NumberFormatter()
+        format.locale = Locale(identifier: "fr_FR")
+        format.numberStyle = .decimal
+        format.maximumFractionDigits = 0
+        limits.append(.counter(id: "credits", title: "Crédits",
+                               value: (format.string(from: NSNumber(value: balance)) ?? "\(Int(balance))") + " restants",
+                               detail: "Solde, sans date d’expiration connue"))
+    }
     return .available(Reading(plan: knownPlan ?? planName(main["planType"]), limits: limits))
 }
 

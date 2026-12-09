@@ -115,6 +115,19 @@ struct ProvidersTests {
         check(value?.limits.map(\.used) == [12, 100, 3], "pourcentages Codex bornés")
         check(value?.limits.map(\.weekly) == [false, true, false], "semaine Codex")
         check(value?.limits.map(\.window) == [.duration(18_000), .duration(604_800), .duration(2_592_000)], "durées Codex")
+        // Solde de crédits : un compteur sans pourcentage, absent s'il est illimité ou illisible.
+        func credits(_ json: String) -> Quota? {
+            let body = #"{"id":3,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":12,"windowDurationMins":300},"credits":"# + json + "}}}"
+            return reading(Provider.codex.probe(at: fake(account: chatgpt, limits: body), timeout: 10))?.limits.first { $0.id == "credits" }
+        }
+        let balance = credits(#"{"hasCredits":true,"unlimited":false,"balance":"1180.0000000000"}"#)
+        check(balance?.used == nil && balance?.title == "Crédits" && balance?.value?.hasSuffix(" restants") == true
+                && balance?.value?.filter(\.isNumber) == "1180", "solde de crédits Codex")
+        check(credits(#"{"unlimited":false,"balance":5.6}"#)?.value?.hasPrefix("6 ") == true, "solde numérique arrondi")
+        check(credits(#"{"unlimited":true,"balance":"0"}"#) == nil, "crédits illimités : pas de solde")
+        check(credits(#"{"unlimited":false,"balance":"inf"}"#) == nil && credits(#"{"unlimited":false,"balance":"?"}"#) == nil
+                && credits(#"{"unlimited":false}"#) == nil && credits("null") == nil, "solde illisible ignoré")
+        check(value?.limits.contains { $0.id == "credits" } == false, "pas de solde sans crédits")
         let out = fake(account: #"{"requiresOpenaiAuth":true,"account":null}"#, limits: limits)
         check(Provider.codex.probe(at: out, timeout: 10) == .signedOut, "Codex déconnecté")
         let error = fake(account: chatgpt, limits: #"{"id":3,"error":{"code":-32603,"message":"network"}}"#)
