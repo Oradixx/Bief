@@ -268,7 +268,7 @@ private struct BarSettings: View {
         var gauges = accounts.barGauges
         if gauges.isEmpty {
             gauges = [BarGauge(provider: accounts.primary ?? .claude,
-                               quota: Quota(id: "apercu", title: "5 heures", used: 62, reset: nil, weekly: false))]
+                               quota: Quota(id: "apercu", title: "5 heures", used: 62, reset: nil, weekly: false, period: "5 h"))]
         }
         let renderer = ImageRenderer(content: BarGauges(gauges: gauges, style: barStyle))
         renderer.scale = 2

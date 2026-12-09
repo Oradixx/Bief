@@ -122,28 +122,6 @@ enum BarStyle: String, CaseIterable, Identifiable {
     static var current: BarStyle { BarStyle(rawValue: UserDefaults.standard.string(forKey: "barStyle") ?? "") ?? .arc }
 }
 
-// Période courte d’après le titre du quota, où qu’elle y figure : « Semaine · Opus » → « sem. », « Gemini · 5 heures »
-// → « 5 h ». Sans période reconnue (« Bonus … », « Quota ») : rien, sauf pour un quota hebdomadaire.
-func shortPeriod(_ quota: Quota) -> String {
-    for part in quota.title.lowercased().components(separatedBy: " · ") {
-        let words = part.split(separator: " ")
-        switch part {
-        case "semaine": return "sem."
-        case "mois": return "mois"
-        case "jour": return "jour"
-        default:
-            guard words.count == 2, Int(words[0]) != nil else { continue }
-            switch words[1] {
-            case "heure", "heures": return words[0] + " h"
-            case "jours": return words[0] + " j"
-            case "min": return words[0] + " min"
-            default: continue
-            }
-        }
-    }
-    return quota.weekly ? "sem." : ""
-}
-
 /// Pourcentage écrit ou tracé dans la barre : jamais 100 tant que la limite n’est pas atteinte (99,6 % : 99).
 func barPercent(_ used: Double?) -> Int {
     let used = min(100, max(0, used ?? 0))
@@ -182,6 +160,7 @@ struct StatusGauge: View {
     var labelled = false
     var body: some View {
         let percent = barPercent(quota.used)
+        let period = quota.period ?? (quota.weekly ? "sem." : "")
         Group {
             switch style {
             case .arc:
@@ -193,7 +172,6 @@ struct StatusGauge: View {
                         GaugeLogo(provider: provider).opacity(0.88).position(x: 13, y: 12.7)
                     }
                     .frame(width: 26, height: 22)
-                    let period = shortPeriod(quota)
                     if labelled && !["", "5 h", "sem."].contains(period) {
                         Text(period).font(.system(size: 10.5, weight: .medium)).lineLimit(1).fixedSize().offset(y: 2.5)
                     }
@@ -210,7 +188,6 @@ struct StatusGauge: View {
                         GaugeLogo(provider: provider, size: 11.5)
                     }
                     .frame(width: 22, height: 22)
-                    let period = shortPeriod(quota)
                     if !period.isEmpty { Text(period).font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize() }
                 }
                 .frame(height: 22)
@@ -219,7 +196,6 @@ struct StatusGauge: View {
                     GaugeLogo(provider: provider, size: 13)
                     VStack(alignment: .leading, spacing: -3) {
                         Text("\(percent) %").font(.system(size: 11, weight: .bold).monospacedDigit())
-                        let period = shortPeriod(quota)
                         if !period.isEmpty { Text(period).font(.system(size: 9, weight: .medium)) }
                     }.lineLimit(1).fixedSize()
                 }

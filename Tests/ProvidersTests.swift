@@ -84,6 +84,7 @@ struct ProvidersTests {
         let value = reading(Provider.claude.probe(at: fake(status: connected, usage: usage), timeout: 10))
         check(value?.plan == "Pro", "forfait Claude")
         check(value?.limits.map(\.used) == [0, 42.5, 7], "fenêtres Claude")
+        check(value?.limits.map(\.period) == ["5 h", "sem.", "sem."], "libellés de barre · fenêtres Claude")
         check(value?.limits.map(\.weekly) == [false, true, true], "semaine Claude")
         check(value?.limits[1].reset != nil, "date Claude avec fraction")
         check(value?.limits.map(\.window) == [.duration(18_000), .duration(604_800), .duration(604_800)], "durées Claude")
@@ -112,6 +113,7 @@ struct ProvidersTests {
         let value = reading(Provider.codex.probe(at: fake(account: chatgpt, limits: limits), timeout: 10))
         check(value?.plan == "Plus", "forfait Codex")
         check(value?.limits.map(\.title) == ["5 heures", "Semaine", "Autre · 30 jours"], "titres Codex")
+        check(value?.limits.map(\.period) == ["5 h", "sem.", "30 j"], "libellés de barre · titres Codex")
         check(value?.limits.map(\.used) == [12, 100, 3], "pourcentages Codex bornés")
         check(value?.limits.map(\.weekly) == [false, true, false], "semaine Codex")
         check(value?.limits.map(\.window) == [.duration(18_000), .duration(604_800), .duration(2_592_000)], "durées Codex")
@@ -142,6 +144,7 @@ struct ProvidersTests {
         let body = #"{"copilot_plan":"individual","quota_reset_date":"2030-02-01","quota_snapshots":{"chat":{"unlimited":true},"premium_interactions":{"unlimited":false,"entitlement":300,"quota_remaining":225}}}"#
         let value = reading(Provider.copilot.probe(at: client("gh", "printf '%s' '\(body)'"), timeout: 10))
         check(value?.plan == "Individual" && value?.limits.map(\.used) == [25], "Copilot")
+        check(value?.limits.map(\.period) == ["mois"], "libellés de barre · Copilot")
         check(value?.limits.first?.detail == "225 / 300 crédits restants", "crédits restants Copilot")
         check(value?.limits.first?.reset != nil, "date Copilot")
         check(value?.limits.first?.window == .month, "mois Copilot")
@@ -172,6 +175,7 @@ struct ProvidersTests {
         let usage = #"\033[1mEstimated Usage | resets on 2030-02-01 | KIRO FREE\033[0m\nessai: 25/100 credits used, expires in 3 days\nCredits (5.00 of 50 covered in plan), 10.0%\n"#
         let value = reading(Provider.kiro.probe(at: fake(usage: usage), timeout: 10))
         check(value?.plan == "Kiro Free" && value?.limits.map(\.used) == [25, 10], "Kiro")
+        check(value?.limits.map(\.period) == [nil, "mois"], "libellés de barre · Kiro")
         check(value?.limits.map(\.detail) == ["75 / 100 crédits restants", "45 / 50 crédits restants"], "crédits restants Kiro")
         check(value?.limits.last?.reset != nil, "date Kiro")
         check(value?.limits.map(\.window) == [nil, .month], "bonus Kiro sans fenêtre, crédits au mois")
@@ -191,6 +195,7 @@ struct ProvidersTests {
         let value = reading(Provider.antigravity.probe(at: fake(usage: usage), timeout: 10))
         check(value?.limits.map(\.used) == [20, 45], "Antigravity")
         check(value?.limits.map(\.title) == ["Gemini · semaine", "Claude et GPT · 5 heures"], "titres Antigravity")
+        check(value?.limits.map(\.period) == ["sem.", "5 h"], "libellés de barre · titres Antigravity")
         check(value?.limits.map(\.weekly) == [true, false], "semaine Antigravity")
         check(value?.limits.map(\.window) == [.duration(604_800), .duration(18_000)], "durées Antigravity")
         let out = fake(usage: "echo 'Error: Please sign in to view account usage.' >&2; exit 1")
@@ -217,6 +222,7 @@ struct ProvidersTests {
         let ready = #"{"status":"ready","plan":{"name":"INDIVIDUAL","title":"Pro"},"budget":{"usagePercentage":33,"resetAt":"2030-02-01T00:00:00Z"}}"#
         let value = reading(Provider.mistral.probe(at: fake(open: open, account: ready), timeout: 10))
         check(value?.plan == "Pro" && value?.limits.map(\.used) == [33], "Vibe")
+        check(value?.limits.map(\.period) == ["mois"], "libellés de barre · Vibe")
         check(value?.limits.first?.window == .month, "mois Vibe")
         check(value?.limits.first?.timeZone == TimeZone(identifier: "UTC"), "mois Vibe compté en UTC")
         let refused = #"{"id":2,"error":{"code":"unauthorized","message":"clé absente"}}"#
