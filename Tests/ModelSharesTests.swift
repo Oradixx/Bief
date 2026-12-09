@@ -112,7 +112,7 @@ enum ModelSharesTests {
                   lines(vibeConfig("mistral-medium-3"), #"{"payload":{"delta":[{"state":{"session":{"tokenUsage":null,"updatedAt":1}}}]}}"#,
                         vibe(10, input: 1, output: 1)))
         try write(".vibe/logs/session/unified/s1/journal/001.jsonl", lines(vibe(0.5, input: 500, cached: 100, output: 20)))
-        try write(".vibe/logs/session/unified/s1/meta.json", #"{"config":{"active_model":"zai-glm-5-3-flash-vibe-free"}}"#)
+        try write(".vibe/logs/session/unified/s1/meta.json", #"{"config":{"active_model":"modele-de-meta"}}"#)
         try write(".vibe/logs/session/unified/s2/journal/000.jsonl", lines(vibe(0.5, input: 50)))
         try write(".vibe/logs/session/unified/s2/meta.json", #"{"config":{"active_model":"devstral"}}"#)
         try write(".vibe/logs/session/unified/vide/meta.json", "{}")

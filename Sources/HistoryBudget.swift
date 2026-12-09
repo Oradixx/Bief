@@ -211,12 +211,14 @@ final class UsageJournal: ObservableObject {
         let reset = weeks[index].end
         var previous: [Sample] = []
         var shift: TimeInterval = 7 * 86400
-        if weeks.indices.contains(index + 1) {
-            let gap = reset.timeIntervalSince(weeks[index + 1].end)
-            if gap >= 3.5 * 86400, gap <= 10.5 * 86400 {
-                previous = weekCurve(series, reset: weeks[index + 1].end)
-                shift = gap
-            }
+        // Un renouvellement décalé en cours de semaine donne deux entrées « en cours » : la précédente est la première
+        // entrée close dont l’écart est d’une semaine à peu près.
+        for week in weeks[(index + 1)...] where !week.current {
+            let gap = reset.timeIntervalSince(week.end)
+            guard gap >= 3.5 * 86400, gap <= 10.5 * 86400 else { continue }
+            previous = weekCurve(series, reset: week.end)
+            shift = gap
+            break
         }
         return WeekComparison(reset: reset, current: weekCurve(series, reset: reset), previous: previous, shift: shift)
     }

@@ -70,6 +70,13 @@ enum HistoryBudgetTests {
             expect(comparison?.previous.map(\.used) == [40], "semaine précédente retrouvée (décalage \(offset) s)")
             expect(comparison?.shift == 7 * day - offset, "décalage de la courbe : l’écart réel (\(offset) s)")
         }
+        // Renouvellement décalé en cours de semaine : deux entrées « en cours », la précédente est la suivante close.
+        let shifted = [sample(55, resetAgo: -3, hoursBefore: 72), sample(57, resetAgo: -3, hoursBefore: 30, jitter: 2 * 3600),
+                       sample(40, resetAgo: 4, hoursBefore: 30)]
+        let shiftedPeaks = UsageJournal.weekPeaks(shifted, now: now)
+        let midWeek = UsageJournal.weekComparison(shifted, weeks: shiftedPeaks)
+        expect(shiftedPeaks.filter(\.current).count == 2, "deux entrées en cours après un décalage")
+        expect(midWeek?.previous.map(\.used) == [40] && midWeek?.shift == 7 * day + 2 * 3600, "décalage en cours de semaine")
         let gap = [sample(55, resetAgo: -3, hoursBefore: 72), sample(70, resetAgo: 11, hoursBefore: 30)]
         let sparse = UsageJournal.weekComparison(gap, weeks: UsageJournal.weekPeaks(gap, now: now))
         expect(sparse?.previous.isEmpty == true && sparse?.shift == 7 * day, "semaine sans relevé : pas de précédente")
