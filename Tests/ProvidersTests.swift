@@ -157,6 +157,7 @@ struct ProvidersTests {
         check(value?.limits.last?.reset != nil, "date Kiro")
         check(value?.limits.map(\.window) == [nil, .month], "bonus Kiro sans fenêtre, crédits au mois")
         check(value?.limits.map(\.id) == ["bonus.essai", "plan"], "identifiants Kiro stables")
+        check(value?.limits.map(\.expiresIn) == [3, nil], "expiration du bonus Kiro")
         check(Provider.kiro.probe(at: fake(account: #"{"account":null}"#, usage: ""), timeout: 10) == .signedOut,
               "Kiro déconnecté")
         check(failed(Provider.kiro.probe(at: fake(version: "3.3.9", usage: usage), timeout: 10)), "Kiro trop ancien")

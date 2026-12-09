@@ -98,6 +98,13 @@ enum Forecast {
         return "Repart à zéro dans moins de 24 h : \(Int((100 - used).rounded())) % encore utilisables"
     }
 
+    /// Crédits encore utilisables qui expirent dans 3 jours au plus.
+    static func expiry(_ quota: Quota, now: Date) -> String? {
+        guard let days = quota.expiresIn, days <= 3, let used = used(quota, now: now), used < 100 else { return nil }
+        let when = days <= 0 ? "aujourd’hui" : "dans \(days) j"
+        return "\(quota.title) expire \(when) : \(Int((100 - used).rounded())) % encore utilisables"
+    }
+
     /// Texte de l’info-bulle d’un quota.
     static func help(_ quota: Quota, now: Date, calendar: Calendar = .current) -> String {
         var lines: [String] = []
@@ -173,6 +180,10 @@ struct QuotaRow: View {
             .help(Forecast.help(quota, now: now))
             if let message = Forecast.message(quota, now: now), message.warn {
                 Label(message.text, systemImage: "exclamationmark.triangle")
+                    .font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            if let expiry = Forecast.expiry(quota, now: now) {
+                Label(expiry, systemImage: "exclamationmark.triangle")
                     .font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             if let hint = Forecast.useItOrLoseIt(quota, now: now) {

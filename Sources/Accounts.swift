@@ -17,6 +17,8 @@ final class Accounts: ObservableObject {
     @Published private(set) var barMetrics: [String]
     /// Identifiants cochés pour l’onglet Essentiel (réglage « essentials ») ; `nil` : jamais touché.
     @Published private(set) var checked: Set<String>?
+    /// Identifiants des cartes masquées (réglage « hiddenProviders ») : le suivi continue.
+    @Published private(set) var hidden: Set<String>
     let journal: UsageJournal
     private let locate: (Provider, String?) -> URL?
     private let probe: @Sendable (Provider, URL) -> ProbeResult
@@ -37,10 +39,11 @@ final class Accounts: ObservableObject {
         barMetrics = BarMetrics.load(defaults)
         checked = defaults.stringArray(forKey: "essentials").map(Set.init)
         enabled = Set((defaults.stringArray(forKey: "providers") ?? []).compactMap(Provider.init(rawValue:)))
+        hidden = Set(defaults.stringArray(forKey: "hiddenProviders") ?? [])
         primary = defaults.string(forKey: "primary").flatMap(Provider.init(rawValue:))
         paths = defaults.dictionary(forKey: "clientPaths") as? [String: String] ?? [:]
         // Repli d’affichage seulement : le réglage n’est pas réécrit.
-        if primary.map(enabled.contains) != true { primary = Provider.allCases.first(where: enabled.contains) }
+        if primary.map(enabled.contains) != true { primary = fallBackChoice }
         discover()
     }
 
@@ -48,6 +51,12 @@ final class Accounts: ObservableObject {
     private func saveEnabled() {
         let unknown = (defaults.stringArray(forKey: "providers") ?? []).filter { Provider(rawValue: $0) == nil }
         defaults.set(Provider.allCases.filter(enabled.contains).map(\.rawValue) + unknown, forKey: "providers")
+    }
+
+    /// Premier fournisseur suivi dont la carte est affichée, à défaut le premier suivi.
+    private var fallBackChoice: Provider? {
+        let followed = Provider.allCases.filter(enabled.contains)
+        return followed.first { !hidden.contains($0.rawValue) } ?? followed.first
     }
 
     /// Choix automatique : il ne remplace pas un fournisseur principal inconnu, contrairement à `select`.
@@ -60,8 +69,22 @@ final class Accounts: ObservableObject {
         Provider.allCases.filter { enabled.contains($0) }.sorted { $0 == primary && $1 != primary }
     }
 
-    var essential: [Provider] { Essentials.split(followed: monitored, primary: primary, checked: checked).essential }
-    var others: [Provider] { Essentials.split(followed: monitored, primary: primary, checked: checked).others }
+    /// Fournisseurs suivis dont la carte et les jauges sont affichées.
+    var shown: [Provider] { monitored.filter { !isHidden($0) } }
+    var essential: [Provider] { Essentials.split(followed: shown, primary: primary, checked: checked).essential }
+    var others: [Provider] { Essentials.split(followed: shown, primary: primary, checked: checked).others }
+
+    /// Le fournisseur principal ne se masque pas : il reste en tête d’Essentiel.
+    func isHidden(_ p: Provider) -> Bool { p != primary && hidden.contains(p.rawValue) }
+
+    // Les identifiants non enregistrés restent masqués.
+    func setHidden(_ p: Provider, _ on: Bool) {
+        guard on != hidden.contains(p.rawValue), !on || p != primary else { return }
+        if on { hidden.insert(p.rawValue) } else { hidden.remove(p.rawValue) }
+        defaults.set(hidden.sorted(), forKey: "hiddenProviders")
+    }
+
+    func isChecked(_ p: Provider) -> Bool { checked?.contains(p.rawValue) ?? true }
 
     // Les identifiants non enregistrés restent cochés : ils reviennent avec leur fournisseur.
     func setEssential(_ p: Provider, _ on: Bool) {
@@ -111,17 +134,19 @@ final class Accounts: ObservableObject {
     func stop(_ p: Provider) {
         enabled.remove(p)
         saveEnabled()
+        setHidden(p, false)  // un nouveau suivi repart avec sa carte
         requests[p] = nil
         states[p] = nil
         readings[p] = nil
         lastAttempt[p] = nil
-        if primary == p { fallBack(to: Provider.allCases.first(where: enabled.contains)) }
+        if primary == p { fallBack(to: fallBackChoice) }
     }
 
     func select(_ p: Provider?) {
         guard p.map(enabled.contains) != false else { return }
         // L’ancien principal reste dans Essentiel, parmi les autres.
         if checked != nil, let previous = primary, previous != p, enabled.contains(previous) { setEssential(previous, true) }
+        if let p { setHidden(p, false) }
         primary = p
         defaults.set(p?.rawValue, forKey: "primary")
     }
@@ -172,6 +197,25 @@ final class Accounts: ObservableObject {
         }
     }
 
+    /// Âge du plus ancien relevé parmi ces cartes ; `old` au-delà d’une heure. `nil` : aucune carte.
+    func readingAge(of providers: [Provider], now: Date) -> (text: String, old: Bool)? {
+        if providers.contains(where: { if case .loading = states[$0] { true } else { false } }) {
+            return ("Actualisation…", false)
+        }
+        guard !providers.isEmpty else { return nil }
+        guard let oldest = providers.compactMap({ readings[$0]?.date }).min() else { return ("Aucun relevé", false) }
+        let age = now.timeIntervalSince(oldest)
+        return ("Relevé " + Self.age(age), age > 3600)
+    }
+
+    nonisolated static func age(_ seconds: TimeInterval) -> String {
+        let minutes = Int(max(0, seconds) / 60)
+        if minutes < 1 { return "à l’instant" }
+        if minutes < 60 { return "il y a \(minutes) min" }
+        if minutes < 48 * 60 { return "il y a \(minutes / 60) h \(String(format: "%02d", minutes % 60))" }
+        return "il y a \(minutes / 1440) j"
+    }
+
     func status(_ p: Provider) -> String {
         guard let client = clients[p] else { return p.unavailableStatus }
         switch states[p] ?? .idle {
@@ -193,7 +237,7 @@ final class Accounts: ObservableObject {
 
     /// Ce que montre la barre ; à égalité, le principal l’emporte.
     var barGauges: [BarGauge] {
-        let candidates = monitored.flatMap { p in gaugeQuotas(of: p).map { BarGauge(provider: p, quota: $0) } }
+        let candidates = shown.flatMap { p in gaugeQuotas(of: p).map { BarGauge(provider: p, quota: $0) } }
         return BarMetrics.pick(barMetrics, from: candidates, primary: primary, now: Date())
     }
 
@@ -207,7 +251,7 @@ final class Accounts: ObservableObject {
     /// Choix du volet Barre de menus : les modes, chaque limite en pourcentage relevée, puis les choix devenus absents,
     /// pour qu’ils restent décochables.
     var barOptions: [(id: String, name: String)] {
-        let limits = monitored.flatMap { p in
+        let limits = shown.flatMap { p in
             (readings[p]?.value.limits ?? []).filter { $0.used != nil }
                 .map { (id: BarGauge(provider: p, quota: $0).id, name: "\(p.name) · \($0.title)") }
         }

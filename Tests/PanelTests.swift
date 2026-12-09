@@ -1,6 +1,6 @@
 // Préférences de l’onglet Essentiel, inutilisés, limite de la barre et état du Mac, avec de faux relevés.
 
-import Foundation
+import AppKit
 
 @main
 @MainActor
@@ -126,6 +126,54 @@ enum PanelTests {
         try await wait { counted.readings.count == 3 }
         expect(counted.barGauges.isEmpty && counted.currentQuota == nil, "compteurs : aucune jauge")
         expect(counted.journal.samples.isEmpty, "compteurs : rien au journal")
+
+        // Cartes masquées : le suivi continue, le principal reste en tête d’Essentiel.
+        defaults.removeObject(forKey: "essentials")
+        defaults.set(["autre-edition"], forKey: "hiddenProviders")
+        let masked = open()
+        masked.select(.codex)
+        masked.refreshDue()
+        try await wait { masked.readings.count == 3 }
+        masked.toggleBarMetric("max")
+        masked.toggleBarMetric("auto")
+        masked.setHidden(.claude, true)
+        masked.setHidden(.codex, true)
+        expect(!masked.isHidden(.codex) && masked.essential.first == .codex, "le principal ne se masque pas")
+        expect(masked.essential == [.codex, .kiro] && masked.others.isEmpty && masked.monitored.contains(.claude),
+               "carte masquée, quota toujours suivi")
+        expect(masked.barGauges.allSatisfy { $0.provider != .claude } && !masked.barOptions.contains { $0.id == "claude/mois" },
+               "carte masquée : pas de jauge")
+        expect(defaults.stringArray(forKey: "hiddenProviders") == ["autre-edition", "claude"], "identifiant inconnu conservé")
+        expect(open().isHidden(.claude), "masquage relu")
+        masked.select(.claude)
+        expect(!masked.isHidden(.claude) && masked.essential.first == .claude, "choisi comme principal : réaffiché, en tête")
+        masked.select(.kiro)
+        expect(masked.essential.first == .kiro, "le principal passe en tête")
+        masked.setHidden(.claude, true)
+        masked.stop(.kiro)
+        expect(masked.primary == .codex, "repli sur une carte affichée")
+        masked.stop(.claude)
+        expect(defaults.stringArray(forKey: "hiddenProviders") == ["autre-edition"], "arrêt du suivi : masquage oublié")
+
+        // Âge du plus ancien relevé affiché.
+        let later = Date().addingTimeInterval(2 * 3600)
+        expect(masked.readingAge(of: [.codex], now: later)?.old == true
+                   && masked.readingAge(of: [.codex], now: later)?.text == "Relevé il y a 2 h 00", "relevé ancien")
+        expect(masked.readingAge(of: [.codex], now: Date())?.text == "Relevé à l’instant", "relevé récent")
+        expect(masked.readingAge(of: [.mistral], now: later)?.text == "Aucun relevé" && masked.readingAge(of: [], now: later) == nil,
+               "sans relevé")
+        expect(Accounts.age(12 * 60) == "il y a 12 min" && Accounts.age(3 * 86_400) == "il y a 3 j", "âges")
+
+        // Image du panneau : sur un presse-papiers à part.
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let budget = BudgetModel(journal: masked.journal, plans: PlanStore(directory: directory, defaults: defaults) { _ in nil },
+                                 defaults: defaults)
+        let view = QuotasPanel(accounts: masked, shares: SharesModel(defaults: defaults), budget: budget,
+                               panel: PanelModel(defaults: defaults), open: { _ in }, shared: true)
+        expect(PanelPicture.copy(view, appearance: NSAppearance(named: .aqua)!, to: board), "image copiée")
+        let picture = board.readObjects(forClasses: [NSImage.self])?.first as? NSImage
+        expect(picture?.size.width == 360 && (picture?.size.height ?? 0) > 100, "image à la largeur du panneau")
 
         let panel = PanelModel(defaults: defaults)
         expect(panel.tab == .essential && panel.showMacStatus, "valeurs par défaut du panneau")

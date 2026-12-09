@@ -20,6 +20,8 @@ struct Quota: Identifiable, Equatable, Sendable {
     var value: String? = nil
     /// Ligne de détail sous la limite.
     var detail: String? = nil
+    /// Jours restants au moment du relevé, pour des crédits qui expirent.
+    var expiresIn: Int? = nil
 }
 
 extension Quota {
@@ -330,13 +332,13 @@ func kiroReading(_ text: String) -> ProbeResult {
         if let found = groups(line, #"resets on (\d{4}-\d{2}-\d{2})(?:\s*\|\s*(.+))?"#) {
             reset = dayDate(found[0])
             plan = found[1].isEmpty ? plan : found[1].trimmingCharacters(in: .whitespaces).capitalized
-        } else if let found = groups(line, #"^(.+?): ([\d.]+)/([\d.]+) credits used"#),
+        } else if let found = groups(line, #"^(.+?): ([\d.]+)/([\d.]+) credits used(?:, expires in (\d+) days?)?"#),
                   let used = Double(found[1]), let total = Double(found[2]), total > 0 {
             // Identifiant tiré du nom : l'historique ne change pas de série quand un autre bonus expire.
             var id = "bonus." + slug(found[0])
             while limits.contains(where: { $0.id == id }) { id += "+" }
             limits.append(Quota(id: id, title: "Bonus \(found[0])", used: clamp(used / total * 100),
-                                reset: nil, weekly: false))
+                                reset: nil, weekly: false, expiresIn: Int(found[3])))
         } else if let found = groups(line, #"^Credits \(([\d.]+) of ([\d.]+) covered in plan\)"#),
                   let used = Double(found[0]), let total = Double(found[1]), total > 0 {
             limits.append(Quota(id: "plan", title: "Crédits · mois", used: clamp(used / total * 100), reset: reset,

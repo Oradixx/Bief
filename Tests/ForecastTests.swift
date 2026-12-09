@@ -69,6 +69,13 @@ enum ForecastTests {
         expect(Forecast.projection(week(40, left: -day), now: now, calendar: calendar) == nil, "renouvellement passé")
         expect(Forecast.used(week(40, left: -day), now: now) == 0, "renouvelé : 0 %")
         expect(Forecast.used(week(140, left: day), now: now) == 100, "plafond à 100 %")
+        // Crédits qui expirent : signalés à 3 jours au plus, tant qu’il en reste.
+        func bonus(_ used: Double, _ days: Int?) -> String? {
+            Forecast.expiry(Quota(id: "bonus", title: "Bonus essai", used: used, reset: nil, weekly: false, expiresIn: days), now: now)
+        }
+        expect(bonus(25, 3) == "Bonus essai expire dans 3 j : 75 % encore utilisables", "expiration proche")
+        expect(bonus(25, 0)?.contains("aujourd’hui") == true, "expiration du jour")
+        expect(bonus(25, 4) == nil && bonus(100, 1) == nil && bonus(25, nil) == nil, "rien à signaler")
         // Compteur sans plafond : ni pourcentage, ni rythme, ni prévision.
         let counter = Quota.counter(id: "requetes", title: "7 jours", value: "127 requêtes", detail: "dont 20 aujourd’hui",
                                     reset: now.addingTimeInterval(0.5 * day))

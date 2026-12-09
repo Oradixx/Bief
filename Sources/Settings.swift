@@ -172,14 +172,37 @@ private struct DisplaySettings: View {
                     Text("Aussi dans Essentiel")
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
                         ForEach(accounts.monitored.filter { $0 != accounts.primary }) { p in
-                            Toggle(isOn: Binding(get: { accounts.essential.contains(p) },
+                            Toggle(isOn: Binding(get: { accounts.isChecked(p) },
                                                  set: { accounts.setEssential(p, $0) })) {
-                                Text(p.name).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(accounts.isHidden(p) ? p.name + " (masqué)" : p.name)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .toggleStyle(.checkbox)
+                            .disabled(accounts.isHidden(p))
                         }
                     }
                     .help("Les fournisseurs cochés s’affichent sous le principal ; les autres vont dans Abonnements.")
+                }
+            }
+        }
+        if accounts.monitored.count > 1 {
+            Text("Cartes affichées").font(.headline)
+            Text("Masquer une carte la retire du panneau et de la barre ; son quota reste suivi.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Card {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
+                    ForEach(Provider.allCases.filter(accounts.enabled.contains)) { p in
+                        Toggle(isOn: Binding(get: { !accounts.isHidden(p) }, set: { accounts.setHidden(p, !$0) })) {
+                            HStack(spacing: 6) {
+                                ProviderLogo(provider: p, size: 14)
+                                Text(p.name)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .toggleStyle(.switch).controlSize(.small)
+                        .disabled(p == accounts.primary)
+                        .help(p == accounts.primary ? "Le fournisseur principal reste affiché." : "")
+                    }
                 }
             }
         }
