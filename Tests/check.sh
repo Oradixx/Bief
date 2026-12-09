@@ -12,4 +12,12 @@ build_test() {
 build_test providers Sources/{Providers,ProviderRegistry}.swift Tests/ProvidersTests.swift
 build_test budget Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget}.swift Tests/HistoryBudgetTests.swift
 build_test onboarding Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget,Accounts}.swift Tests/Onboarding.swift
-build_test extensions Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget,Accounts}.swift Tests/ExtensionsTests.swift
+build_test extensions Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget,Accounts,Extensions}.swift Tests/ExtensionsTests.swift
+
+# Toutes les sources avec un fichier ajouté, optimisées comme à la publication : l’application appelle son crochet de
+# démarrage. `alarm` arrête l’essai si le crochet est ignoré et que l’application reste ouverte.
+xcrun swiftc -swift-version 5 -parse-as-library -O -whole-module-optimization -module-name Bief \
+    Sources/*.swift Tests/LaunchHook.swift -o "$tmp/hook"
+hook="$(perl -e 'alarm 30; exec @ARGV' "$tmp/hook")" || { echo "ÉCHEC : crochet de démarrage non appelé" >&2; exit 1; }
+[ "$hook" = "OK · crochet de démarrage" ] || { echo "ÉCHEC : crochet de démarrage ($hook)" >&2; exit 1; }
+echo "$hook"

@@ -33,6 +33,10 @@ struct ConnectionsView: View {
                             }
                         }
                     }
+                    ForEach(ExtensionSlots.settingsSections.indices, id: \.self) { index in
+                        Divider()
+                        ExtensionSlots.settingsSections[index]()
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(2)
             }
             Divider()
@@ -150,7 +154,8 @@ struct QuotasPanel: View {
             if accounts.monitored.isEmpty {
                 Text("Quel quota veux-tu suivre ?").font(.title3.bold())
                 Button("Choisir un fournisseur…", action: configure)
-            } else {
+            }
+            if !accounts.monitored.isEmpty || !ExtensionSlots.panelCards.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(accounts.monitored) { p in
@@ -191,6 +196,10 @@ struct QuotasPanel: View {
                                 HistoryBudget(provider: p, journal: accounts.journal)
                             }
                             if p != accounts.monitored.last { Divider() }
+                        }
+                        ForEach(ExtensionSlots.panelCards.indices, id: \.self) { index in
+                            if index > 0 || !accounts.monitored.isEmpty { Divider() }
+                            ExtensionSlots.panelCards[index]()
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 4)
                     .background(GeometryReader { proxy in

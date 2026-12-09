@@ -6,7 +6,11 @@ import Foundation
 enum ExtensionsTests {
     static func main() async throws {
         identity()
-        print("OK · identité par défaut")
+        precondition(ExtensionSlots.panelCards.isEmpty && ExtensionSlots.settingsSections.isEmpty
+                     && ExtensionSlots.barAccessory == nil)
+        AppExtensions.register()  // sans fichier ajouté : ne fait rien
+        precondition(Provider.allCases.count == BuiltinProvider.allCases.count)
+        print("OK · identité par défaut, emplacements vides")
         try await registry()
         print("OK · fournisseur déclaré : réglages, relevé, journal, relance, déconnexion, connexion, indisponibilité")
     }
