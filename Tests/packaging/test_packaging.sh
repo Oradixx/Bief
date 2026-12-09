@@ -52,9 +52,9 @@ faux_app() { # chemin, identifiant, nom de l'exécutable
 }
 pas_de_preparation() { [ -z "$(find "$HOME/Applications" -name '.bief-build.*')" ] || fail "$1 : dossier de préparation oublié"; }
 
-# L'application personnelle (local.m5bar) est là pendant tout le test et vérifiée à la fin.
+# Une application tierce est présente pendant tout le test et vérifiée à la fin.
 autre="$HOME/Applications/M5Bar.app"
-faux_app "$autre" local.m5bar M5Bar
+faux_app "$autre" com.example.other Autre
 perso="$(digest "$autre")"
 
 expect_fail bash "$p/scripts/build.sh"
@@ -168,7 +168,7 @@ kill "$faux"; wait "$faux" 2>/dev/null || true; faux=""
 ok "ancienne version ouverte : Bief n'est pas lancé, l'utilisateur est prévenu"
 
 # L'ancien emplacement occupé par autre chose : jamais retiré.
-faux_app "$legacy" local.m5bar M5Bar
+faux_app "$legacy" com.example.other Autre
 etranger="$(digest "$legacy")"
 run bash "$p/Install.command" --no-open
 [ "$(digest "$legacy")" = "$etranger" ] || fail "application étrangère modifiée"
@@ -189,7 +189,7 @@ ok "ancien emplacement étranger, inconnu ou en lien : laissé tel quel"
 rm -rf "$dest"
 faux_app "$legacy" io.github.oradixx.M5Bar M5Bar
 ancienne="$(digest "$legacy")"
-faux_app "$dest" local.m5bar Bief
+faux_app "$dest" com.example.other Bief
 etranger="$(digest "$dest")"
 expect_fail bash "$p/Install.command" --no-open; ancienne_intacte "Bief.app étrangère"
 [ "$(digest "$dest")" = "$etranger" ] || fail "Bief.app étrangère modifiée"
@@ -205,7 +205,7 @@ expect_fail bash "$p/scripts/build.sh" "$autre"
 mkdir "$tmp/inconnu.app"; expect_fail bash "$p/scripts/build.sh" "$tmp/inconnu.app"
 ln -s "$autre" "$tmp/lien.app"; expect_fail bash "$p/scripts/build.sh" "$tmp/lien.app"
 [ "$(digest "$autre")" = "$perso" ] || fail "application personnelle modifiée"
-ok "une autre M5Bar (local.m5bar), un dossier inconnu ou un lien ne sont jamais remplacés"
+ok "une application tierce, un dossier inconnu ou un lien ne sont jamais remplacés"
 
 mkdir "$tmp/stub-clt"
 cat > "$tmp/stub-clt/xcode-select" <<SH
