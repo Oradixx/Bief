@@ -115,6 +115,9 @@ struct SubscriptionDetail: View {
                         Spacer(minLength: 4)
                         Button(payment == nil ? "Ajouter" : "Modifier") { budget.startEditing(key) }.controlSize(.small)
                     }
+                    if key == BuiltinProvider.codex.rawValue, let plan, Budget.planKey(plan) == "pro" {
+                        Text("Palier Pro à préciser pour comparer les prix.").foregroundStyle(.secondary)
+                    }
                     if let payment { notes(payment, detected: detected, current: current) }
                 }
             }

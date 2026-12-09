@@ -242,6 +242,7 @@ private struct DisplaySettings: View {
                 ExtensionSlots.displaySettings[index]()
             }
         }
+        Card { LibraryLinks() }
     }
 }
 

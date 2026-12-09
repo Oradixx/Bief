@@ -146,7 +146,7 @@ struct BarGauges: View {
     var body: some View {
         HStack(spacing: gauges.count >= BarMetrics.maximum ? 3 : 7) {
             ForEach(gauges) {
-                StatusGauge(provider: $0.provider, quota: $0.quota, style: style, labelled: gauges.count > 1)
+                StatusGauge(provider: $0.provider, quota: $0.quota, style: style)
             }
         }
         .frame(height: 22)
@@ -157,8 +157,6 @@ struct StatusGauge: View {
     let provider: Provider
     let quota: Quota
     var style: BarStyle = .arc
-    /// Entre plusieurs jauges, l’arc précise aussi une période que son tracé ne dit pas (ni 5 heures ni semaine).
-    var labelled = false
     var body: some View {
         let percent = barPercent(quota.used)
         let period = quota.period ?? (quota.weekly ? "sem." : "")
@@ -173,7 +171,7 @@ struct StatusGauge: View {
                         GaugeLogo(provider: provider).opacity(0.88).position(x: 13, y: 12.7)
                     }
                     .frame(width: 26, height: 22)
-                    if labelled && !["", "5 h", "sem."].contains(period) {
+                    if !["", "5 h", "sem."].contains(period) {
                         Text(period).font(.system(size: 10.5, weight: .medium)).lineLimit(1).fixedSize().offset(y: 2.5)
                     }
                 }

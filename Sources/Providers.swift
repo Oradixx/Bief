@@ -70,6 +70,7 @@ struct Reading: Equatable, Sendable {
     /// lecture (un fichier écrit plus tôt par un autre outil). `nil` : le relevé date de sa lecture. Une date future est
     /// ramenée à l’instant présent.
     var observedAt: Date? = nil
+    var source: String? = nil
 
     /// « Expire dans N jours » est relatif au relevé : il devient une échéance absolue (moins d’un jour : 24 h), pour
     /// que la mention disparaisse une fois la date passée.
@@ -79,7 +80,7 @@ struct Reading: Equatable, Sendable {
             var quota = quota
             quota.expires = date.addingTimeInterval(Double(max(days, 1)) * 86400)
             return quota
-        }, observedAt: observedAt)
+        }, observedAt: observedAt, source: source)
     }
 
     /// Date du relevé : celle que la source donne, sans dépasser `now`, sinon `now`.

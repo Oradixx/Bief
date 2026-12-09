@@ -107,9 +107,9 @@ enum ProviderRegistry {
         let cached = store.officials[provider]
         store.lock.unlock()
         if let cached, now.timeIntervalSince(cached.date) >= 0, now.timeIntervalSince(cached.date) < maxAge {
-            guard case .available(let reading) = cached.result else { return cached.result }
-            return .available(Reading(plan: reading.plan, limits: reading.limits,
-                                      observedAt: reading.observedAt ?? cached.date))
+            guard case .available(var reading) = cached.result else { return cached.result }
+            reading.observedAt = reading.observedAt ?? cached.date
+            return .available(reading)
         }
         let result = read()
         store.lock.lock()

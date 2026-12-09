@@ -108,9 +108,17 @@ struct QuotasPanel: View {
             }
             Spacer()
             if !shared {
-                Button("Réglages…") { open(.providers) }
+                if !panel.compact {
+                    Button(action: refresh) { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .help("Actualiser les quotas").accessibilityLabel("Actualiser les quotas")
+                    Button { DispatchQueue.main.async { copyPicture() } } label: { Image(systemName: "camera") }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .help("Copier une image du panneau").accessibilityLabel("Copier une image du panneau")
+                }
+                Button("Réglages…") { open(.display) }
                 Menu {
-                    Button("Actualiser les quotas") { accounts.discover(); accounts.monitored.forEach(accounts.refresh) }
+                    Button("Actualiser les quotas", action: refresh)
                     Picker("Style de la barre", selection: $barStyle) {
                         ForEach(BarStyle.allCases) { Text($0.name).tag($0) }
                     }
@@ -132,6 +140,11 @@ struct QuotasPanel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func refresh() {
+        accounts.discover()
+        accounts.monitored.forEach(accounts.refresh)
     }
 
     private func copyPicture() {
@@ -170,25 +183,30 @@ struct QuotasPanel: View {
     }
 
     private func card(_ p: Provider) -> some View {
-        Card(compact: panel.compact) {
+        let sample = accounts.readings[p]
+        return Card(compact: panel.compact) {
             HStack {
                 ProviderLogo(provider: p, size: 18)
                 Text(p.name).font(.headline)
+                    .help(sample.map { readingHelp($0, provider: p) } ?? accounts.status(p))
                 Spacer()
                 if accounts.primary == p {
                     Text("Principal").font(.caption).foregroundStyle(.secondary)
                         .help("Fournisseur principal")
                 }
             }
-            if !panel.compact || accounts.readings[p] == nil || !accounts.isReady(p) {
+            if case .signedOut = accounts.states[p], p == .claude {
+                Text("Client Claude déconnecté · claude auth login dans un terminal")
+                    .foregroundStyle(.red).font(.caption)
+            } else if !panel.compact || sample == nil || !accounts.isReady(p) {
                 Text(accounts.status(p)).foregroundStyle(.secondary).font(.caption)
             }
-            if let sample = accounts.readings[p] {
+            if let sample {
                 ForEach(sample.value.limits) { QuotaRow(quota: $0, compact: panel.compact) }
                 if sample.value.limits.isEmpty { Text("Ce client ne fournit aucun quota chiffré.").font(.caption) }
                 if !panel.compact {
                     Text("Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .font(.caption2).foregroundStyle(Date().timeIntervalSince(sample.date) > 3600 ? Color.orange : Color.secondary)
                 }
             }
             if !shared {
@@ -198,6 +216,13 @@ struct QuotasPanel: View {
                 if !panel.compact { HistoryDisclosure(provider: p, budget: budget, open: open) }
             }
         }
+    }
+
+    private func readingHelp(_ sample: (value: Reading, date: Date), provider: Provider) -> String {
+        [sample.value.plan, sample.value.source,
+         "Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))",
+         accounts.isReady(provider) ? nil : accounts.status(provider)]
+            .compactMap { $0 }.joined(separator: "\n")
     }
 }
 
