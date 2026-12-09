@@ -56,6 +56,9 @@ enum PanelTests {
         expect(auto([gauge(.claude, "plein", 100), gauge(.codex, "b", 30)]) == ["b"], "limite épuisée écartée")
         expect(auto((1...5).map { gauge(.claude, "q\($0)", 70) }) == ["q1", "q2", "q3"], "trois au plus, ordre stable")
         expect(auto([]).isEmpty, "rien à montrer")
+        let soon = gauge(.claude, "tot", 100, left: 3600), afterwards = gauge(.codex, "tard", 100, left: 7200)
+        expect(auto([afterwards, soon]) == ["tot", "tard"], "toutes épuisées : les limites épuisées, la plus proche du renouvellement d’abord")
+        expect(auto([gauge(.claude, "a", 100), gauge(.codex, "b", 100)]) == ["a", "b"], "toutes épuisées sans date : ordre des cartes")
         expect(BarMetrics.pick(["max", "claude/a", "codex/b"], from: [gauge(.claude, "a", 70), gauge(.codex, "b", 30)],
                                primary: .claude, now: now).map(\.quota.id) == ["a", "b"], "une limite n’apparaît qu’une fois")
 
@@ -84,7 +87,7 @@ enum PanelTests {
         accounts.refreshDue()
         try await wait { accounts.readings.count == 3 }
         expect(accounts.barMetrics == ["primary_max"] && accounts.barGauges.map(\.provider) == [.codex]
-                   && accounts.currentQuota?.used == 25, "barre par défaut : une jauge du principal")
+                   && accounts.barGauges.first?.quota.used == 25, "barre par défaut : une jauge du principal")
         defaults.set("highest", forKey: "barSource")
         expect(BarMetrics.load(defaults) == ["max"], "ancien réglage repris")
         accounts.toggleBarMetric("max")
@@ -103,7 +106,7 @@ enum PanelTests {
         expect(accounts.barMetrics == ["auto"], "automatique exclusif")
         accounts.toggleBarMetric("max")
         expect(accounts.barMetrics == ["max"], "automatique retiré par un autre choix")
-        expect(accounts.currentQuota?.used == 25, "quota du principal inchangé")
+        expect(accounts.readings[accounts.primary!]?.value.limits.first?.used == 25, "quota du principal inchangé")
         expect(accounts.isUnused(.kiro, now: Date()) && !accounts.isUnused(.codex, now: Date()), "inutilisés")
 
         accounts.setEssential(.claude, false)
@@ -131,12 +134,27 @@ enum PanelTests {
         expect(Forecast.expiry(bonusSample.value.limits[0], now: bonusSample.date.addingTimeInterval(3 * 86400)) == nil,
                "vieux relevé : plus de mention après l’échéance")
 
+        // Fournisseur suivi après coup : dans Essentiel, même quand les cartes cochées sont déjà choisies.
+        let lateSuite = "Bief-suivi-" + UUID().uuidString
+        let late = UserDefaults(suiteName: lateSuite)!
+        defer { late.removePersistentDomain(forName: lateSuite) }
+        late.set(["claude", "codex"], forKey: "providers")
+        late.set(["claude"], forKey: "essentials")
+        late.set("claude", forKey: "primary")
+        let lateAccounts = Accounts(defaults: late, journal: UsageJournal(directory: directory.appendingPathComponent("suivi")),
+                                    locate: { _, _ in URL(fileURLWithPath: "/source/factice") },
+                                    probe: { provider, _ in .available(reading(used[provider] ?? 0)) })
+        expect(lateAccounts.essential == [.claude] && lateAccounts.others == [.codex], "avant : codex décoché, dans Abonnements")
+        lateAccounts.follow(.kiro)
+        expect(lateAccounts.essential == [.claude, .kiro] && lateAccounts.others == [.codex], "suivi après coup : Essentiel")
+        expect(late.stringArray(forKey: "essentials") == ["claude", "kiro"], "choix enregistré")
+
         let counted = Accounts(defaults: defaults, journal: UsageJournal(directory: directory.appendingPathComponent("compteurs")),
                                locate: { _, _ in URL(fileURLWithPath: "/source/factice") },
                                probe: { _, _ in .available(Reading(plan: nil, limits: [counter])) })
         counted.refreshDue()
         try await wait { counted.readings.count == 3 }
-        expect(counted.barGauges.isEmpty && counted.currentQuota == nil, "compteurs : aucune jauge")
+        expect(counted.barGauges.isEmpty, "compteurs : aucune jauge")
         expect(counted.journal.samples.isEmpty, "compteurs : rien au journal")
 
         // Cartes masquées : le suivi continue, le principal reste en tête d’Essentiel.

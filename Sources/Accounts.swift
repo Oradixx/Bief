@@ -124,9 +124,11 @@ final class Accounts: ObservableObject {
         if enabled.contains(p) { refresh(p) }
     }
 
+    /// Un fournisseur suivi après coup arrive dans Essentiel, même si les cartes cochées ont déjà été choisies.
     func follow(_ p: Provider) {
         enabled.insert(p)
         saveEnabled()
+        if checked != nil { setEssential(p, true) }
         if primary == nil { fallBack(to: p) }
         refresh(p)
     }
@@ -232,9 +234,6 @@ final class Accounts: ObservableObject {
         barMetrics = BarMetrics.toggle(id, in: barMetrics)
         defaults.set(barMetrics, forKey: "barMetrics")
     }
-
-    /// Limite la plus chargée du principal.
-    var currentQuota: Quota? { primary.flatMap { gaugeQuotas(of: $0).max { $0.used ?? 0 < $1.used ?? 0 } } }
 
     /// Ce que montre la barre ; à égalité, le principal l’emporte.
     var barGauges: [BarGauge] {

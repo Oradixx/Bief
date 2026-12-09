@@ -172,6 +172,8 @@ enum CatalogTests {
         requests.pages["docs.github.com"] = copilotPage(pro: "$12 USD per month")
         await store.refreshIfDue(for: ["copilot"], now: now.addingTimeInterval(90_000))
         expect(store.catalog["copilot"]?.offers.first { $0.id == "pro" }?.price == 12, "prix relu")
+        let permissions = (try? FileManager.default.attributesOfItem(atPath: directory.appendingPathComponent("plan-prices.json").path))?[.posixPermissions] as? Int
+        expect(permissions == 0o600, "plan-prices.json lisible par son propriétaire seulement")
         await store.refreshIfDue(for: ["copilot"], now: now.addingTimeInterval(3 * 86400))
         expect(requests.urls.count == 2, "succès : pas avant une semaine")
         let reopened = PlanStore(directory: directory, defaults: defaults, embedded: file,

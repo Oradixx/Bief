@@ -40,12 +40,18 @@ enum BarMetrics {
     static func pick(_ selection: [String], from candidates: [BarGauge], primary: Provider?, now: Date) -> [BarGauge] {
         func used(_ gauge: BarGauge) -> Double { Forecast.used(gauge.quota, now: now) ?? 0 }
         if selection.contains(automatic) {
-            // Une limite épuisée ne prend pas de place. Départage fixe (usage, puis ordre des cartes) : deux limites au
+            // Une limite épuisée ne prend pas de place tant qu’une autre ne l’est pas. Départage fixe (usage, puis ordre des cartes) : deux limites au
             // même risque ne permutent pas.
             let ranked = candidates.enumerated()
                 .map { (gauge: $0.element, risk: risk($0.element.quota, now: now), used: used($0.element), rank: -$0.offset) }
                 .filter { $0.used < 100 }
                 .sorted { ($0.risk, $0.used, $0.rank) > ($1.risk, $1.used, $1.rank) }
+            // Toutes épuisées : plutôt que l’icône générique, celles qui se renouvellent le plus tôt.
+            if ranked.isEmpty {
+                return candidates.enumerated().sorted {
+                    ($0.element.quota.reset ?? .distantFuture, $0.offset) < ($1.element.quota.reset ?? .distantFuture, $1.offset)
+                }.prefix(maximum).map(\.element)
+            }
             // Celles dont le risque atteint 50 % ; à défaut, la plus risquée.
             let count = max(1, min(maximum, ranked.filter { $0.risk >= 50 }.count))
             return ranked.prefix(count).map(\.gauge)

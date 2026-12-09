@@ -314,7 +314,9 @@ final class PlanStore: ObservableObject {
         defaults.set(next, forKey: "plansNextCheck")
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
-        try? JSONEncoder().encode(readings).write(to: file, options: .atomic)
+        if (try? JSONEncoder().encode(readings).write(to: file, options: .atomic)) != nil {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)  // comme les autres
+        }
         reload(now: now)
     }
 }
