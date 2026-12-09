@@ -30,8 +30,21 @@ final class Accounts: ObservableObject {
         enabled = Set((defaults.stringArray(forKey: "providers") ?? []).compactMap(Provider.init(rawValue:)))
         primary = defaults.string(forKey: "primary").flatMap(Provider.init(rawValue:))
         paths = defaults.dictionary(forKey: "clientPaths") as? [String: String] ?? [:]
+        // Repli d’affichage seulement : le réglage n’est pas réécrit.
         if primary.map(enabled.contains) != true { primary = Provider.allCases.first(where: enabled.contains) }
         discover()
+    }
+
+    // Les identifiants non enregistrés (autre édition, autre version) restent dans les réglages tels quels.
+    private func saveEnabled() {
+        let unknown = (defaults.stringArray(forKey: "providers") ?? []).filter { Provider(rawValue: $0) == nil }
+        defaults.set(Provider.allCases.filter(enabled.contains).map(\.rawValue) + unknown, forKey: "providers")
+    }
+
+    /// Choix automatique : il ne remplace pas un fournisseur principal inconnu, contrairement à `select`.
+    private func fallBack(to p: Provider?) {
+        if let stored = defaults.string(forKey: "primary"), Provider(rawValue: stored) == nil { primary = p }
+        else { select(p) }
     }
 
     var monitored: [Provider] {
@@ -65,19 +78,19 @@ final class Accounts: ObservableObject {
 
     func follow(_ p: Provider) {
         enabled.insert(p)
-        defaults.set(Provider.allCases.filter(enabled.contains).map(\.rawValue), forKey: "providers")
-        if primary == nil { select(p) }
+        saveEnabled()
+        if primary == nil { fallBack(to: p) }
         refresh(p)
     }
 
     func stop(_ p: Provider) {
         enabled.remove(p)
-        defaults.set(Provider.allCases.filter(enabled.contains).map(\.rawValue), forKey: "providers")
+        saveEnabled()
         requests[p] = nil
         states[p] = nil
         readings[p] = nil
         lastAttempt[p] = nil
-        if primary == p { select(Provider.allCases.first(where: enabled.contains)) }
+        if primary == p { fallBack(to: Provider.allCases.first(where: enabled.contains)) }
     }
 
     func select(_ p: Provider?) {

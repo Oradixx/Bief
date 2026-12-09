@@ -114,11 +114,30 @@ enum ExtensionsTests {
         // Aucun client réel n’est cherché.
         let lookup: (Provider, String?) -> URL? = { p, path in p.builtin == nil ? p.executable(customPath: path) : nil }
 
-        // Réglages écrits par les versions précédentes : relus tels quels, identifiants inconnus ignorés.
+        // Réglages écrits par les versions précédentes : relus tels quels, identifiants inconnus non affichés.
         defaults.set(["claude", "mistral", "inconnu"], forKey: "providers")
         defaults.set("mistral", forKey: "primary")
         let previous = Accounts(defaults: defaults, journal: journal, locate: lookup)
         precondition(previous.enabled == [.claude, .mistral] && previous.primary == .mistral)
+        defaults.removePersistentDomain(forName: suite)
+
+        // Identifiants inconnus : réécrits tels quels, et le principal inconnu survit aux choix automatiques.
+        defaults.set(["inconnu", "claude", "autre"], forKey: "providers")
+        defaults.set("inconnu", forKey: "primary")
+        let other = Accounts(defaults: defaults, journal: journal, locate: lookup)
+        func stored() -> [String] { defaults.stringArray(forKey: "providers") ?? [] }
+        precondition(other.primary == .claude && defaults.string(forKey: "primary") == "inconnu")
+        other.follow(.codex)
+        precondition(stored() == ["claude", "codex", "inconnu", "autre"] && defaults.string(forKey: "primary") == "inconnu")
+        other.stop(.claude)  // le principal affiché change, pas le réglage
+        precondition(other.primary == .codex && defaults.string(forKey: "primary") == "inconnu")
+        other.stop(.codex)
+        precondition(other.primary == nil && stored() == ["inconnu", "autre"]
+                     && defaults.string(forKey: "primary") == "inconnu")
+        other.follow(.kiro)
+        precondition(other.primary == .kiro && defaults.string(forKey: "primary") == "inconnu")
+        other.select(.kiro)  // choix explicite de la personne : enregistré
+        precondition(defaults.string(forKey: "primary") == "kiro" && stored() == ["kiro", "inconnu", "autre"])
         defaults.removePersistentDomain(forName: suite)
 
         let accounts = Accounts(defaults: defaults, journal: journal, locate: lookup)

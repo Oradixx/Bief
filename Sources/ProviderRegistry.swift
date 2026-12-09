@@ -45,8 +45,8 @@ enum ProviderRegistry {
 
     private static let store = Store()
 
-    /// À appeler au démarrage, sans condition : les réglages d’un fournisseur non déclaré sont oubliés. La disponibilité
-    /// se règle avec `locate`. Refuse un identifiant vide, déjà pris ou celui d’un fournisseur intégré.
+    /// À appeler au démarrage, sans condition : un fournisseur non déclaré n’est pas affiché, même si ses réglages sont
+    /// conservés. La disponibilité se règle avec `locate`. Refuse un identifiant vide, déjà pris ou celui d’un fournisseur intégré.
     @discardableResult
     static func register(_ definition: ProviderDefinition) -> Bool {
         store.lock.lock()
