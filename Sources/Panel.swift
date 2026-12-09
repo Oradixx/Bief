@@ -30,8 +30,10 @@ final class PanelModel: ObservableObject {
     }
 
     func refresh() {
-        mac = .current()
-        closedApps = findClosedApps()
+        let status = MacStatus.current()
+        if mac != status { mac = status }
+        let apps = findClosedApps()
+        if closedApps != apps { closedApps = apps }
     }
 }
 

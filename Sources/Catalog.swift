@@ -281,9 +281,10 @@ final class PlanStore: ObservableObject {
     }
 
     func reload(now: Date = Date()) {
-        catalog = PlanCatalog.merged(PlanCatalog.load(from: embedded, now: now),
-                                     adding: ExtensionSlots.planCatalogs.map { $0() }, readings: online ? readings : [:],
-                                     now: now)
+        let updated = PlanCatalog.merged(PlanCatalog.load(from: embedded, now: now),
+                                         adding: ExtensionSlots.planCatalogs.map { $0() }, readings: online ? readings : [:],
+                                         now: now)
+        if updated != catalog { catalog = updated }
     }
 
     /// Une fois par semaine après un succès, le lendemain après un échec ; seulement pour les fournisseurs demandés dont

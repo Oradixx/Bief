@@ -4,7 +4,7 @@ import SwiftUI
 
 @main
 @MainActor
-final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class Bief: NSObject, NSApplicationDelegate {
     private let accounts = Accounts()
     private let shares = SharesModel()
     private let plans = PlanStore()
@@ -20,6 +20,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         host.sizingOptions.insert(.preferredContentSize)
         return host
     }()
+    private var preparedPanelLimit: CGFloat?
     private var window: NSWindow?
     private var observer: AnyCancellable?
     private var styleObserver: AnyCancellable?
@@ -50,7 +51,10 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         item.button?.target = self
         item.button?.action = #selector(togglePanel)
         panel.behavior = .transient
+        panel.animates = false
         panel.contentViewController = panelHost
+        // Préparer la première taille d’ancrage pendant le lancement.
+        if let screen = item.button?.window?.screen { preparePanel(for: screen) }
         observer = accounts.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.updateIcon() }
         styleObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .merge(with: NotificationCenter.default.publisher(for: ExtensionSlots.barNeedsUpdate))
@@ -128,21 +132,31 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func togglePanel() {
         if panel.isShown { panel.performClose(nil); return }
         guard let button = item.button, let screen = button.window?.screen else { return }
-        accounts.refreshDue()
-        shares.refresh()
-        plans.reload()
-        panelModel.refresh()
-        ExtensionSlots.notifyPanelWillOpen()
-        panelHost.rootView.contentHeightLimit = PanelLayout.contentLimit(visibleHeight: screen.visibleFrame.height)
-        // AppKit choisit l’ancrage dès show(), à partir de la taille initiale du popover.
+        preparePanel(for: screen)
+        panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.panel.isShown else { return }
+            self.accounts.refreshDue()
+            self.shares.refresh()
+            self.plans.reload()
+            self.panelModel.refresh()
+            ExtensionSlots.notifyPanelWillOpen()
+        }
+    }
+
+    private func preparePanel(for screen: NSScreen) {
+        let limit = PanelLayout.contentLimit(visibleHeight: screen.visibleFrame.height)
+        if preparedPanelLimit != limit {
+            preparedPanelLimit = limit
+            panelHost.rootView.contentHeightLimit = limit
+        }
+        // AppKit choisit l’ancrage dans show(). On utilise le contenu déjà chargé et borné.
         panelHost.view.layoutSubtreeIfNeeded()
         panel.contentSize = panelHost.view.fittingSize
-        panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
-        guard panel.isShown, let screen = item.button?.window?.screen else { return }
-        panelHost.rootView.contentHeightLimit = PanelLayout.contentLimit(visibleHeight: screen.visibleFrame.height)
+        if let screen = item.button?.window?.screen { preparePanel(for: screen) }
     }
 
     private func showSettings(_ pane: SettingsPane) {
