@@ -172,6 +172,10 @@ private struct DisplaySettings: View {
     var body: some View {
         Card {
             Toggle("Compact", isOn: $panel.compact).toggleStyle(.switch)
+            Picker("Contraste des logos", selection: $panel.logoContrast) {
+                ForEach(PanelLogoContrast.allCases) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.segmented)
         }
         Text("Onglet Essentiel").font(.headline)
         Card {
@@ -208,7 +212,7 @@ private struct DisplaySettings: View {
                     ForEach(Provider.allCases.filter(accounts.enabled.contains)) { p in
                         Toggle(isOn: Binding(get: { !accounts.isHidden(p) }, set: { accounts.setHidden(p, !$0) })) {
                             HStack(spacing: 6) {
-                                ProviderLogo(provider: p, size: 14)
+                                ProviderLogo(provider: p, size: 14).foregroundStyle(panel.logoContrast.foreground)
                                 Text(p.name)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)

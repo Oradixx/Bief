@@ -8,11 +8,22 @@ enum PanelTab: Int, CaseIterable {
     var name: String { self == .essential ? "Essentiel" : "Abonnements" }
 }
 
+enum PanelLogoContrast: String, CaseIterable, Identifiable {
+    case strong, discreet
+
+    var id: String { rawValue }
+    var name: String { self == .strong ? "Fort" : "Discret" }
+    var foreground: Color { self == .strong ? .primary : .secondary }
+}
+
 /// Préférences d’affichage du panneau et état du Mac.
 @MainActor
 final class PanelModel: ObservableObject {
     @Published var tab: PanelTab { didSet { defaults.set(tab.rawValue, forKey: "tab") } }
     @Published var compact: Bool { didSet { defaults.set(compact, forKey: "compactPanel") } }
+    @Published var logoContrast: PanelLogoContrast {
+        didSet { defaults.set(logoContrast.rawValue, forKey: "panelLogoContrast") }
+    }
     @Published var showBudget: Bool { didSet { defaults.set(showBudget, forKey: "showBudget") } }
     @Published var showMacStatus: Bool { didSet { defaults.set(showMacStatus, forKey: "showMacStatus") } }
     @Published private(set) var mac: MacStatus
@@ -28,6 +39,7 @@ final class PanelModel: ObservableObject {
         self.defaults = defaults
         tab = PanelTab(rawValue: defaults.integer(forKey: "tab")) ?? .essential
         compact = defaults.bool(forKey: "compactPanel")
+        logoContrast = defaults.string(forKey: "panelLogoContrast").flatMap(PanelLogoContrast.init(rawValue:)) ?? .strong
         showBudget = defaults.object(forKey: "showBudget") as? Bool ?? true
         showMacStatus = defaults.object(forKey: "showMacStatus") as? Bool ?? true
         self.mac = mac
@@ -174,9 +186,13 @@ struct QuotasPanel: View {
         let now = Date()
         let unused = others.filter { accounts.isUnused($0, now: now) }
         // Les montants restent hors de l’image partagée.
-        if panel.showBudget && !shared { BudgetCard(budget: budget, open: open, compact: panel.compact) }
+        if panel.showBudget && !shared {
+            BudgetCard(budget: budget, open: open, compact: panel.compact, logoContrast: panel.logoContrast)
+        }
         ForEach(others.filter { !unused.contains($0) }) { card($0) }
-        if !unused.isEmpty { UnusedCard(providers: unused, accounts: accounts, compact: panel.compact) }
+        if !unused.isEmpty {
+            UnusedCard(providers: unused, accounts: accounts, compact: panel.compact, logoContrast: panel.logoContrast)
+        }
         if others.isEmpty {
             Text(accounts.monitored.isEmpty ? "Aucun fournisseur suivi."
                  : "Tous tes fournisseurs affichés sont dans Essentiel (Réglages → Affichage).")
@@ -190,7 +206,7 @@ struct QuotasPanel: View {
         let trendQuota = primary && !shared ? TrendDisclosure.anchor(in: sample?.value.limits ?? []) : nil
         return Card(compact: panel.compact) {
             HStack {
-                ProviderLogo(provider: p, size: 18)
+                ProviderLogo(provider: p, size: 18).foregroundStyle(panel.logoContrast.foreground)
                 Text(p.name).font(.headline)
                     .help(sample.map { readingHelp($0, provider: p) } ?? accounts.status(p))
                 Spacer()
@@ -244,6 +260,7 @@ struct UnusedCard: View {
     let providers: [Provider]
     @ObservedObject var accounts: Accounts
     var compact = false
+    var logoContrast = PanelLogoContrast.strong
 
     var body: some View {
         let now = Date()
@@ -252,7 +269,7 @@ struct UnusedCard: View {
             ForEach(providers) { p in
                 let sample = accounts.readings[p]
                 HStack(spacing: 7) {
-                    ProviderLogo(provider: p, size: 14).foregroundStyle(.secondary)
+                    ProviderLogo(provider: p, size: 14).foregroundStyle(logoContrast.foreground)
                     Text(p.name).lineLimit(1)
                     if !compact, let plan = sample?.value.plan { Text(plan).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                     Spacer(minLength: 6)

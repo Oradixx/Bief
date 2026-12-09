@@ -7,6 +7,7 @@ struct BudgetCard: View {
     @ObservedObject var budget: BudgetModel
     let open: (SettingsPane) -> Void
     var compact = false
+    var logoContrast = PanelLogoContrast.strong
 
     var body: some View {
         let payments = budget.journal.payments
@@ -53,7 +54,7 @@ struct BudgetCard: View {
         VStack(alignment: .leading, spacing: 3) {
             Button { open(.subscription(key)) } label: {
                 HStack(spacing: 6) {
-                    SubscriptionIcon(key: key, size: 14)
+                    SubscriptionIcon(key: key, size: 14).foregroundStyle(logoContrast.foreground)
                     Text(budget.name(of: key)).lineLimit(1)
                     Spacer(minLength: 4)
                     Text(Budget.price(payment.amount, payment.currency) + (payment.annual ? "/an" : "/mois"))

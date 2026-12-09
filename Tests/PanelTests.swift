@@ -272,6 +272,12 @@ enum PanelTests {
 
         let panel = PanelModel(defaults: defaults)
         expect(!panel.compact && defaults.object(forKey: "compactPanel") == nil, "affichage détaillé par défaut")
+        expect(panel.logoContrast == .strong && defaults.object(forKey: "panelLogoContrast") == nil,
+               "contraste fort par défaut")
+        panel.logoContrast = .discreet
+        expect(PanelModel(defaults: defaults).logoContrast == .discreet, "contraste discret conservé")
+        defaults.set("inconnu", forKey: "panelLogoContrast")
+        expect(PanelModel(defaults: defaults).logoContrast == .strong, "contraste inconnu : réglage par défaut")
         panel.compact = true
         expect(PanelModel(defaults: defaults).compact, "choix Compact conservé")
         expect(panel.showBudget && defaults.object(forKey: "showBudget") == nil, "carte budget visible par défaut")
