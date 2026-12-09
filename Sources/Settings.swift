@@ -125,6 +125,17 @@ struct SettingsView: View {
 
     @ViewBuilder private var overview: some View {
         let payments = budget.journal.payments
+        Toggle(isOn: Binding(get: { budget.plans.online }, set: { budget.plans.online = $0 })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Vérifier les prix en ligne")
+                Text("Une fois par semaine, relit les pages publiques de prix de Kiro et de GitHub Copilot (sans compte ni "
+                     + "cookie ; ces serveurs voient ton adresse IP et le nom « \(PriceCheck.userAgent) »). Désactivé, seuls "
+                     + "les tarifs livrés avec l’application servent.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .toggleStyle(.checkbox)
+        Divider()
         Text("Budget mensuel confirmé").foregroundStyle(.secondary)
         Text(budget.total).font(.largeTitle.bold()).monospacedDigit()
         Divider()

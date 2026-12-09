@@ -95,7 +95,7 @@ Expand **Budget et historique** under a provider to see its history; **Ajouter�
 Two features go further, and you should know what they do:
 
 - **Model breakdown**, only if you turn it on: Bief reads the session logs in `~/.claude/projects`, `~/.codex` and `~/.vibe`. Those files also contain your conversations. Bief keeps only token counts and model names, in memory, and sends nothing.
-- **Price check**, only if you follow Kiro or GitHub Copilot or entered a payment for them: about once a week, Bief downloads the public pricing pages of that service (`kiro.dev`, `docs.github.com`), without account, cookie or redirect. Those servers see your IP address and the app’s name. Only the amounts and the check date are stored; if a page changes shape, the shipped prices stay.
+- **Price check**, off by default: turn on **Vérifier les prix en ligne** in **Réglages → Abonnements et budget**, and, only if you follow Kiro or GitHub Copilot or entered a payment for them, about once a week Bief downloads the public pricing pages of that service (`kiro.dev`, `docs.github.com`), without account, cookie or redirect. Those servers see your IP address and the fixed name `Bief`. While it is off, no request is made and the prices shipped with the app are used. A downloaded amount is kept only if it stays between half and three times the shipped price of the same plan. Only the amounts and the check date are stored; if a page changes shape, the shipped prices stay.
 
 Everything Bief writes is in `~/Library/Application Support/io.github.oradixx.M5Bar/`: `usage-history.json`, `payments.json` and `plan-prices.json`.
 

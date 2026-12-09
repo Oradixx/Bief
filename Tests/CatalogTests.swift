@@ -135,10 +135,34 @@ enum CatalogTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
         let requests = Requests()
-        let store = PlanStore(directory: directory, defaults: defaults, embedded: file, now: now) { url in
-            requests.urls.append(url.absoluteString)
-            return requests.pages[url.host ?? ""]
+        // Réglage absent, comme après une mise à jour depuis 0.2.2 (échéances déjà enregistrées) : aucune requête, tarifs
+        // livrés, même avec un relevé en ligne resté sur le disque.
+        defaults.set(["copilot": 0.0], forKey: "plansNextCheck")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(["copilot": PriceReading(amounts: ["free": 0, "student": 0, "pro": 12, "pro-plus": 39, "max": 100],
+                                                          verified: date("2026-12-08T00:00:00Z"))])
+            .write(to: directory.appendingPathComponent("plan-prices.json"))
+        func makeStore(now: Date) -> PlanStore {
+            PlanStore(directory: directory, defaults: defaults, embedded: file, now: now) { url in
+                requests.urls.append(url.absoluteString)
+                return requests.pages[url.host ?? ""]
+            }
         }
+        let store = makeStore(now: now)
+        expect(!store.online && defaults.object(forKey: "onlinePrices") == nil, "vérification désactivée par défaut")
+        expect(store.catalog["copilot"] == base["copilot"], "désactivée : tarifs livrés, relevé du disque ignoré")
+        await store.refreshIfDue(for: ["copilot", "kiro"], now: now)
+        await store.refreshIfDue(for: ["copilot", "kiro"], now: now.addingTimeInterval(30 * 86400))
+        expect(requests.urls.isEmpty, "désactivée : aucune requête")
+        store.online = true
+        expect(defaults.bool(forKey: "onlinePrices") && store.catalog["copilot"]?.offers.first { $0.id == "pro" }?.price == 12,
+               "activée : relevé du disque appliqué")
+        store.online = false
+        expect(store.catalog["copilot"] == base["copilot"] && !makeStore(now: now).online, "désactivée de nouveau")
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("plan-prices.json"))
+        defaults.removeObject(forKey: "plansNextCheck")
+        store.online = true
+        expect(PriceCheck.userAgent == "Bief" && PriceCheck.headers["User-Agent"] == "Bief", "nom de requête constant")
         await store.refreshIfDue(for: ["claude", "codex"], now: now)
         expect(requests.urls.isEmpty, "aucune requête sans abonnement concerné")
         await store.refreshIfDue(for: ["copilot"], now: now)

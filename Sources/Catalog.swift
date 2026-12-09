@@ -217,6 +217,10 @@ enum PriceCheck {
         }
     }
 
+    /// Nom fixe, le même pour toutes les éditions : un autre nom d’application ne se retrouve pas sur ces serveurs.
+    static let userAgent = "Bief"
+    static let headers = ["User-Agent": userAgent, "Accept-Language": "en"]
+
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
@@ -225,7 +229,7 @@ enum PriceCheck {
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 30
-        configuration.httpAdditionalHeaders = ["User-Agent": AppIdentity.name, "Accept-Language": "en"]
+        configuration.httpAdditionalHeaders = headers
         return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
     }()
 
@@ -243,10 +247,19 @@ enum PriceCheck {
 
 // MARK: - Catalogue courant
 
-/// Réglage « plansNextCheck » : prochaine vérification en ligne de chaque fournisseur.
+/// Réglages « onlinePrices » (vérification en ligne, désactivée tant que l’utilisateur ne l’a pas demandée) et
+/// « plansNextCheck » (prochaine vérification de chaque fournisseur).
 @MainActor
 final class PlanStore: ObservableObject {
     @Published private(set) var catalog: [String: PlanList] = [:]
+    /// Relire les prix sur les pages publiques de Kiro et de GitHub Copilot. Désactivé : aucune requête, et seuls les
+    /// tarifs livrés servent, même si un relevé en ligne est resté sur le disque.
+    @Published var online: Bool {
+        didSet {
+            defaults.set(online, forKey: "onlinePrices")
+            reload()
+        }
+    }
 
     private let file: URL
     private let defaults: UserDefaults
@@ -261,6 +274,7 @@ final class PlanStore: ObservableObject {
         self.defaults = defaults
         self.embedded = embedded
         self.fetch = fetch
+        online = defaults.bool(forKey: "onlinePrices")  // absent, y compris après une mise à jour : désactivé
         readings = (try? Data(contentsOf: file))
             .flatMap { try? JSONDecoder().decode([String: PriceReading].self, from: $0) } ?? [:]
         reload(now: now)
@@ -268,12 +282,14 @@ final class PlanStore: ObservableObject {
 
     func reload(now: Date = Date()) {
         catalog = PlanCatalog.merged(PlanCatalog.load(from: embedded, now: now),
-                                     adding: ExtensionSlots.planCatalogs.map { $0() }, readings: readings, now: now)
+                                     adding: ExtensionSlots.planCatalogs.map { $0() }, readings: online ? readings : [:],
+                                     now: now)
     }
 
     /// Une fois par semaine après un succès, le lendemain après un échec ; seulement pour les fournisseurs demandés dont
     /// les prix se lisent en ligne.
     func refreshIfDue(for wanted: Set<String>, now: Date = Date()) async {
+        guard online else { return }
         var next = defaults.dictionary(forKey: "plansNextCheck") as? [String: Double] ?? [:]
         let time = now.timeIntervalSince1970
         // Une échéance à plus d'une semaine vient d'une horloge déréglée : due aussi.
