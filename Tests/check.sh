@@ -10,11 +10,12 @@ build_test() {
     "$tmp/$name"
 }
 build_test providers Sources/{Providers,ProviderRegistry}.swift Tests/ProvidersTests.swift
-build_test budget Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget}.swift Tests/HistoryBudgetTests.swift
+journal=(Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget,Forecast,WeekHistory}.swift)
+build_test budget "${journal[@]}" Tests/HistoryBudgetTests.swift
 build_test forecast Sources/{Providers,ProviderRegistry,Forecast}.swift Tests/ForecastTests.swift
-build_test onboarding Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget,Accounts}.swift Tests/Onboarding.swift
+build_test onboarding "${journal[@]}" Sources/Accounts.swift Tests/Onboarding.swift
 # Optimisé : sans cela, les refus du registre arrêtent le programme (assertionFailure) au lieu de rendre `false`.
-build_test extensions -O Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget,Accounts,Extensions}.swift Tests/ExtensionsTests.swift
+build_test extensions -O "${journal[@]}" Sources/{Accounts,Extensions}.swift Tests/ExtensionsTests.swift
 
 # Toutes les sources avec un fichier ajouté, optimisées comme à la publication : l’application appelle son crochet de
 # démarrage. `alarm` arrête l’essai si le crochet est ignoré et que l’application reste ouverte.

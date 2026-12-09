@@ -1,0 +1,96 @@
+// Semaines d’un quota hebdomadaire, tirées du journal d’usage : courbe de la semaine en cours face à la précédente et à
+// un usage régulier, puis le plus haut relevé de chaque semaine conservée.
+
+import SwiftUI
+
+struct WeekHistory: View {
+    let samples: [UsageJournal.Sample]
+    let weeks: [UsageJournal.WeekPeak]
+    let title: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let reset = weeks.first(where: \.current)?.end {
+                WeekChart(current: UsageJournal.weekCurve(samples, reset: reset),
+                          previous: UsageJournal.weekCurve(samples, reset: reset.addingTimeInterval(-7 * 86400)),
+                          reset: reset)
+                    .accessibilityElement()
+                    .accessibilityLabel("Tendance de la semaine, \(title)")
+            }
+            ForEach(weeks) { week in
+                HStack(spacing: 8) {
+                    Text(week.current ? "en cours" : "au " + Self.day(week.end.addingTimeInterval(-1)))
+                        .monospacedDigit().foregroundStyle(.secondary).frame(width: 68, alignment: .leading)
+                    QuotaBar(used: week.peak)
+                    Text("\(Int(week.peak.rounded())) %").monospacedDigit().frame(width: 40, alignment: .trailing)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .help("Plus haut relevé de chaque semaine. Une semaine sans relevé à sa fin peut avoir fini plus haut.")
+    }
+
+    private static func day(_ date: Date) -> String {
+        date.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "fr_FR")))
+    }
+}
+
+// La semaine précédente est décalée de 7 jours : même jour à la même abscisse. Au-dessus du pointillé : trop rapide.
+private struct WeekChart: View {
+    let current: [UsageJournal.Sample]
+    let previous: [UsageJournal.Sample]
+    let reset: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            GeometryReader { proxy in
+                let size = proxy.size
+                ZStack {
+                    Path {
+                        $0.move(to: CGPoint(x: 0, y: size.height))
+                        $0.addLine(to: CGPoint(x: size.width, y: 0))
+                    }
+                    .stroke(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    line(previous, shift: 7 * 86400, in: size)
+                        .stroke(Color.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+                    line(current, shift: 0, in: size)
+                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                }
+            }
+            .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.06)))
+            HStack(spacing: 8) {
+                legend("cette semaine", Color.accentColor, width: 2)
+                if !previous.isEmpty { legend("précédente", Color.secondary.opacity(0.45), width: 1.5) }
+                legend("usage régulier", Color.secondary.opacity(0.6), width: 1, dash: [3, 2])
+            }
+            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+
+    // La courbe part de 0 % au début de la semaine.
+    private func line(_ samples: [UsageJournal.Sample], shift: TimeInterval, in size: CGSize) -> Path {
+        let start = reset.addingTimeInterval(-7 * 86400)
+        return Path { path in
+            guard !samples.isEmpty else { return }
+            path.move(to: CGPoint(x: 0, y: size.height))
+            for sample in samples {
+                let elapsed = sample.date.addingTimeInterval(shift).timeIntervalSince(start)
+                path.addLine(to: CGPoint(x: size.width * min(1, max(0, elapsed / (7 * 86400))),
+                                         y: size.height * (1 - min(100, max(0, sample.used)) / 100)))
+            }
+        }
+    }
+
+    private func legend(_ name: String, _ color: Color, width: CGFloat, dash: [CGFloat] = []) -> some View {
+        HStack(spacing: 3) {
+            Path {
+                $0.move(to: CGPoint(x: 0, y: 1))
+                $0.addLine(to: CGPoint(x: 8, y: 1))
+            }
+            .stroke(color, style: StrokeStyle(lineWidth: width, dash: dash))
+            .frame(width: 8, height: 2)
+            Text(name).fixedSize()
+        }
+    }
+}

@@ -1,5 +1,5 @@
 // Tests synthétiques, sans XCTest. À compiler depuis la racine du dépôt :
-// swiftc -parse-as-library Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget}.swift \
+// swiftc -parse-as-library Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget,Forecast,WeekHistory}.swift \
 //     Tests/HistoryBudgetTests.swift -o /tmp/history-budget-tests && /tmp/history-budget-tests
 
 import Foundation
@@ -48,6 +48,18 @@ enum HistoryBudgetTests {
         expect(peak([sample(10, resetAgo: 1), sample(30, resetAgo: 1, jitter: 3), sample(20, resetAgo: 8)]).covered == 2,
                "variation de quelques secondes : une seule semaine")
 
+        let history = UsageJournal.weekPeaks(three + [sample(55, resetAgo: -2, hoursBefore: 72),
+                                                      sample(80, resetAgo: 1, hoursBefore: 30, jitter: 3),
+                                                      sample(99, resetAgo: 1, weekly: false)], now: now)
+        expect(history.map(\.peak) == [55, 80, 70, 20], "une ligne par semaine, la plus récente d’abord")
+        expect(history.map(\.current) == [true, false, false, false], "semaine en cours distinguée")
+        expect(history.map(\.covered) == [false, true, true, true], "couverture par semaine")
+        let lastReset = now.addingTimeInterval(-day)
+        expect(UsageJournal.weekCurve(three + [sample(10, resetAgo: 1, hoursBefore: 50, jitter: 3)], reset: lastReset)
+               .map(\.used) == [10, 40], "courbe d’une semaine, dans l’ordre")
+        expect(UsageJournal.weekCurve(three, reset: lastReset.addingTimeInterval(-7 * day)).map(\.used) == [70],
+               "semaine précédente")
+
         typealias Payment = UsageJournal.Payment
         expect(Payment.amount(from: "12,50") == 12.5, "virgule")
         expect(Payment.amount(from: " 1 200 ") == 1200, "espaces")
@@ -60,7 +72,7 @@ enum HistoryBudgetTests {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("bief-tests-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let history = directory.appendingPathComponent("usage-history.json")
+        let file = directory.appendingPathComponent("usage-history.json")
 
         let journal = UsageJournal(directory: directory)
         expect(journal.samples.isEmpty && journal.payments.isEmpty, "rien de prérempli")
@@ -73,9 +85,9 @@ enum HistoryBudgetTests {
         expect(UsageJournal(directory: directory).samples.map(\.used) == [30], "écritures espacées")
         journal.flush()
         expect(UsageJournal(directory: directory).samples == journal.samples, "aller-retour disque")
-        let permissions = try FileManager.default.attributesOfItem(atPath: history.path)[.posixPermissions] as? Int
+        let permissions = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
         expect(permissions == 0o600, "fichier en 0600")
-        let text = try String(contentsOf: history, encoding: .utf8)
+        let text = try String(contentsOf: file, encoding: .utf8)
         expect(!text.contains("Semaine"), "libellés non écrits")
 
         journal.record(Reading(plan: nil, limits: [
@@ -96,9 +108,9 @@ enum HistoryBudgetTests {
         journal.setPayment(nil, for: .kiro)
         expect(UsageJournal(directory: directory).payment(for: .kiro) == nil, "paiement effacé")
 
-        try Data("pas du JSON".utf8).write(to: history)
+        try Data("pas du JSON".utf8).write(to: file)
         expect(UsageJournal(directory: directory).samples.isEmpty, "fichier corrompu : journal vide")
-        expect(FileManager.default.fileExists(atPath: history.appendingPathExtension("unreadable").path),
+        expect(FileManager.default.fileExists(atPath: file.appendingPathExtension("unreadable").path),
                "fichier corrompu mis de côté")
 
         print(failures == 0 ? "HistoryBudget : tous les tests passent" : "HistoryBudget : \(failures) échec(s)")

@@ -38,6 +38,14 @@ final class UsageJournal: ObservableObject {
         nonisolated static let required = 3
     }
 
+    struct WeekPeak: Equatable, Identifiable {
+        let end: Date  // renouvellement de la semaine
+        var peak: Double
+        var covered: Bool
+        let current: Bool
+        var id: Date { end }
+    }
+
     @Published private(set) var samples: [Sample] = []
     @Published private(set) var payments: [String: Payment] = [:]
     @Published private var titles: [String: String] = [:]  // libellés courants, jamais écrits sur le disque
@@ -123,29 +131,40 @@ final class UsageJournal: ObservableObject {
             }
     }
 
-    // Plus haut relevé des 4 dernières semaines closes d'une même série. Une semaine est couverte par un relevé dans
-    // les 12 h avant son renouvellement, ou une fois 100 % atteint puisqu'elle ne peut plus monter.
-    nonisolated static func weeklyPeak(_ series: [Sample], now: Date) -> Peak {
-        let closed = series.compactMap { sample -> (reset: Date, sample: Sample)? in
-            guard sample.weekly, let reset = sample.reset, reset <= now,
-                  now.timeIntervalSince(reset) < 28 * 86400, sample.date <= reset,
+    // Plus haut relevé de chaque semaine d'une même série, la plus récente d'abord. Une semaine est couverte par un
+    // relevé dans les 12 h avant son renouvellement, ou une fois 100 % atteint puisqu'elle ne peut plus monter.
+    nonisolated static func weekPeaks(_ series: [Sample], now: Date) -> [WeekPeak] {
+        let dated = series.compactMap { sample -> (reset: Date, sample: Sample)? in
+            guard sample.weekly, let reset = sample.reset, sample.date <= reset,
                   reset.timeIntervalSince(sample.date) <= 7 * 86400 + 120 else { return nil }
             return (reset, sample)
         }.sorted { $0.reset > $1.reset }
 
-        var weeks: [(reset: Date, used: Double, covered: Bool)] = []
-        for (reset, sample) in closed {
+        var weeks: [WeekPeak] = []
+        for (reset, sample) in dated {
             let covers = reset.timeIntervalSince(sample.date) <= 12 * 3600 || sample.used >= 100
-            if let last = weeks.indices.last, sameWindow(weeks[last].reset, reset) {
-                weeks[last].used = max(weeks[last].used, sample.used)
+            if let last = weeks.indices.last, sameWindow(weeks[last].end, reset) {
+                weeks[last].peak = max(weeks[last].peak, sample.used)
                 weeks[last].covered = weeks[last].covered || covers
             } else {
-                weeks.append((reset, sample.used, covers))
+                weeks.append(WeekPeak(end: reset, peak: sample.used, covered: covers, current: reset > now))
             }
         }
-        let recent = weeks.prefix(Peak.weeks)
+        return weeks
+    }
+
+    // Plus haut relevé des 4 dernières semaines closes.
+    nonisolated static func weeklyPeak(_ series: [Sample], now: Date) -> Peak {
+        let recent = weekPeaks(series, now: now)
+            .filter { !$0.current && now.timeIntervalSince($0.end) < 28 * 86400 }
+            .prefix(Peak.weeks)
         let covered = recent.filter(\.covered).count
-        return Peak(percent: covered >= Peak.required ? recent.map(\.used).max() : nil, covered: covered)
+        return Peak(percent: covered >= Peak.required ? recent.map(\.peak).max() : nil, covered: covered)
+    }
+
+    // Relevés de la semaine qui se renouvelle à `reset`, dans l'ordre. Semaine précédente : `reset` moins 7 jours.
+    nonisolated static func weekCurve(_ series: [Sample], reset: Date) -> [Sample] {
+        series.filter { $0.weekly && sameWindow($0.reset, reset) }.sorted { $0.date < $1.date }
     }
 
     // L'heure de renouvellement annoncée peut varier de quelques secondes d'un relevé à l'autre.
@@ -306,15 +325,18 @@ struct HistoryBudget: View {
             ForEach(series, id: \.quota) { item in
                 let weekly = item.samples.last?.weekly == true
                 let title = journal.title(of: item.quota, for: provider) ?? (weekly ? "Quota hebdomadaire" : "Quota")
+                let weeks = weekly ? UsageJournal.weekPeaks(item.samples, now: now) : []
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
                         Text(title).lineLimit(1)
                         Spacer(minLength: 4)
                         Text(weekly ? "35 jours" : "7 jours").foregroundStyle(.secondary)
                     }
-                    chart(item.samples, days: weekly ? 35 : 7, title: title)
-                    if weekly && item.samples.contains(where: { $0.reset != nil }) {
-                        peak(UsageJournal.weeklyPeak(item.samples, now: Date()))
+                    if weeks.isEmpty {
+                        chart(item.samples, days: weekly ? 35 : 7, title: title)
+                    } else {
+                        WeekHistory(samples: item.samples, weeks: weeks, title: title)
+                        peak(UsageJournal.weeklyPeak(item.samples, now: now))
                     }
                 }
             }
