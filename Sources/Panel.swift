@@ -172,7 +172,7 @@ struct QuotasPanel: View {
 
     private func header(_ providers: [Provider]) -> some View {
         HStack(spacing: panel.compact ? 10 : nil) {
-            if !panel.compact { Text(AppIdentity.name).font(.headline) }
+            Text(AppIdentity.name).font(.headline).lineLimit(1)
             if panel.copied && !shared {
                 Label("Image copiée", systemImage: "checkmark").font(.caption).foregroundStyle(.green)
             } else if !panel.compact {
