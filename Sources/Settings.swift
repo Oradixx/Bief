@@ -136,6 +136,13 @@ struct SettingsView: View {
             }
         }
         .toggleStyle(.checkbox)
+        Picker("Devise de mes paiements", selection: $budget.preferredCurrency) {
+            ForEach(Budget.currencies, id: \.self) { Text($0).tag($0) }
+        }
+        .fixedSize()
+        Text("Devise de saisie des paiements ; les prix publics restent affichés dans leur devise d’origine, aucun "
+             + "paiement enregistré n’est converti.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Divider()
         Text("Budget mensuel confirmé").foregroundStyle(.secondary)
         Text(budget.total).font(.largeTitle.bold()).monospacedDigit()

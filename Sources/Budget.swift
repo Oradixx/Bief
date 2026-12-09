@@ -19,6 +19,14 @@ enum Budget {
     static let customPrefix = "custom/"
     static let currencies = ["EUR", "USD", "GBP", "CHF", "CAD"]
 
+    /// Devise de saisie des paiements : réglage « preferredCurrency » s’il est dans la liste, sinon devise de la
+    /// région du Mac si elle l’est, sinon l’euro.
+    static func currency(setting: String?, region: String?) -> String {
+        if let setting, currencies.contains(setting) { return setting }
+        if let region, currencies.contains(region) { return region }
+        return "EUR"
+    }
+
     static func price(_ amount: Double, _ currency: String) -> String {
         amount.formatted(.currency(code: currency).locale(Values.french)
             .precision(.fractionLength(amount.rounded() == amount ? 0 : 2)))
@@ -113,6 +121,8 @@ final class BudgetModel: ObservableObject {
     var following: () -> [String] = { [] }
 
     @Published var students: Bool { didSet { defaults.set(students, forKey: "studentOffers") } }
+    /// Devise des nouveaux paiements ; les paiements enregistrés ne sont pas convertis.
+    @Published var preferredCurrency: String { didSet { defaults.set(preferredCurrency, forKey: "preferredCurrency") } }
     @Published var cardExpanded = false
     @Published var compactPeakExpanded = false
     @Published var draft = PaymentDraft()
@@ -129,6 +139,8 @@ final class BudgetModel: ObservableObject {
         self.plans = plans
         self.defaults = defaults
         students = defaults.bool(forKey: "studentOffers")
+        preferredCurrency = Budget.currency(setting: defaults.string(forKey: "preferredCurrency"),
+                                            region: Locale.current.currency?.identifier)
         observers = [journal.objectWillChange.sink { [weak self] in self?.objectWillChange.send() },
                      plans.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }]
     }
@@ -169,8 +181,7 @@ final class BudgetModel: ObservableObject {
             draft.due = payment.due
             draft.offerEnd = payment.offerEnd
         } else {
-            draft.currency = offer(key, named: draft.plan)?.currency ?? plans.catalog[key]?.offers.first?.currency
-                ?? Locale.current.currency?.identifier ?? "EUR"
+            draft.currency = preferredCurrency
         }
         if key == Self.new { customName = "" }
         self.draft = draft
@@ -179,12 +190,15 @@ final class BudgetModel: ObservableObject {
 
     func cancel() { editing = nil }
 
-    /// Choisir un forfait du catalogue remplit le montant vide, ou celui qui venait déjà du catalogue.
+    /// Choisir un forfait du catalogue remplit le montant vide, ou celui qui venait déjà du catalogue, mais seulement
+    /// si l’offre est dans la devise choisie.
     func choose(_ offer: PlanOffer, for key: String) {
         let previous = self.offer(key, named: draft.plan)
         let fromCatalog = previous?.price == draft.value && previous?.currency == draft.currency && !draft.annual
         draft.plan = offer.name
-        if draft.value == nil || fromCatalog { suggest(offer.price, offer.currency) }
+        if offer.currency == preferredCurrency, draft.value == nil || fromCatalog {
+            suggest(offer.price, offer.currency)
+        }
     }
 
     func suggest(_ amount: Double, _ currency: String) {

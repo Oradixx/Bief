@@ -217,16 +217,26 @@ enum CatalogTests {
                "une somme par devise")
         expect(Budget.name(of: "codex", in: base) == "ChatGPT" && Budget.name(of: "custom/Radio", in: base) == "Radio",
                "noms commerciaux")
+        expect(Budget.currency(setting: nil, region: "EUR") == "EUR", "devise : région dans la liste")
+        expect(Budget.currency(setting: nil, region: "JPY") == "EUR", "devise : région hors liste, euro")
+        expect(Budget.currency(setting: "XXX", region: "USD") == "USD", "devise : clé inconnue, région")
+        expect(Budget.currency(setting: "CHF", region: "EUR") == "CHF", "devise : réglage prioritaire")
 
         // Paiements : ancien fichier relu tel quel, nouveaux champs conservés
         let old = #"{"kiro":{"amount":18,"currency":"CHF","annual":false}}"#
         try Data(old.utf8).write(to: directory.appendingPathComponent("payments.json"))
         let journal = UsageJournal(directory: directory)
         expect(journal.payment(for: .kiro) == Payment(amount: 18, currency: "CHF", annual: false), "paiement existant")
+        defaults.set("EUR", forKey: "preferredCurrency")
         let model = BudgetModel(journal: journal, plans: store, defaults: defaults)
         model.detectedPlan = { $0 == "kiro" ? "Kiro Pro" : nil }
         model.startEditing("claude")
-        expect(model.draft.amount.isEmpty && model.draft.currency == "USD" && !model.canSave, "aucun montant prérempli")
+        expect(model.draft.amount.isEmpty && model.draft.currency == "EUR" && !model.canSave,
+               "nouveau paiement dans la devise choisie, sans montant prérempli")
+        model.choose(base["claude"]!.offers.first { $0.id == "pro" }!, for: "claude")
+        expect(model.draft.value == nil && model.draft.currency == "EUR",
+               "offre en USD : montant laissé vide, devise inchangée")
+        model.preferredCurrency = "USD"
         model.startEditing("kiro")
         expect(model.draft.plan == "Kiro Pro" && model.draft.amount == "18" && model.draft.currency == "CHF", "reprise")
         model.draft.due = now
@@ -245,6 +255,10 @@ enum CatalogTests {
         expect(journal.payments["custom/Radio"] == nil && !model.keys.contains("custom/Radio"), "abonnement retiré")
         model.following = { ["sans-tarif"] }
         expect(model.keys.contains("sans-tarif"), "fournisseur suivi sans tarif proposé")
+        journal.setPayment(Payment(amount: 10, currency: "USD", annual: false), forKey: "copilot")
+        model.startEditing("copilot")
+        expect(model.draft.amount == "10" && model.draft.currency == "USD", "paiement existant en USD inchangé")
+        model.remove("copilot")
         model.startEditing("kiro")
         model.draft.amount = ""
         model.choose(kiro.offers.first { $0.id == "power" }!, for: "kiro")
