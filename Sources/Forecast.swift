@@ -101,9 +101,19 @@ enum Forecast {
         return "Repart à zéro dans moins de 24 h : \(Int((100 - used).rounded())) % encore utilisables"
     }
 
-    /// Crédits encore utilisables qui expirent dans 3 jours au plus.
+    /// Crédits encore utilisables qui expirent dans 3 jours au plus ; plus rien une fois l’échéance passée.
     static func expiry(_ quota: Quota, now: Date) -> String? {
-        guard let days = quota.expiresIn, days <= 3, let used = used(quota, now: now), used < 100 else { return nil }
+        let days: Int
+        if let expires = quota.expires {
+            guard expires > now else { return nil }
+            let left = expires.timeIntervalSince(now)
+            days = left < 86400 ? 0 : Int((left / 86400).rounded(.up))
+        } else if let relative = quota.expiresIn {
+            days = relative  // sans date du relevé : tel qu’annoncé
+        } else {
+            return nil
+        }
+        guard days <= 3, let used = used(quota, now: now), used < 100 else { return nil }
         let when = days <= 0 ? "aujourd’hui" : "dans \(days) j"
         return "\(quota.title) expire \(when) : \(Int((100 - used).rounded())) % encore utilisables"
     }

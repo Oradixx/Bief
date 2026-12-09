@@ -119,6 +119,18 @@ enum PanelTests {
         other.setEssential(.codex, true)
         expect(defaults.stringArray(forKey: "essentials") == ["codex", "inconnu", "kiro"], "identifiant inconnu conservé")
 
+        // Bonus qui expire : « dans 2 jours » est daté du relevé, il disparaît passé ce délai.
+        let bonusAccounts = Accounts(defaults: defaults, journal: UsageJournal(directory: directory.appendingPathComponent("bonus")),
+                                     locate: { _, _ in URL(fileURLWithPath: "/source/factice") },
+                                     probe: { _, _ in .available(Reading(plan: nil, limits: [Quota(
+                                         id: "bonus", title: "Bonus", used: 25, reset: nil, weekly: false, expiresIn: 2)])) })
+        bonusAccounts.refreshDue()
+        try await wait { bonusAccounts.readings.count == 3 }
+        let bonusSample = bonusAccounts.readings[.kiro]!
+        expect(Forecast.expiry(bonusSample.value.limits[0], now: bonusSample.date)?.contains("dans 2 j") == true, "bonus annoncé")
+        expect(Forecast.expiry(bonusSample.value.limits[0], now: bonusSample.date.addingTimeInterval(3 * 86400)) == nil,
+               "vieux relevé : plus de mention après l’échéance")
+
         let counted = Accounts(defaults: defaults, journal: UsageJournal(directory: directory.appendingPathComponent("compteurs")),
                                locate: { _, _ in URL(fileURLWithPath: "/source/factice") },
                                probe: { _, _ in .available(Reading(plan: nil, limits: [counter])) })

@@ -22,6 +22,8 @@ struct Quota: Identifiable, Equatable, Sendable {
     var detail: String? = nil
     /// Jours restants au moment du relevé, pour des crédits qui expirent.
     var expiresIn: Int? = nil
+    /// Échéance absolue de ces crédits, déduite de `expiresIn` à la date du relevé (`Reading.dated(at:)`).
+    var expires: Date? = nil
     /// Fuseau dans lequel le fournisseur compte ses mois (UTC pour une date donnée en UTC) ; `nil` : celui du Mac.
     var timeZone: TimeZone? = nil
 }
@@ -41,6 +43,17 @@ enum QuotaWindow: Equatable, Sendable {
 struct Reading: Equatable, Sendable {
     let plan: String?
     let limits: [Quota]
+
+    /// « Expire dans N jours » est relatif au relevé : il devient une échéance absolue (moins d’un jour : 24 h), pour
+    /// que la mention disparaisse une fois la date passée.
+    func dated(at date: Date) -> Reading {
+        Reading(plan: plan, limits: limits.map { quota in
+            guard quota.expires == nil, let days = quota.expiresIn else { return quota }
+            var quota = quota
+            quota.expires = date.addingTimeInterval(Double(max(days, 1)) * 86400)
+            return quota
+        })
+    }
 }
 
 enum ProbeResult: Equatable, Sendable {

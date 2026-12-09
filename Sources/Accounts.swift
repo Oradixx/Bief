@@ -183,8 +183,9 @@ final class Accounts: ObservableObject {
             guard requests[p]?.id == request else { return }
             requests[p] = nil
             switch result {
-            case .available(let reading):
+            case .available(let value):
                 let date = Date()
+                let reading = value.dated(at: date)
                 readings[p] = (reading, date)
                 states[p] = .ready
                 journal.record(reading, for: p, at: date)

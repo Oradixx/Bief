@@ -76,6 +76,23 @@ enum ForecastTests {
         expect(bonus(25, 3) == "Bonus essai expire dans 3 j : 75 % encore utilisables", "expiration proche")
         expect(bonus(25, 0)?.contains("aujourd’hui") == true, "expiration du jour")
         expect(bonus(25, 4) == nil && bonus(100, 1) == nil && bonus(25, nil) == nil, "rien à signaler")
+        // Échéance absolue : décomptée depuis le relevé, retirée une fois passée.
+        func bonus(_ used: Double, expiresIn days: Int, readAt: Date, now: Date) -> String? {
+            let value = Reading(plan: nil, limits: [Quota(id: "bonus", title: "Bonus essai", used: used, reset: nil,
+                                                          weekly: false, expiresIn: days)]).dated(at: readAt)
+            return Forecast.expiry(value.limits[0], now: now)
+        }
+        let read = date("2027-03-01T12:00:00Z")
+        expect(bonus(25, expiresIn: 3, readAt: read, now: read) == "Bonus essai expire dans 3 j : 75 % encore utilisables",
+               "échéance au relevé")
+        expect(bonus(25, expiresIn: 3, readAt: read, now: read.addingTimeInterval(day + 60))?.contains("dans 2 j") == true,
+               "un jour plus tard : dans 2 j")
+        expect(bonus(25, expiresIn: 2, readAt: read, now: read.addingTimeInterval(1.5 * day))?.contains("aujourd’hui") == true,
+               "moins d’un jour : aujourd’hui")
+        expect(bonus(25, expiresIn: 2, readAt: read, now: read.addingTimeInterval(2 * day + 1)) == nil, "échéance passée : rien")
+        expect(bonus(25, expiresIn: 2, readAt: read, now: read.addingTimeInterval(30 * day)) == nil, "vieux relevé : rien")
+        expect(bonus(25, expiresIn: 0, readAt: read, now: read.addingTimeInterval(3600))?.contains("aujourd’hui") == true,
+               "expire aujourd’hui : annoncé le jour même")
         // Compteur sans plafond : ni pourcentage, ni rythme, ni prévision.
         let counter = Quota.counter(id: "requetes", title: "7 jours", value: "127 requêtes", detail: "dont 20 aujourd’hui",
                                     reset: now.addingTimeInterval(0.5 * day))
