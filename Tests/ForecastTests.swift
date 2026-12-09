@@ -66,6 +66,11 @@ enum ForecastTests {
         let early = Forecast.message(Forecast.analyze(later, now: date("2027-03-04T00:00:00Z"), calendar: calendar).projection, now: date("2027-03-04T00:00:00Z"), calendar: calendar)
         expect(early?.text == "Au rythme actuel : limite atteinte le 16 mars", "alerte lointaine : quantième")
 
+        expect(today?.compactWarning == "limite vers 12:30", "alerte compacte le jour même")
+        expect(warning?.compactWarning == "limite vendredi vers 12:00", "alerte compacte sur plusieurs jours")
+        expect(early?.compactWarning == "limite le 16 mars vers 00:00", "alerte compacte lointaine avec heure")
+        expect(calm?.compactWarning == nil, "pas d’alerte compacte lorsque le quota suffit")
+
         // Trop tôt, vide, épuisé ou passé : rien
         expect(Forecast.analyze(hours(10, left: 5 * 3600 - 1200), now: now, calendar: calendar).projection == nil, "20 min de 5 heures")
         expect(Forecast.analyze(week(10, left: 7 * day - 3600), now: now, calendar: calendar).projection == nil, "1 h de la semaine")

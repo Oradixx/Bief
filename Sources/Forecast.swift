@@ -82,18 +82,28 @@ enum Forecast {
     private static let weekday: Date.FormatString = "\(weekday: .wide) vers \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
     private static let monthDay: Date.FormatString = "le \(day: .defaultDigits) \(month: .wide)"
 
-    /// Phrase « à ce rythme » ; `warn` quand la limite tombera avant le renouvellement.
-    static func message(_ projection: Projection?, now: Date, calendar: Calendar = .current) -> (text: String, warn: Bool)? {
+    struct Message {
+        let text: String
+        var compactWarning: String? = nil
+        var warn: Bool { compactWarning != nil }
+    }
+
+    /// Phrase « à ce rythme » ; avertissement quand la limite tombera avant le renouvellement.
+    static func message(_ projection: Projection?, now: Date, calendar: Calendar = .current) -> Message? {
         guard let projection else { return nil }
         guard projection.secondsToLimit < projection.left else {
-            return ("Au rythme actuel : ≈ \(Int(projection.atReset.rounded())) % au renouvellement", false)
+            return Message(text: "Au rythme actuel : ≈ \(Int(projection.atReset.rounded())) % au renouvellement")
         }
         let hit = now.addingTimeInterval(projection.secondsToLimit)
-        let format = calendar.isDate(hit, inSameDayAs: now) ? time
-            : hit.timeIntervalSince(now) < 6 * 86400 ? weekday : monthDay
-        let style = Date.VerbatimFormatStyle(format: format, locale: Values.french,
-                                             timeZone: calendar.timeZone, calendar: calendar)
-        return ("Au rythme actuel : limite atteinte " + hit.formatted(style), true)
+        let distant = hit.timeIntervalSince(now) >= 6 * 86400
+        let format = calendar.isDate(hit, inSameDayAs: now) ? time : distant ? monthDay : weekday
+        func formatted(_ format: Date.FormatString) -> String {
+            hit.formatted(Date.VerbatimFormatStyle(format: format, locale: Values.french,
+                                                  timeZone: calendar.timeZone, calendar: calendar))
+        }
+        let when = formatted(format)
+        let compact = distant ? when + " " + formatted(time) : when
+        return Message(text: "Au rythme actuel : limite atteinte " + when, compactWarning: "limite " + compact)
     }
 
     /// Crédits encore utilisables qui expirent dans 3 jours au plus ; plus rien une fois l’échéance passée.
@@ -182,29 +192,35 @@ struct QuotaRow: View {
         }
     }
 
-    private func compactRow(_ analysis: Forecast.Analysis, message: (text: String, warn: Bool)?, now: Date) -> some View {
+    private func compactRow(_ analysis: Forecast.Analysis, message: Forecast.Message?, now: Date) -> some View {
         let expiry = Forecast.expiry(quota, now: now)
         let forecast = Forecast.help(analysis, message: message?.text)
         let help = [quota.title, quota.detail, resetText(now: now), forecast, expiry, analysis.useItOrLoseIt]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
-        return HStack(spacing: 6) {
-            Text(quota.title).lineLimit(1).layoutPriority(1)
-            if let used = analysis.used {
-                QuotaBar(used: used, mark: analysis.paceMark)
-                    .frame(minWidth: 24).accessibilityHidden(true)
-            } else {
-                Spacer(minLength: 0)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(quota.title).lineLimit(1).layoutPriority(1)
+                if let used = analysis.used {
+                    QuotaBar(used: used, mark: analysis.paceMark)
+                        .frame(minWidth: 24).accessibilityHidden(true)
+                } else {
+                    Spacer(minLength: 0)
+                }
+                amount(analysis.used).fontWeight(.semibold).lineLimit(1).fixedSize()
+                if let reset = quota.reset {
+                    Text(Forecast.countdown(to: reset, now: now))
+                        .font(.caption2).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                }
+                if message?.compactWarning == nil && (message != nil || expiry != nil || analysis.useItOrLoseIt != nil) {
+                    let warning = expiry != nil
+                    Image(systemName: warning ? "exclamationmark.triangle" : "info.circle")
+                        .font(.caption2).foregroundStyle(warning ? Color.orange : Color.secondary)
+                        .accessibilityLabel(help)
+                }
             }
-            amount(analysis.used).fontWeight(.semibold).lineLimit(1).fixedSize()
-            if let reset = quota.reset {
-                Text(Forecast.countdown(to: reset, now: now))
-                    .font(.caption2).monospacedDigit().foregroundStyle(.secondary).fixedSize()
-            }
-            if message != nil || expiry != nil || analysis.useItOrLoseIt != nil {
-                let warning = message?.warn == true || expiry != nil
-                Image(systemName: warning ? "exclamationmark.triangle" : "info.circle")
-                    .font(.caption2).foregroundStyle(warning ? Color.orange : Color.secondary)
-                    .accessibilityLabel(help)
+            if let warning = message?.compactWarning {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
         }
         .font(.caption)
@@ -227,7 +243,7 @@ struct QuotaRow: View {
         }
     }
 
-    private func detailedRow(_ analysis: Forecast.Analysis, message: (text: String, warn: Bool)?, now: Date) -> some View {
+    private func detailedRow(_ analysis: Forecast.Analysis, message: Forecast.Message?, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
