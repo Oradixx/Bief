@@ -257,7 +257,7 @@ enum ModelSharesTests {
         expect(name("claude/claude-haiku-5-5-20270101") == "Haiku 5.5", "date de version retirée")
         expect(name("codex/gpt-exemple") == "gpt-exemple", "nom Codex")
         expect(ShareFormat.name(shares.list.first { $0.key == "essai/m" }!) == "Modèle d’essai", "nom fourni")
-        expect(ShareFormat.tokens(18_200_000) == "18,2 M" && ShareFormat.tokens(417_900) == "417 k", "tokens abrégés")
+        expect(Values.tokens(18_200_000) == "18,2 M" && Values.tokens(417_900) == "417 k", "tokens abrégés")
         expect(ShareFormat.percent(1, of: 1000) == "< 1 %" && ShareFormat.percent(0, of: 0) == "0 %", "parts")
         expect(ShareFormat.dollars(0) == "0 $" && ShareFormat.dollars(3.5) == "3,50 $", "dollars")
 

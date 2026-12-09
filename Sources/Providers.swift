@@ -404,10 +404,11 @@ func kiroReading(_ text: String) -> ProbeResult {
             // Identifiant tiré du nom : l'historique ne change pas de série quand un autre bonus expire.
             var id = "bonus." + slug(found[0])
             while limits.contains(where: { $0.id == id }) { id += "+" }
+            let segments = (" " + found[0]).components(separatedBy: " · ").dropFirst()
+            let period = segments.lazy.compactMap(quotaPeriod(in:)).first
             limits.append(Quota(id: id, title: "Bonus \(found[0])", used: Values.clamp(used / total * 100),
-                                reset: nil, weekly: false, period: found[0].range(of: " · ").flatMap { quotaPeriod(in: String(found[0][$0.upperBound...])) },
-                                detail: creditsLeft(used: used, of: total),
-                                expiresIn: Int(found[3])))
+                                reset: nil, weekly: false, period: period,
+                                detail: creditsLeft(used: used, of: total), expiresIn: Int(found[3])))
         } else if let found = groups(line, #"^Credits \(([\d.]+) of ([\d.]+) covered in plan\)"#),
                   let used = Double(found[0]), let total = Double(found[1]), total > 0 {
             limits.append(Quota(id: "plan", title: "Crédits · mois", used: Values.clamp(used / total * 100), reset: reset,
