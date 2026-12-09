@@ -148,8 +148,8 @@ enum ModelSharesTests {
         let unreadableHome = home.appendingPathComponent("sources-illisibles")
         try write(".claude/projects", "fichier à la place du dossier", in: unreadableHome)
         try write(".codex/sessions/p/rollout-essai.jsonl", lines(turn("essai", 0.5), count(0.25, input: 5)), in: unreadableHome)
-        let partial = TokenScanner(home: unreadableHome).shares(days: 7, now: now)
-        expect(partial.sources(with: .unreadable) == ["Claude Code"] && partial.total == 5,
+        let unread = TokenScanner(home: unreadableHome).shares(days: 7, now: now)
+        expect(unread.sources(with: .unreadable) == ["Claude Code"] && unread.total == 5,
                "journal illisible signalé, journal sain gardé et source absente ignorée")
 
         // Compteurs absurdes : relevé écarté, sans plantage, et les lignes voisines restent comptées.

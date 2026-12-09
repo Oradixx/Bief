@@ -296,7 +296,7 @@ struct QuotasPanel: View {
             }
             if let sample {
                 ForEach(sample.value.limits) { quota in
-                    QuotaRow(quota: quota, compact: panel.compact, showWarningIcon: panel.compact || panel.tab == .essential,
+                    QuotaRow(quota: quota, compact: panel.compact, showWarningIcon: panel.tab == .essential,
                              compactTitle: panel.compact ? p.compactTitle(for: quota) : nil)
                     if quota.id == trendQuota?.id {
                         TrendDisclosure(provider: p, journal: accounts.journal, quota: quota, compact: panel.compact)
