@@ -10,6 +10,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let panel = NSPopover()
     private var window: NSWindow?
     private var observer: AnyCancellable?
+    private var styleObserver: AnyCancellable?
     private var timer: Timer?
 
     static func main() {
@@ -27,6 +28,8 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panel.behavior = .transient
         panel.contentViewController = NSHostingController(rootView: QuotasPanel(accounts: accounts, configure: { [weak self] in self?.showConnections() }))
         observer = accounts.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.updateIcon() }
+        styleObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main).sink { [weak self] _ in self?.updateIcon() }
         updateIcon()
         accounts.refreshDue()
         if accounts.enabled.isEmpty && !UserDefaults.standard.bool(forKey: "welcomed") { showConnections() }
@@ -39,7 +42,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let button = item?.button else { return }
         let title: String
         if let p = accounts.primary, let quota = accounts.currentQuota {
-            let renderer = ImageRenderer(content: StatusGauge(provider: p, quota: quota))
+            let renderer = ImageRenderer(content: StatusGauge(provider: p, quota: quota, style: .current))
             renderer.scale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
             let image = renderer.nsImage
             image?.isTemplate = true

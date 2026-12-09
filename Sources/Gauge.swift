@@ -57,18 +57,140 @@ struct ProviderLogo: View {
     }
 }
 
+// Logo recadré sur son encre : chaque logo remplit la même boîte et se centre dans la jauge, quelles que soient les marges
+// de son fichier SVG (Claude en a beaucoup, d’autres aucune).
+@MainActor private var inkCache: [Provider: NSImage] = [:]
+
+@MainActor func inkLogo(_ provider: Provider) -> NSImage? {
+    if let image = inkCache[provider] { return image }
+    let source = Bundle.main.url(forResource: provider.rawValue, withExtension: "svg", subdirectory: "logos")
+        .flatMap(NSImage.init(contentsOf:))
+        ?? NSImage(systemSymbolName: provider == .kiro ? "k.square" : "circle.dashed", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 64, weight: .medium))
+    guard let src = source, src.size.width > 0, src.size.height > 0 else { return nil }
+    let k = 256 / max(src.size.width, src.size.height)
+    let w = Int(src.size.width * k), h = Int(src.size.height * k)
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4,
+                                     hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+    else { return nil }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    src.draw(in: NSRect(x: 0, y: 0, width: w, height: h))
+    NSGraphicsContext.restoreGraphicsState()
+    var minX = w, minY = h, maxX = -1, maxY = -1
+    for y in 0..<h { for x in 0..<w where rep.colorAt(x: x, y: y)?.alphaComponent ?? 0 > 0.05 {
+        minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+    } }
+    guard maxX >= minX, let cg = rep.cgImage?.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1))
+    else { return nil }
+    let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    image.isTemplate = true
+    inkCache[provider] = image
+    return image
+}
+
+// Les logos pleins un peu plus petits, les plus fins un peu plus grands : même poids visuel que l’étoile de Claude.
+let gaugeLogoScale: [Provider: CGFloat] = [.antigravity: 0.92, .copilot: 1.06, .mistral: 1.08, .kiro: 0.86]
+
+struct GaugeLogo: View {
+    let provider: Provider
+    var size: CGFloat = 14.5
+    var body: some View {
+        let s = size * (gaugeLogoScale[provider] ?? 1)
+        Group {
+            if let image = inkLogo(provider) {
+                Image(nsImage: image).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+            } else {
+                ProviderLogo(provider: provider, size: s)
+            }
+        }
+        .frame(width: s, height: s)
+        .accessibilityHidden(true)
+    }
+}
+
+// Style de la jauge dans la barre des menus (menu ⋯ du panneau, clé « barStyle ») : arc ouvert, anneau complet suivi de
+// la période, ou logo suivi du pourcentage et de la période.
+enum BarStyle: String, CaseIterable, Identifiable {
+    case arc, ring, percent
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .arc: return "Arc"
+        case .ring: return "Anneau"
+        case .percent: return "Pourcentage"
+        }
+    }
+    static var current: BarStyle { BarStyle(rawValue: UserDefaults.standard.string(forKey: "barStyle") ?? "") ?? .arc }
+}
+
+// Période courte d’après le titre du quota, où qu’elle y figure : « Semaine · Opus » → « sem. », « Gemini · 5 heures »
+// → « 5 h ». Sans période reconnue (« Bonus … », « Quota ») : rien, sauf pour un quota hebdomadaire.
+func shortPeriod(_ quota: Quota) -> String {
+    for part in quota.title.lowercased().components(separatedBy: " · ") {
+        let words = part.split(separator: " ")
+        switch part {
+        case "semaine": return "sem."
+        case "mois": return "mois"
+        case "jour": return "jour"
+        default:
+            guard words.count == 2, Int(words[0]) != nil else { continue }
+            switch words[1] {
+            case "heure", "heures": return words[0] + " h"
+            case "jours": return words[0] + " j"
+            case "min": return words[0] + " min"
+            default: continue
+            }
+        }
+    }
+    return quota.weekly ? "sem." : ""
+}
+
 struct StatusGauge: View {
     let provider: Provider
     let quota: Quota
+    var style: BarStyle = .arc
     var body: some View {
-        ZStack {
-            QuotaArc(percent: 100, weekly: quota.weekly).opacity(quota.weekly ? 0.40 : 0.26)
-            QuotaArc(percent: Int(min(100, max(0, quota.used)).rounded()), weekly: quota.weekly)
-            ProviderLogo(provider: provider, size: provider == .claude ? 17 : 20)
-                .opacity(0.88)
-                .position(x: provider == .claude ? 12.78 : 13, y: provider == .claude ? 12.94 : 12.2)
+        let percent = Int(min(100, max(0, quota.used)).rounded())
+        Group {
+            switch style {
+            case .arc:
+                ZStack {
+                    QuotaArc(percent: 100, weekly: quota.weekly).opacity(quota.weekly ? 0.40 : 0.26)
+                    QuotaArc(percent: percent, weekly: quota.weekly)
+                    // Encre centrée sur le centre de l’arc (13 ; 12,7).
+                    GaugeLogo(provider: provider).opacity(0.88).position(x: 13, y: 12.7)
+                }
+                .frame(width: 26, height: 22)
+            case .ring:
+                HStack(spacing: 3) {
+                    ZStack {
+                        Circle().strokeBorder(lineWidth: 1.5).opacity(0.25)
+                        if percent > 0 {
+                            // Un espace d’au moins 2 pt distingue un quota presque épuisé d’un cercle plein.
+                            let end = percent >= 100 ? 1 : min(CGFloat(percent) / 100, 0.96875)
+                            Circle().inset(by: 0.75).trim(from: 0, to: end).stroke(lineWidth: 1.5).rotationEffect(.degrees(-90))
+                        }
+                        GaugeLogo(provider: provider, size: 11.5)
+                    }
+                    .frame(width: 22, height: 22)
+                    let period = shortPeriod(quota)
+                    if !period.isEmpty { Text(period).font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize() }
+                }
+                .frame(height: 22)
+            case .percent:
+                HStack(spacing: 3) {
+                    GaugeLogo(provider: provider, size: 13)
+                    VStack(alignment: .leading, spacing: -3) {
+                        Text("\(percent) %").font(.system(size: 11, weight: .bold).monospacedDigit())
+                        let period = shortPeriod(quota)
+                        if !period.isEmpty { Text(period).font(.system(size: 9, weight: .medium)) }
+                    }.lineLimit(1).fixedSize()
+                }
+                .frame(height: 22)
+            }
         }
         .foregroundStyle(.black)
-        .frame(width: 26, height: 22)
+        .padding(.horizontal, style == .arc ? 0 : 1)
     }
 }

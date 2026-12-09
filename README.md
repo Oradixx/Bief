@@ -8,7 +8,7 @@ Free · ZIP that builds on your Mac · macOS 13 or later · or [install with Hom
 
 [Install](#install) · [Providers](#connect-a-provider) · [Privacy](#budget-and-privacy) · [Build](#build-and-test) · [License](#license-and-credits)
 
-Bief shows the quotas of your AI assistants in the macOS menu bar. Pick a main provider and the icon shows its most used limit. Seven segments mean a weekly quota. Other periods, including the five-hour window, use a continuous arc. Click the icon to see the exact period, the percentage and the next reset when the provider reports it.
+Bief shows the quotas of your AI assistants in the macOS menu bar. Pick a main provider and the icon shows its most used limit. Seven segments mean a weekly quota. Other periods, including the five-hour window, use a continuous arc. You can switch the icon to a full ring with the period, or to the logo with the percentage, from the **⋯** menu of the panel (**Style de la barre**). Click the icon to see the exact period, the percentage and the next reset when the provider reports it.
 
 The app’s interface is currently in French. This page quotes its buttons as they appear, followed by their meaning.
 
@@ -22,7 +22,7 @@ Choose one of the two methods below. Both are free and compile the same app on y
 
 ### From the Finder
 
-**[Download Bief 0.2.1 for macOS (ZIP to build)][archive-macos]**
+**[Download Bief 0.2.2 for macOS (ZIP to build)][archive-macos]**
 
 1. Unzip the archive and open **Install.command**. If Apple’s tools are missing, accept their installation (**Install.command** asks in French; press **Return** to say yes), then run **Install.command** again. Apple may ask for an administrator account.
 2. The script installs **Bief.app** in your personal Applications folder and opens it.
@@ -104,4 +104,4 @@ Bief’s code is available under the [MIT License](LICENSE), including the code 
 
 Provider icons come from [OpenUsage](https://github.com/robinebers/openusage) and the [Mistral Vibe repository](https://github.com/mistralai/mistral-vibe). See [icon sources and notices](Notices/README.md). Bief is an independent app, not affiliated with or endorsed by these projects or providers. Names and logos belong to their owners.
 
-[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.2.1/Bief-0.2.1-installation.zip
+[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.2.2/Bief-0.2.2-installation.zip

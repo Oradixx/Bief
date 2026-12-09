@@ -126,6 +126,7 @@ private final class PanelLayout: ObservableObject {
 
 struct QuotasPanel: View {
     @StateObject private var layout = PanelLayout()
+    @AppStorage("barStyle") private var barStyle = BarStyle.arc
     @ObservedObject var accounts: Accounts
     let configure: () -> Void
 
@@ -137,6 +138,9 @@ struct QuotasPanel: View {
                 Button("Fournisseurs…", action: configure)
                 Menu {
                     Button("Actualiser les quotas") { accounts.discover(); accounts.monitored.forEach(accounts.refresh) }
+                    Picker("Style de la barre", selection: $barStyle) {
+                        ForEach(BarStyle.allCases) { Text($0.name).tag($0) }
+                    }
                     Divider()
                     Button("Quitter Bief") { NSApp.terminate(nil) }
                 } label: { Image(systemName: "ellipsis.circle") }
