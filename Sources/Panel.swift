@@ -155,7 +155,7 @@ struct QuotasPanel: View {
     @ViewBuilder private func subscriptions(_ others: [Provider]) -> some View {
         let now = Date()
         let unused = others.filter { accounts.isUnused($0, now: now) }
-        if !shared && !panel.compact { BudgetCard(budget: budget, open: open) }  // montants : jamais dans l’image partagée
+        if !shared { BudgetCard(budget: budget, open: open, compact: panel.compact) }  // montants : jamais dans l’image partagée
         ForEach(others.filter { !unused.contains($0) }) { card($0) }
         if !unused.isEmpty { UnusedCard(providers: unused, accounts: accounts, compact: panel.compact) }
         if others.isEmpty {

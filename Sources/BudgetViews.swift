@@ -6,10 +6,11 @@ import SwiftUI
 struct BudgetCard: View {
     @ObservedObject var budget: BudgetModel
     let open: (SettingsPane) -> Void
+    var compact = false
 
     var body: some View {
         let payments = budget.journal.payments
-        Card {
+        Card(compact: compact) {
             Button { budget.cardExpanded.toggle() } label: {
                 HStack {
                     Label("Mon budget", systemImage: "wallet.pass").font(.headline)
