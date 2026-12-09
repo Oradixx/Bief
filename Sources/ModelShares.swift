@@ -633,7 +633,7 @@ struct SharesCard: View {
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            if !compact, let shares, Self.showsCost(shares, shared: shared) {
+            if let shares, Self.showsCost(shares, shared: shared) {
                 Text("Claude au prix de l’API : ≈ \(ShareFormat.dollars(shares.claudeCost))")
                     .font(.caption).monospacedDigit()
                     .help("Estimation au prix public du \(ClaudePrices.date), lectures de cache comprises. Un abonnement ne "
