@@ -473,11 +473,6 @@ enum ShareFormat {
             ?? [Color.indigo, .mint, .brown, .cyan, .pink][rank % 5]
     }
 
-    static func tokens(_ count: Int) -> String {
-        if count >= 1_000_000 { return String(format: "%.1f M", Double(count) / 1e6).replacingOccurrences(of: ".", with: ",") }
-        return count >= 1000 ? "\(count / 1000) k" : "\(count)"
-    }
-
     static func percent(_ value: Int, of total: Int) -> String {
         let percent = Double(value) / Double(max(total, 1)) * 100
         return percent > 0 && percent < 1 ? "< 1 %" : "\(Int(percent.rounded())) %"
@@ -591,10 +586,10 @@ private struct Pie: View {
                 ForEach(slices.indices, id: \.self) { i in
                     let end = i + 1 < slices.count ? starts[i + 1] : 1
                     Ring(start: starts[i], end: slices.count > 1 ? max(starts[i], end - 0.004) : end).fill(slices[i].color)
-                        .help("\(slices[i].name) : \(ShareFormat.tokens(slices[i].tokens)) tokens")
+                        .help("\(slices[i].name) : \(Values.tokens(slices[i].tokens)) tokens")
                 }
                 VStack(spacing: 0) {
-                    Text(ShareFormat.tokens(total)).font(.caption.weight(.semibold)).monospacedDigit()
+                    Text(Values.tokens(total)).font(.caption.weight(.semibold)).monospacedDigit()
                     Text("tokens").font(.caption2).foregroundStyle(.secondary)
                 }
             }
@@ -608,7 +603,7 @@ private struct Pie: View {
                         Text(ShareFormat.percent(slices[i].tokens, of: total)).monospacedDigit().foregroundStyle(.secondary)
                     }
                     .font(.caption)
-                    .help("\(slices[i].name) : \(ShareFormat.tokens(slices[i].tokens)) tokens")
+                    .help("\(slices[i].name) : \(Values.tokens(slices[i].tokens)) tokens")
                     .accessibilityElement(children: .combine)
                 }
             }

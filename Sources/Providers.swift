@@ -220,17 +220,17 @@ func claudeReading(_ body: [String: Any], plan knownPlan: String?) -> ProbeResul
     var limits: [Quota] = []
     for (id, title, weekly) in [("five_hour", "5 heures", false), ("seven_day", "Semaine", true)] {
         let span = QuotaWindow.duration(weekly ? 7 * 86400 : 5 * 3600)
-        if let window = rates[id] as? [String: Any], let used = percent(window["utilization"]) {
-            limits.append(Quota(id: id, title: title, used: used, reset: isoDate(window["resets_at"]), weekly: weekly,
+        if let window = rates[id] as? [String: Any], let used = Values.percent(window["utilization"]) {
+            limits.append(Quota(id: id, title: title, used: used, reset: Values.isoDate(window["resets_at"]), weekly: weekly,
                                 window: span))
         } else if rates[id] is NSNull {  // rien de consommé depuis la réinitialisation
             limits.append(Quota(id: id, title: title, used: 0, reset: nil, weekly: weekly, window: span))
         }
     }
     for window in rates["model_scoped"] as? [[String: Any]] ?? [] {
-        guard let model = window["display_name"] as? String, let used = percent(window["utilization"]) else { continue }
+        guard let model = window["display_name"] as? String, let used = Values.percent(window["utilization"]) else { continue }
         limits.append(Quota(id: "seven_day." + slug(model), title: "Semaine · \(model)", used: used,
-                            reset: isoDate(window["resets_at"]), weekly: true, window: .duration(7 * 86400)))
+                            reset: Values.isoDate(window["resets_at"]), weekly: true, window: .duration(7 * 86400)))
     }
     return .available(Reading(plan: plan, limits: limits))
 }
@@ -275,8 +275,8 @@ func codexReading(_ result: [String: Any], plan knownPlan: String?) -> ProbeResu
     var limits: [Quota] = []
     for bucket in buckets {
         for key in ["primary", "secondary"] {
-            guard let window = bucket.value[key] as? [String: Any], let used = percent(window["usedPercent"]) else { continue }
-            let minutes = number(window["windowDurationMins"]).flatMap { Int(exactly: $0) } ?? 0
+            guard let window = bucket.value[key] as? [String: Any], let used = Values.percent(window["usedPercent"]) else { continue }
+            let minutes = Values.number(window["windowDurationMins"]).flatMap { Int(exactly: $0) } ?? 0
             let span = windowTitle(minutes: minutes)
             limits.append(Quota(id: bucket.prefix + key, title: bucket.name.map { "\($0) · \(span)" } ?? span, used: used,
                                 reset: epochDate(window["resetsAt"]), weekly: minutes == 10_080,
@@ -285,7 +285,7 @@ func codexReading(_ result: [String: Any], plan knownPlan: String?) -> ProbeResu
     }
     // Solde de crédits achetés en plus du forfait : un compteur, sans plafond ni échéance connus.
     if let credits = main["credits"] as? [String: Any], credits["unlimited"] as? Bool != true,
-       let balance = number(credits["balance"]) ?? (credits["balance"] as? String).flatMap(Double.init),
+       let balance = Values.number(credits["balance"]) ?? (credits["balance"] as? String).flatMap(Double.init),
        balance.isFinite, balance >= 0 {
         let format = NumberFormatter()
         format.locale = Locale(identifier: "fr_FR")
@@ -324,7 +324,7 @@ func copilotReading(_ text: String) -> ProbeResult {
     let plan = sku.contains("educational") ? "Student" : sku.contains("free") ? "Free" : planName(object["copilot_plan"])
     let snapshots = object["quota_snapshots"] as? [String: Any]
     guard plan != nil || snapshots != nil else { return .failed("Format du quota Copilot non reconnu.") }
-    let utcReset = isoDate(object["quota_reset_date_utc"])
+    let utcReset = Values.isoDate(object["quota_reset_date_utc"])
     let reset = utcReset ?? dayDate(object["quota_reset_date"])
     let zone = utcReset == nil ? nil : TimeZone(identifier: "UTC")  // un jour sans fuseau suit le Mac
     let titles = ["premium_interactions": "Requêtes premium · mois", "chat": "Chat · mois",
@@ -332,9 +332,9 @@ func copilotReading(_ text: String) -> ProbeResult {
     var limits: [Quota] = []
     for (id, value) in (snapshots ?? [:]).sorted(by: { $0.key > $1.key }) {  // premium en premier
         guard let quota = value as? [String: Any], quota["unlimited"] as? Bool != true,
-              let total = number(quota["entitlement"]), total > 0,
-              let left = number(quota["quota_remaining"]) ?? number(quota["remaining"]) else { continue }
-        limits.append(Quota(id: id, title: titles[id] ?? "\(id) · mois", used: clamp((total - left) / total * 100),
+              let total = Values.number(quota["entitlement"]), total > 0,
+              let left = Values.number(quota["quota_remaining"]) ?? Values.number(quota["remaining"]) else { continue }
+        limits.append(Quota(id: id, title: titles[id] ?? "\(id) · mois", used: Values.clamp((total - left) / total * 100),
                             reset: reset, weekly: false, window: .month,
                             detail: creditsLeft(used: total - left, of: total), timeZone: zone))
     }
@@ -374,12 +374,12 @@ func kiroReading(_ text: String) -> ProbeResult {
             // Identifiant tiré du nom : l'historique ne change pas de série quand un autre bonus expire.
             var id = "bonus." + slug(found[0])
             while limits.contains(where: { $0.id == id }) { id += "+" }
-            limits.append(Quota(id: id, title: "Bonus \(found[0])", used: clamp(used / total * 100),
+            limits.append(Quota(id: id, title: "Bonus \(found[0])", used: Values.clamp(used / total * 100),
                                 reset: nil, weekly: false, detail: creditsLeft(used: used, of: total),
                                 expiresIn: Int(found[3])))
         } else if let found = groups(line, #"^Credits \(([\d.]+) of ([\d.]+) covered in plan\)"#),
                   let used = Double(found[0]), let total = Double(found[1]), total > 0 {
-            limits.append(Quota(id: "plan", title: "Crédits · mois", used: clamp(used / total * 100), reset: reset,
+            limits.append(Quota(id: "plan", title: "Crédits · mois", used: Values.clamp(used / total * 100), reset: reset,
                                 weekly: false, window: .month, detail: creditsLeft(used: used, of: total)))
         }
     }
@@ -423,8 +423,8 @@ func antigravityReading(_ text: String) -> ProbeResult {
         let weekly = lower.contains("week")
         let short = lower.contains("five") || lower.contains("5")
         let window = weekly ? "semaine" : short ? "5 heures" : label
-        limits.append(Quota(id: slug(group) + "." + slug(window), title: "\(group) · \(window)", used: clamp(100 - left),
-                            reset: fields.count > 3 ? isoDate(fields[3]) : nil, weekly: weekly,
+        limits.append(Quota(id: slug(group) + "." + slug(window), title: "\(group) · \(window)", used: Values.clamp(100 - left),
+                            reset: fields.count > 3 ? Values.isoDate(fields[3]) : nil, weekly: weekly,
                             window: weekly ? .duration(7 * 86400) : short ? .duration(5 * 3600) : nil))
     }
     if limits.isEmpty { return .failed("Format du quota Antigravity non reconnu.") }
@@ -473,8 +473,8 @@ func mistralReading(_ result: [String: Any]) -> ProbeResult {
     default: return .failed("Compte Vibe momentanément indisponible.")
     }
     var limits: [Quota] = []
-    if let budget = account["budget"] as? [String: Any], let used = percent(budget["usagePercentage"]) {
-        let reset = isoDate(budget["resetAt"])
+    if let budget = account["budget"] as? [String: Any], let used = Values.percent(budget["usagePercentage"]) {
+        let reset = Values.isoDate(budget["resetAt"])
         limits.append(Quota(id: "monthly", title: "Mois", used: used, reset: reset, weekly: false, window: .month,
                             timeZone: reset == nil ? nil : TimeZone(identifier: "UTC")))
     }
@@ -757,28 +757,13 @@ private func jsonObject(_ text: String) -> [String: Any]? {
     (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
 }
 
-private func number(_ value: Any?) -> Double? {
-    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
-          number.doubleValue.isFinite else { return nil }
-    return number.doubleValue
-}
-
-private func clamp(_ value: Double) -> Double { min(100, max(0, value)) }
-
-private func percent(_ value: Any?) -> Double? { number(value).map(clamp) }
-
 private func planName(_ value: Any?) -> String? {
     guard let text = value as? String, !text.isEmpty, text != "unknown" else { return nil }
     return text.replacingOccurrences(of: "_", with: " ").capitalized
 }
 
-private func isoDate(_ value: Any?) -> Date? {
-    guard let text = value as? String else { return nil }  // fraction de seconde de longueur variable : retirée
-    return ISO8601DateFormatter().date(from: text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression))
-}
-
 private func epochDate(_ value: Any?) -> Date? {
-    number(value).map { Date(timeIntervalSince1970: $0) }
+    Values.number(value).map { Date(timeIntervalSince1970: $0) }
 }
 
 private func dayDate(_ value: Any?) -> Date? {
