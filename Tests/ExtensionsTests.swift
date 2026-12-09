@@ -15,6 +15,19 @@ enum ExtensionsTests {
         print("OK · fournisseur déclaré : réglages, relevé, journal, relance, déconnexion, connexion, indisponibilité")
         try await supplement()
         print("OK · complément d’un fournisseur intégré : source seule, secours, fusion, sans complément inchangé")
+        seal()  // en dernier : le registre est commun à tout le processus
+        print("OK · registre scellé")
+    }
+
+    static func seal() {
+        let again = ProviderSupplement { _, _ in .signedOut }
+        precondition(!ProviderRegistry.supplement(.copilot, with: again), "second complément refusé")
+        let before = Provider.allCases
+        ProviderRegistry.seal()
+        precondition(!ProviderRegistry.register(ProviderDefinition(id: "tard", name: "Tard") { _ in .signedOut }))
+        precondition(!ProviderRegistry.supplement(.kiro, with: again))
+        precondition(Provider.allCases == before && Provider(rawValue: "tard") == nil)
+        if ProviderRegistry.supplement(for: .kiro) != nil { preconditionFailure("complément accepté après scellement") }
     }
 
     // Aucun client réel n’est lancé : un chemin choisi invalide vaut client absent, un script factice vaut client présent.

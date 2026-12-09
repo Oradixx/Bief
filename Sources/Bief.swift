@@ -17,6 +17,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let app = NSApplication.shared
         // Avant `Bief()`, qui lit les réglages et le journal d’après les fournisseurs et le dossier déclarés.
         AppExtensions.register()
+        ProviderRegistry.seal()
         let delegate = Bief()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)

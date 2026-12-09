@@ -41,18 +41,23 @@ enum ProviderRegistry {
         let lock = NSLock()
         var definitions: [ProviderDefinition] = []
         var supplements: [BuiltinProvider: ProviderSupplement] = [:]
+        var sealed = false
     }
 
     private static let store = Store()
 
     /// À appeler au démarrage, sans condition : un fournisseur non déclaré n’est pas affiché, même si ses réglages sont
-    /// conservés. La disponibilité se règle avec `locate`. Refuse un identifiant vide, déjà pris ou celui d’un fournisseur intégré.
+    /// conservés. La disponibilité se règle avec `locate`. Refuse un identifiant vide, déjà pris ou celui d’un fournisseur
+    /// intégré, et tout ajout après `seal`.
     @discardableResult
     static func register(_ definition: ProviderDefinition) -> Bool {
         store.lock.lock()
         defer { store.lock.unlock() }
-        guard !definition.id.isEmpty, BuiltinProvider(rawValue: definition.id) == nil,
-              !store.definitions.contains(where: { $0.id == definition.id }) else { return false }
+        guard !store.sealed, !definition.id.isEmpty, BuiltinProvider(rawValue: definition.id) == nil,
+              !store.definitions.contains(where: { $0.id == definition.id }) else {
+            assertionFailure("Fournisseur refusé : « \(definition.id) »")
+            return false
+        }
         store.definitions.append(definition)
         return true
     }
@@ -68,9 +73,19 @@ enum ProviderRegistry {
     static func supplement(_ provider: BuiltinProvider, with supplement: ProviderSupplement) -> Bool {
         store.lock.lock()
         defer { store.lock.unlock() }
-        guard store.supplements[provider] == nil else { return false }
+        guard !store.sealed, store.supplements[provider] == nil else {
+            assertionFailure("Complément refusé : « \(provider.rawValue) »")
+            return false
+        }
         store.supplements[provider] = supplement
         return true
+    }
+
+    /// Ferme le registre, une fois les ajouts du démarrage faits : les réglages sont ensuite lus d’après une liste fixe.
+    static func seal() {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        store.sealed = true
     }
 
     static func supplement(for provider: BuiltinProvider) -> ProviderSupplement? {
