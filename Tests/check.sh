@@ -10,13 +10,18 @@ build_test() {
     "$tmp/$name"
 }
 build_test providers Sources/{Providers,ProviderRegistry}.swift Tests/ProvidersTests.swift
-journal=(Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget,Forecast,WeekHistory}.swift)
-build_test budget "${journal[@]}" Tests/HistoryBudgetTests.swift
-build_test forecast Sources/{Providers,ProviderRegistry,Forecast}.swift Tests/ForecastTests.swift
-build_test onboarding "${journal[@]}" Sources/Accounts.swift Tests/Onboarding.swift
+# Toutes les sources sauf le point d'entrée de l'application.
+library=()
+for file in Sources/*.swift; do
+    [ "$file" = Sources/Bief.swift ] || library+=("$file")
+done
+build_test budget "${library[@]}" Tests/HistoryBudgetTests.swift
+build_test forecast "${library[@]}" Tests/ForecastTests.swift
+build_test shares "${library[@]}" Tests/ModelSharesTests.swift
+build_test catalog "${library[@]}" Tests/CatalogTests.swift
+build_test onboarding "${library[@]}" Tests/Onboarding.swift
 # Optimisé : sans cela, les refus du registre arrêtent le programme (assertionFailure) au lieu de rendre `false`.
-build_test extensions -O "${journal[@]}" Sources/{Accounts,Extensions,Components,ModelShares}.swift Tests/ExtensionsTests.swift
-build_test shares Sources/{Providers,ProviderRegistry,AppIdentity,Extensions,Components,ModelShares}.swift Tests/ModelSharesTests.swift
+build_test extensions -O "${library[@]}" Tests/ExtensionsTests.swift
 
 # Toutes les sources avec un fichier ajouté, optimisées comme à la publication : l’application appelle son crochet de
 # démarrage. `alarm` arrête l’essai si le crochet est ignoré et que l’application reste ouverte.

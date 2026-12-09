@@ -36,6 +36,9 @@ enum ExtensionSlots {
     static var panelCards: [@MainActor () -> AnyView] = []
     /// Sources de tokens ajoutées à la répartition des modèles, après les journaux lus par l’application.
     static var tokenSources: [TokenSource] = []
+    /// Entrées ajoutées au catalogue des forfaits, par identifiant de fournisseur ou d’abonnement. Relues à chaque
+    /// rechargement : `PlanCatalog.load(from:)` lit un fichier au même format que celui de l’application.
+    static var planCatalogs: [@MainActor () -> [String: PlanList]] = []
     /// Sections de la fenêtre des fournisseurs, sous leur liste.
     static var settingsSections: [@MainActor () -> AnyView] = []
     /// Relue à chaque dessin de la barre ; `nil` : rien à afficher.

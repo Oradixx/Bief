@@ -133,6 +133,7 @@ struct QuotasPanel: View {
     @AppStorage("barStyle") private var barStyle = BarStyle.arc
     @ObservedObject var accounts: Accounts
     @ObservedObject var shares: SharesModel
+    @ObservedObject var budget: BudgetModel
     let configure: () -> Void
 
     var body: some View {
@@ -182,7 +183,7 @@ struct QuotasPanel: View {
                                 if case .signedOut = accounts.states[p], accounts.canConnect(p) {
                                     Button("Se connecter…", action: configure)
                                 }
-                                HistoryBudget(provider: p, journal: accounts.journal)
+                                HistoryBudget(provider: p, budget: budget)
                             }
                             if p != accounts.monitored.last { Divider() }
                         }
@@ -191,6 +192,7 @@ struct QuotasPanel: View {
                             ExtensionSlots.panelCards[index]()
                         }
                         if shares.shown { SharesCard(model: shares) }
+                        if !accounts.monitored.isEmpty || !budget.journal.payments.isEmpty { BudgetCard(budget: budget) }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 4)
                     .background(GeometryReader { proxy in
                         Color.clear.preference(key: PanelContentHeight.self, value: proxy.size.height)

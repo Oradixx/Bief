@@ -1,5 +1,5 @@
 // Budget et historique d'un fournisseur. Tout reste sur ce Mac : seules les valeurs numériques passées à
-// UsageJournal.record et le montant saisi par la personne sont conservés. Aucun accès réseau.
+// UsageJournal.record et ce que la personne saisit de son paiement sont conservés. Rien ici n'accède au réseau.
 
 import AppKit
 import Charts
@@ -20,7 +20,18 @@ final class UsageJournal: ObservableObject {
         let amount: Double
         let currency: String  // code ISO 4217
         let annual: Bool
+        // Facultatifs : un fichier écrit sans eux se relit tel quel.
+        var plan: String? = nil
+        var due: Date? = nil  // prochaine échéance
+        var offerEnd: Date? = nil  // dernier jour d'un prix temporaire
+        var detected: String? = nil  // forfait annoncé par le client à la saisie
+        var publicPrice: Double? = nil  // prix du catalogue à la saisie, pour signaler un changement
+        var publicCurrency: String? = nil
         var monthly: Double { annual ? amount / 12 : amount }
+
+        func isOfferOver(now: Date = Date(), calendar: Calendar = .current) -> Bool {
+            offerEnd.map { calendar.startOfDay(for: $0) < calendar.startOfDay(for: now) } ?? false
+        }
 
         // Virgule ou point décimal ; zéro est un montant valide (offre gratuite).
         nonisolated static func amount(from text: String) -> Double? {
@@ -36,6 +47,14 @@ final class UsageJournal: ObservableObject {
         let covered: Int
         nonisolated static let weeks = 4
         nonisolated static let required = 3
+        var text: String {
+            (percent.map { "Pic hebdo observé \(Int($0.rounded())) %" } ?? "Pic hebdo non établi")
+                + " · \(covered)/\(Self.weeks) semaines couvertes"
+        }
+        static var help: String {
+            "Semaines terminées. Couverte : un relevé dans les 12 h avant le renouvellement, ou 100 % atteint. "
+                + "Pic donné à partir de \(required) semaines. Un pic bas ne garantit pas qu’une offre inférieure suffise."
+        }
     }
 
     struct WeekPeak: Equatable, Identifiable {
@@ -113,7 +132,12 @@ final class UsageJournal: ObservableObject {
     }
 
     func setPayment(_ payment: Payment?, for provider: Provider) {
-        payments[provider.rawValue] = payment
+        setPayment(payment, forKey: provider.rawValue)
+    }
+
+    // La clé d'un abonnement qui n'est pas un fournisseur commence par « custom/ ».
+    func setPayment(_ payment: Payment?, forKey key: String) {
+        payments[key] = payment
         _ = Self.save(payments, to: paymentsFile)
     }
 
@@ -206,28 +230,26 @@ final class UsageJournal: ObservableObject {
 }
 
 // Pas de @State : certaines installations de swiftc sans Xcode ne fournissent pas sa macro.
-private final class BudgetDraft: ObservableObject {
+private final class Disclosure: ObservableObject {
     @Published var expanded = false
-    @Published var editing = false
-    @Published var amount = ""
-    @Published var currency = "EUR"
-    @Published var annual = false
 }
 
 struct HistoryBudget: View {
     let provider: Provider
-    @ObservedObject var journal: UsageJournal
-    @StateObject private var draft = BudgetDraft()
+    @ObservedObject var budget: BudgetModel
+    @ObservedObject private var journal: UsageJournal
+    @StateObject private var disclosure = Disclosure()
 
-    init(provider: Provider, journal: UsageJournal) {
+    init(provider: Provider, budget: BudgetModel) {
         self.provider = provider
-        self.journal = journal
+        self.budget = budget
+        journal = budget.journal
     }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $draft.expanded) {
+        DisclosureGroup(isExpanded: $disclosure.expanded) {
             VStack(alignment: .leading, spacing: 8) {
-                budget
+                SubscriptionDetail(budget: budget, key: provider.rawValue)
                 Divider()
                 history(journal.series(for: provider))
             }
@@ -238,77 +260,14 @@ struct HistoryBudget: View {
                 Text("Budget et historique")
                 Spacer(minLength: 4)
                 if let payment = journal.payment(for: provider) {
-                    Text(price(payment.amount, payment.currency) + (payment.annual ? "/an" : "/mois"))
+                    Text(Budget.price(payment.amount, payment.currency) + (payment.annual ? "/an" : "/mois"))
                         .monospacedDigit().lineLimit(1)
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture { draft.expanded.toggle() }
+            .onTapGesture { disclosure.expanded.toggle() }
         }
         .font(.caption)
-    }
-
-    @ViewBuilder private var budget: some View {
-        if draft.editing {
-            editor
-        } else if let payment = journal.payment(for: provider) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Payé : " + price(payment.amount, payment.currency) + (payment.annual ? " par an" : " par mois"))
-                    if payment.annual {
-                        Text("Soit " + price(payment.monthly, payment.currency) + " par mois").foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 4)
-                Button("Modifier") { edit(payment) }.controlSize(.small)
-            }
-        } else {
-            HStack {
-                Text("Aucun montant renseigné").foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                Button("Ajouter") { edit(nil) }.controlSize(.small)
-            }
-        }
-    }
-
-    private var editor: some View {
-        let amount = UsageJournal.Payment.amount(from: draft.amount)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                TextField("Montant payé", text: $draft.amount)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Montant payé")
-                Picker("Devise", selection: $draft.currency) {
-                    ForEach(currencies, id: \.self) { Text($0).tag($0) }
-                }
-                .labelsHidden().frame(width: 80)
-            }
-            Picker("Période", selection: $draft.annual) {
-                Text("Par mois").tag(false)
-                Text("Par an").tag(true)
-            }
-            .labelsHidden().pickerStyle(.segmented)
-            if !draft.amount.isEmpty && amount == nil {
-                Text("Montant attendu : chiffres, deux décimales au plus.").foregroundStyle(.orange)
-            }
-            HStack {
-                if journal.payment(for: provider) != nil {
-                    Button("Effacer") {
-                        journal.setPayment(nil, for: provider)
-                        draft.editing = false
-                    }
-                }
-                Spacer()
-                Button("Annuler") { draft.editing = false }
-                Button("Enregistrer") {
-                    guard let amount else { return }
-                    journal.setPayment(.init(amount: amount, currency: draft.currency, annual: draft.annual), for: provider)
-                    draft.editing = false
-                }
-                .disabled(amount == nil)
-            }
-            .controlSize(.small)
-        }
     }
 
     @ViewBuilder private func history(_ all: [(quota: String, samples: [UsageJournal.Sample])]) -> some View {
@@ -346,12 +305,8 @@ struct HistoryBudget: View {
     }
 
     private func peak(_ peak: UsageJournal.Peak) -> some View {
-        let value = peak.percent.map { "Pic hebdo observé \(Int($0.rounded())) %" } ?? "Pic hebdo non établi"
-        return Text(value + " · \(peak.covered)/\(UsageJournal.Peak.weeks) semaines couvertes")
-            .monospacedDigit().foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            .help("Semaines terminées. Couverte : un relevé dans les 12 h avant le renouvellement, ou 100 % atteint. "
-                  + "Pic donné à partir de \(UsageJournal.Peak.required) semaines. Un pic bas ne garantit pas qu’une offre "
-                  + "inférieure suffise.")
+        Text(peak.text).monospacedDigit().foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .help(UsageJournal.Peak.help)
     }
 
     // Une ligne par fenêtre de quota : un renouvellement ne se lit pas comme une baisse progressive.
@@ -373,23 +328,5 @@ struct HistoryBudget: View {
         .frame(height: 36)
         .accessibilityLabel("Historique, \(title)")
         .accessibilityValue(samples.last.map { "Dernier relevé \(Int($0.used.rounded())) %" } ?? "")
-    }
-
-    private var currencies: [String] {
-        var codes = ["EUR", "USD", "GBP", "CHF", "CAD"]
-        if !codes.contains(draft.currency) { codes.append(draft.currency) }
-        return codes
-    }
-
-    // Le montant part toujours vide : seul un paiement déjà saisi est repris.
-    private func edit(_ payment: UsageJournal.Payment?) {
-        draft.amount = payment.map { $0.amount.formatted(.number.grouping(.never)) } ?? ""
-        draft.currency = payment?.currency ?? Locale.current.currency?.identifier ?? "EUR"
-        draft.annual = payment?.annual ?? false
-        draft.editing = true
-    }
-
-    private func price(_ amount: Double, _ currency: String) -> String {
-        amount.formatted(.currency(code: currency))
     }
 }

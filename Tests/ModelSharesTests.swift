@@ -1,7 +1,4 @@
 // Comptage des tokens sur des journaux factices, dans un dossier temporaire : aucun journal réel n’est lu.
-//
-//   swiftc -swift-version 5 -parse-as-library Sources/{Providers,ProviderRegistry,AppIdentity,Extensions,Components,ModelShares}.swift \
-//     Tests/ModelSharesTests.swift -o /tmp/shares-tests && /tmp/shares-tests
 
 import Foundation
 

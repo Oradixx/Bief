@@ -1,7 +1,4 @@
 // Prévisions et rythme à dates fixes : heure UTC, aucun compte.
-//
-//   swiftc -swift-version 5 -parse-as-library Sources/{Providers,ProviderRegistry,Forecast}.swift \
-//     Tests/ForecastTests.swift -o /tmp/forecast-tests && /tmp/forecast-tests
 
 import Foundation
 

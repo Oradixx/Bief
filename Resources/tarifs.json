@@ -1,0 +1,66 @@
+{
+  "claude": {
+    "verification": "2026-12-07T00:00:00Z",
+    "source": "https://claude.com/pricing",
+    "offres": [
+      {"id": "free", "nom": "Free", "montant": 0, "devise": "USD", "avantage": "Usage limité (5 heures et semaine)"},
+      {"id": "pro", "nom": "Pro", "montant": 20, "devise": "USD", "avantage": "Plus d’usage que Free, Claude Code · hors taxes"},
+      {"id": "max", "nom": "Max", "montant": 100, "devise": "USD", "avantage": "5 × l’usage de Pro, 100 $/mois de crédits API · hors taxes"},
+      {"id": "ultra", "nom": "Ultra", "montant": 200, "devise": "USD", "avantage": "10 × l’usage hebdomadaire de Pro, 200 $/mois de crédits API · hors taxes"}
+    ]
+  },
+  "codex": {
+    "verification": "2026-12-07T00:00:00Z",
+    "source": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+    "offres": [
+      {"id": "free", "nom": "Free", "montant": 0, "devise": "USD", "avantage": "Usage limité"},
+      {"id": "plus", "nom": "Plus", "montant": 20, "devise": "USD", "avantage": "Limites plus hautes que Free"},
+      {"id": "pro-100", "nom": "Pro 100", "montant": 100, "devise": "USD", "avantage": "Offre Pro, sans Ultrafast"},
+      {"id": "pro-200", "nom": "Pro 200", "montant": 200, "devise": "USD", "avantage": "Plus d’usage que Pro 100"},
+      {"id": "pro-500", "nom": "Pro 500", "montant": 500, "devise": "USD", "avantage": "Usage inclus le plus élevé, Ultrafast"}
+    ]
+  },
+  "copilot": {
+    "verification": "2026-12-07T00:00:00Z",
+    "source": "https://docs.github.com/en/copilot/get-started/plans",
+    "offres": [
+      {"id": "free", "nom": "Free", "montant": 0, "devise": "USD", "avantage": "Fonctions limitées, choix automatique du modèle"},
+      {"id": "student", "nom": "Student", "montant": 0, "devise": "USD", "avantage": "Allocation de crédits IA, choix automatique du modèle", "etudiant": 0, "condition": "Étudiants vérifiés par GitHub Education, éligibilité réévaluée chaque mois"},
+      {"id": "pro", "nom": "Pro", "montant": 10, "devise": "USD", "avantage": "1 000 crédits IA de base / mois, sélection de modèles"},
+      {"id": "pro-plus", "nom": "Pro+", "montant": 39, "devise": "USD", "avantage": "3 900 crédits IA de base / mois, modèles premium"},
+      {"id": "max", "nom": "Max", "montant": 100, "devise": "USD", "avantage": "10 000 crédits IA de base / mois, priorité aux modèles premium"}
+    ]
+  },
+  "kiro": {
+    "verification": "2026-12-07T00:00:00Z",
+    "source": "https://kiro.dev/pricing/",
+    "offres": [
+      {"id": "free", "nom": "Free", "montant": 0, "devise": "USD", "avantage": "50 crédits / mois"},
+      {"id": "student", "nom": "Students", "montant": 0, "devise": "USD", "avantage": "1 000 crédits / mois pendant un an", "etudiant": 0, "condition": "18 ans ou plus, université participante (liste sur kiro.dev/students), vérification SheerID, 12 mois"},
+      {"id": "pro", "nom": "Pro", "montant": 20, "devise": "USD", "avantage": "1 000 crédits / mois, modèles premium · hors taxes"},
+      {"id": "pro-plus", "nom": "Pro+", "montant": 40, "devise": "USD", "avantage": "2 000 crédits / mois · hors taxes"},
+      {"id": "pro-max", "nom": "Pro Max", "montant": 100, "devise": "USD", "avantage": "5 000 crédits / mois · hors taxes"},
+      {"id": "power", "nom": "Power", "montant": 200, "devise": "USD", "avantage": "10 000 crédits / mois · hors taxes"}
+    ]
+  },
+  "antigravity": {
+    "verification": "2026-12-07T18:09:22Z",
+    "source": "https://gemini.google/fr/subscriptions/?gl=FR&hl=fr",
+    "offres": [
+      {"id": "free", "nom": "Free", "montant": 0, "devise": "EUR", "avantage": "Quota Antigravity de base, renouvelé chaque semaine"},
+      {"id": "ai-plus", "nom": "Google AI Plus", "montant": 4.99, "devise": "EUR", "avantage": "Appli Gemini : 2 × les limites gratuites, 400 Go", "etudiant": 0, "finEtudiant": "2027-01-01T00:00:00+01:00", "condition": "Étudiants éligibles de 18 ans ou plus : 12 mois sans frais puis prix standard, moyen de paiement requis, offre valable jusqu’au 31 déc. 2026"},
+      {"id": "ai-pro", "nom": "Google AI Pro", "montant": 21.99, "devise": "EUR", "avantage": "Quota Antigravity renouvelé toutes les 5 heures, 5 To", "etudiant": 5.49, "condition": "Offre Google One sous réserve d’éligibilité, jusqu’à 4 ans, puis 21,99 €/mois."},
+      {"id": "ai-pro-youtube", "nom": "Google AI Pro avec YouTube Premium", "montant": 34.98, "devise": "EUR", "avantage": "5 To et YouTube Premium pendant l’offre.", "etudiant": 10.99, "reserveEtudiants": true, "condition": "Jusqu’à 4 ans sous réserve d’éligibilité. Google indique ensuite 21,99 €/mois pour Google AI Pro."},
+      {"id": "ai-ultra-5x", "nom": "Google AI Ultra 5x", "montant": 99.99, "devise": "EUR", "avantage": "5 × les limites d’AI Pro"},
+      {"id": "ai-ultra-20x", "nom": "Google AI Ultra 20x", "montant": 219.99, "devise": "EUR", "avantage": "20 × les limites d’AI Pro"}
+    ]
+  },
+  "mistral": {
+    "verification": "2026-12-07T00:00:00Z",
+    "source": "https://mistral.ai/fr/pricing/?currency=eur",
+    "offres": [
+      {"id": "free", "nom": "Free", "montant": 0, "devise": "EUR", "avantage": "Chat et sessions de code Vibe limités."},
+      {"id": "pro", "nom": "Pro", "montant": 14.99, "devise": "EUR", "avantage": "Tarif hors taxes. Limites plus élevées pour le chat et le code.", "etudiant": 5.99, "condition": "Prix hors taxes. Jusqu’à 12 mois pour les étudiants vérifiés d’un établissement supérieur accrédité qui découvrent Vibe ou Le Chat."}
+    ]
+  }
+}
