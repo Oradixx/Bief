@@ -126,13 +126,31 @@ enum ModelSharesTests {
                "période plus longue")
 
         let extra = TokenSource(name: "Essai") { since, days in
-            [TokenCount(key: "essai/m", tokens: Int(now.timeIntervalSince(since)) / 86400 * 1000 + days, name: "Modèle d’essai"),
-             TokenCount(key: "vibe/mistral-medium-latest", tokens: 80)]
+            TokenSourceReading(counts: [TokenCount(key: "essai/m", tokens: Int(now.timeIntervalSince(since)) / 86400 * 1000 + days, name: "Modèle d’essai"),
+             TokenCount(key: "vibe/mistral-medium-latest", tokens: 80)])
         }
         shares = scanner.shares(days: 7, now: now, extra: [extra])
         expect(tokens("essai/m") == 7007, "source ajoutée, avec le début et la durée de la période")
         expect(tokens("vibe/mistral-medium-latest") == 498, "tokens additionnés par clé")
         expect(shares.list.map(\.tokens) == shares.list.map(\.tokens).sorted(by: >), "du plus gros au plus petit")
+
+        let unavailable = TokenSource(name: "Illisible") { _, _ in TokenSourceReading(issues: [.unreadable]) }
+        let approximate = TokenSource(name: "Approché") { _, _ in
+            TokenSourceReading(counts: [TokenCount(key: "essai/approché", tokens: 16)], issues: [.approximate, .unreadable])
+        }
+        let absent = TokenSource(name: "Absent") { _, _ in TokenSourceReading() }
+        shares = scanner.shares(days: 7, now: now, extra: [unavailable, approximate, absent])
+        expect(shares.sources(with: .unreadable) == ["Approché", "Illisible"]
+               && shares.sources(with: .approximate) == ["Approché"] && tokens("essai/approché") == 16,
+               "sources absente, partielle et approchée distinguées")
+        shares = scanner.shares(days: 7, now: now, extra: [extra])
+
+        let unreadableHome = home.appendingPathComponent("sources-illisibles")
+        try write(".claude/projects", "fichier à la place du dossier", in: unreadableHome)
+        try write(".codex/sessions/p/rollout-essai.jsonl", lines(turn("essai", 0.5), count(0.25, input: 5)), in: unreadableHome)
+        let partial = TokenScanner(home: unreadableHome).shares(days: 7, now: now)
+        expect(partial.sources(with: .unreadable) == ["Claude Code"] && partial.total == 5,
+               "journal illisible signalé, journal sain gardé et source absente ignorée")
 
         // Compteurs absurdes : relevé écarté, sans plantage, et les lignes voisines restent comptées.
         let wild = FileManager.default.temporaryDirectory.appendingPathComponent("bief-journaux-fous-\(UUID().uuidString)")
@@ -153,7 +171,8 @@ enum ModelSharesTests {
         let wildShares = TokenScanner(home: wild).shares(days: 7, now: now)
         expect(wildShares.list.map(\.tokens) == [107, 80, 30], "valeurs absurdes écartées, lignes saines comptées")
         let huge = TokenSource(name: "Énorme") { _, _ in
-            [TokenCount(key: "a/x", tokens: Int.max), TokenCount(key: "a/x", tokens: Int.max), TokenCount(key: "a/y", tokens: 5)]
+            TokenSourceReading(counts: [TokenCount(key: "a/x", tokens: Int.max), TokenCount(key: "a/x", tokens: Int.max),
+                                        TokenCount(key: "a/y", tokens: 5)])
         }
         let saturated = TokenScanner(home: wild).shares(days: 7, now: now, extra: [huge])
         expect(saturated.list.first?.tokens == Int.max && saturated.total == Int.max, "sommes saturées, sans dépassement")
@@ -259,6 +278,11 @@ enum ModelSharesTests {
         expect(ShareFormat.name(shares.list.first { $0.key == "essai/m" }!) == "Modèle d’essai", "nom fourni")
         expect(Values.tokens(18_200_000) == "18,2 M" && Values.tokens(417_900) == "417 k", "tokens abrégés")
         expect(ShareFormat.percent(1, of: 1000) == "< 1 %" && ShareFormat.percent(0, of: 0) == "0 %", "parts")
+        expect(ShareFormat.apportionedPercentages([1, 1, 1]) == [34, 33, 33], "plus fort reste, ordre stable")
+        expect(ShareFormat.apportionedPercentages([15, 15, 70]) == [15, 15, 70], "parts entières")
+        expect(ShareFormat.apportionedPercentages([1, 1, 4]).reduce(0, +) == 100
+               && ShareFormat.apportionedPercentages([Int.max, Int.max, 1]) == [50, 50, 0],
+               "100 % après arrondi, y compris au-delà du total saturé")
         expect(ShareFormat.dollars(0) == "0 $" && ShareFormat.dollars(3.5) == "3,50 $", "dollars")
 
         print(failures == 0 ? "ModelShares : tous les tests passent" : "ModelShares : \(failures) échec(s)")

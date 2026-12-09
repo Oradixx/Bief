@@ -11,12 +11,20 @@ struct TokenCount: Sendable {
     var color: Color? = nil
 }
 
+enum TokenSourceIssue: Hashable, Sendable {
+    case unreadable, approximate
+}
+
+struct TokenSourceReading: Sendable {
+    var counts: [TokenCount] = []
+    var issues: Set<TokenSourceIssue> = []
+}
+
 /// Source de tokens ajoutée par une extension (`ExtensionSlots.tokenSources`).
 struct TokenSource: Sendable {
-    let name: String  // citée dans l’aide de la carte
-    /// Synchrone, hors du fil principal. `since` : début de la période ; `days` : sa durée, pour une source qui compte
-    /// en jours calendaires.
-    let tokens: @Sendable (_ since: Date, _ days: Int) -> [TokenCount]
+    let name: String
+    /// Hors du fil principal. Une source absente renvoie un relevé vide sans anomalie.
+    let read: @Sendable (_ since: Date, _ days: Int) -> TokenSourceReading
 }
 
 /// Arithmétique des compteurs lus dans des journaux qui ne sont pas les nôtres : une valeur absurde ne doit ni faire
@@ -52,6 +60,11 @@ struct ModelShares: Sendable {
     let list: [TokenCount]  // le plus gros d’abord
     var claudeCost = 0.0  // journaux Claude au prix public de l’API, en dollars
     var unpriced: [String] = []  // modèles Claude sans prix connu, hors du total
+    var sourceIssues: [String: Set<TokenSourceIssue>] = [:]
+
+    func sources(with issue: TokenSourceIssue) -> [String] {
+        sourceIssues.keys.filter { sourceIssues[$0]?.contains(issue) == true }.sorted()
+    }
 
     static let choices = [1, 7, 30]
 
@@ -110,14 +123,16 @@ enum LineReader {
     /// incomplète qui tient dans cette limite n’est pas consommée et sera relue. Rend le nombre d’octets lus.
     @discardableResult
     static func lines(of handle: FileHandle, cursor: inout Cursor, maxLine: Int = .max, chunk: Int = 8 << 20,
-                      body: (Data) -> Void) -> Int {
-        try? handle.seek(toOffset: cursor.offset)
+                      onError: () -> Void = {}, body: (Data) -> Void) -> Int {
+        do { try handle.seek(toOffset: cursor.offset) } catch { onError(); return 0 }
         var carry = Data()
         var read = 0
         var more = true
         while more {
             autoreleasepool {
-                guard let piece = try? handle.read(upToCount: chunk), !piece.isEmpty else { more = false; return }
+                let next: Data?
+                do { next = try handle.read(upToCount: chunk) } catch { onError(); more = false; return }
+                guard let piece = next, !piece.isEmpty else { more = false; return }
                 read += piece.count
                 let data = carry + piece
                 var start = data.startIndex
@@ -150,6 +165,7 @@ final class TokenScanner: @unchecked Sendable {
     private let lock = NSLock()  // protège tout ce qui suit
     private var cursors: [String: Cursor] = [:]  // lecture des journaux Claude
     private var messages: [String: (model: String, date: Date, tokens: Int, cost: Double?)] = [:]  // par message.id
+    private var unreadableSources = Set<String>()
     private var streams: [String: TokenStream] = [:]  // cumuls Codex (un journal) et Vibe (une session) déjà lus
 
     private let maxLine: Int  // une ligne plus longue est ignorée
@@ -174,6 +190,7 @@ final class TokenScanner: @unchecked Sendable {
         var cost = 0.0
         var unpriced = Set<String>()
         lock.lock()
+        unreadableSources.removeAll()
         // Toujours lus sur la plus longue période : un changement de période ne relit rien.
         scanClaude(since: now.addingTimeInterval(-Double(ModelShares.choices.max()!) * 86400))
         for message in messages.values where message.date >= since {
@@ -188,27 +205,55 @@ final class TokenScanner: @unchecked Sendable {
                 add(TokenCount(key: stream.source + "/" + event.model, tokens: event.tokens))
             }
         }
+        var issues = Dictionary(uniqueKeysWithValues: unreadableSources.map { ($0, Set([TokenSourceIssue.unreadable])) })
         lock.unlock()
-        for source in extra { source.tokens(since, days).forEach(add) }
+        for source in extra {
+            let reading = source.read(since, days)
+            reading.counts.forEach(add)
+            if !reading.issues.isEmpty { issues[source.name, default: []].formUnion(reading.issues) }
+        }
         let list = counts.values.filter { $0.tokens > 0 }
             .sorted { $0.tokens == $1.tokens ? $0.key < $1.key : $0.tokens > $1.tokens }
-        return ModelShares(days: days, list: list, claudeCost: cost, unpriced: unpriced.sorted())
+        return ModelShares(days: days, list: list, claudeCost: cost, unpriced: unpriced.sorted(), sourceIssues: issues)
     }
 
-    private func modified(_ url: URL) -> Date? {
-        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    private func recordReadError(_ error: Error, source: String) {
+        let failure = error as NSError
+        if failure.domain == NSCocoaErrorDomain,
+           [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(failure.code) { return }
+        unreadableSources.insert(source)
     }
 
-    private func journals(under root: URL) -> [URL] {
-        guard let all = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return [] }
-        return all.compactMap { $0 as? URL }.filter { $0.pathExtension == "jsonl" }
+    private func readFile<T>(source: String, _ read: () throws -> T) -> T? {
+        do { return try read() } catch { recordReadError(error, source: source); return nil }
+    }
+
+    private func attributes(of url: URL, source: String) -> [FileAttributeKey: Any]? {
+        readFile(source: source) { try FileManager.default.attributesOfItem(atPath: url.path) }
+    }
+
+    private func modified(_ url: URL, source: String) -> Date? {
+        attributes(of: url, source: source)?[.modificationDate] as? Date
+    }
+
+    private func journals(under root: URL, source: String) -> [URL] {
+        guard let attributes = attributes(of: root, source: source) else { return [] }
+        guard attributes[.type] as? FileAttributeType != .typeRegular else {
+            unreadableSources.insert(source)
+            return []
+        }
+        let all = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, errorHandler: { _, error in
+            self.recordReadError(error, source: source)
+            return true
+        })
+        return all?.compactMap { $0 as? URL }.filter { $0.pathExtension == "jsonl" } ?? []
     }
 
     /// Lit ce qui a été ajouté à un journal depuis `cursor`. Fichier plus court que la lecture précédente, ou qui ne
     /// commence plus pareil : c’est un autre fichier, `reset` efface ce qu’on en avait tiré et la lecture repart du début.
-    private func advance(_ url: URL, _ cursor: inout Cursor, reset: () -> Void, body: (Data) -> Void) {
-        guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? UInt64,
-              size != cursor.offset || cursor.skipping, let handle = try? FileHandle(forReadingFrom: url) else { return }
+    private func advance(_ url: URL, source: String, _ cursor: inout Cursor, reset: () -> Void, body: (Data) -> Void) {
+        guard let size = attributes(of: url, source: source)?[.size] as? UInt64, size != cursor.offset || cursor.skipping,
+              let handle = readFile(source: source, { try FileHandle(forReadingFrom: url) }) else { return }
         defer { try? handle.close() }
         if cursor.offset > 0 {
             try? handle.seek(toOffset: 0)
@@ -217,7 +262,9 @@ final class TokenScanner: @unchecked Sendable {
                 cursor = Cursor()
             }
         }
-        bytesRead += LineReader.lines(of: handle, cursor: &cursor, maxLine: maxLine, body: body)
+        bytesRead += LineReader.lines(of: handle, cursor: &cursor, maxLine: maxLine, onError: {
+            self.unreadableSources.insert(source)
+        }, body: body)
         try? handle.seek(toOffset: 0)
         cursor.head = (try? handle.read(upToCount: Cursor.headSize)) ?? Data()
     }
@@ -227,12 +274,13 @@ final class TokenScanner: @unchecked Sendable {
     private func scanClaude(since: Date) {
         let marker = Data(#""usage""#.utf8)
         var live = Set<String>()
-        for url in journals(under: claudeRoot) {
+        let source = "Claude Code"
+        for url in journals(under: claudeRoot, source: source) {
             autoreleasepool {
-                guard let date = modified(url), date >= since else { return }
+                guard let date = modified(url, source: source), date >= since else { return }
                 live.insert(url.path)
                 var cursor = cursors[url.path] ?? Cursor()
-                advance(url, &cursor, reset: {}) { line in  // un message relu garde son identifiant : rien à effacer
+                advance(url, source: source, &cursor, reset: {}) { line in  // un message relu garde son identifiant : rien à effacer
                     guard line.range(of: marker) != nil,
                           let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
                           object["type"] as? String == "assistant",
@@ -259,20 +307,20 @@ final class TokenScanner: @unchecked Sendable {
     // elle n’est pas comptée entière.
     private func scanCumulative(horizon: Date) {
         var live = Set<String>()
-        for url in codexRoots.flatMap({ journals(under: $0) }) where url.lastPathComponent.hasPrefix("rollout-") {
+        for url in codexRoots.flatMap({ journals(under: $0, source: "Codex") }) where url.lastPathComponent.hasPrefix("rollout-") {
             autoreleasepool {
-                guard let date = modified(url), date >= horizon else { return }
+                guard let date = modified(url, source: "Codex"), date >= horizon else { return }
                 live.insert("codex:" + url.path)
                 update("codex:" + url.path, source: "codex", files: [url], horizon: horizon, defaultModel: nil,
                        fallback: date, line: codexReading)
             }
         }
         let manager = FileManager.default
-        for session in (try? manager.contentsOfDirectory(atPath: vibeRoot.path)) ?? [] {
+        for session in readFile(source: "Mistral Vibe", { try manager.contentsOfDirectory(atPath: vibeRoot.path) }) ?? [] {
             autoreleasepool {
                 let directory = vibeRoot.appendingPathComponent(session)
-                let files = journals(under: directory.appendingPathComponent("journal")).sorted { $0.path < $1.path }
-                guard let date = files.compactMap(modified).max(), date >= horizon else { return }
+                let files = journals(under: directory.appendingPathComponent("journal"), source: "Mistral Vibe").sorted { $0.path < $1.path }
+                guard let date = files.compactMap({ modified($0, source: "Mistral Vibe") }).max(), date >= horizon else { return }
                 live.insert("vibe:" + directory.path)
                 let meta = (try? Data(contentsOf: directory.appendingPathComponent("meta.json")))
                     .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
@@ -294,7 +342,7 @@ final class TokenScanner: @unchecked Sendable {
             stream.restart = false
             for url in files {
                 var cursor = stream.cursors[url.path] ?? Cursor()
-                advance(url, &cursor, reset: { stream.restart = true }) { data in
+                advance(url, source: source == "codex" ? "Codex" : "Mistral Vibe", &cursor, reset: { stream.restart = true }) { data in
                     if let reading = line(data, stream, fallback) { stream.ingest(reading, horizon: horizon) }
                 }
                 if stream.restart { break }
@@ -469,6 +517,21 @@ enum ShareFormat {
         return percent > 0 && percent < 1 ? "< 1 %" : "\(Int(percent.rounded())) %"
     }
 
+    /// Distribue les points restant après la troncature aux plus grands restes. À égalité, la première part l’emporte.
+    static func apportionedPercentages(_ weights: [Int]) -> [Int] {
+        let total = weights.reduce(0.0) { $0 + Double($1) }
+        guard total > 0 else { return weights.map { _ in 0 } }
+        let exact = weights.map { Double($0) * 100 / total }
+        var whole = exact.map(Int.init)
+        let remaining = 100 - whole.reduce(0, +)
+        let ranked = exact.indices.sorted {
+            let left = exact[$0] - Double(whole[$0]), right = exact[$1] - Double(whole[$1])
+            return left == right ? $0 < $1 : left > right
+        }
+        for index in ranked.prefix(remaining) { whole[index] += 1 }
+        return whole
+    }
+
     /// Sans décimales à partir de 10 $, au centime ou plus fin en dessous.
     static func dollars(_ value: Double) -> String {
         if value == 0 { return "0 $" }
@@ -558,6 +621,18 @@ struct SharesCard: View {
                 Text(shares == nil ? "Calcul en cours…" : "Aucun token compté sur \(ShareFormat.days(model.days))")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if let shares {
+                let unreadable = shares.sources(with: .unreadable)
+                let approximate = shares.sources(with: .approximate)
+                if !unreadable.isEmpty {
+                    Text("Total partiel : " + unreadable.joined(separator: ", ") + " illisible" + (unreadable.count == 1 ? "" : "s"))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                if !approximate.isEmpty {
+                    Text("Total approché : " + approximate.joined(separator: ", "))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }
             if !compact, let shares, Self.showsCost(shares, shared: shared) {
                 Text("Claude au prix de l’API : ≈ \(ShareFormat.dollars(shares.claudeCost))")
                     .font(.caption).monospacedDigit()
@@ -580,6 +655,7 @@ private struct Pie: View {
         let slices = top.enumerated().map {
             (name: ShareFormat.name($1), tokens: $1.tokens, color: ShareFormat.color($1, rank: $0))
         } + (rest > 0 ? [(name: "Autres (\(list.count - top.count))", tokens: rest, color: Color.secondary.opacity(0.5))] : [])
+        let percentages = ShareFormat.apportionedPercentages(slices.map(\.tokens))
         let starts = slices.indices.map { i in Double(TokenMath.sum(slices[..<i].map(\.tokens))) / Double(max(total, 1)) }
         HStack(spacing: 14) {
             ZStack {
@@ -600,7 +676,7 @@ private struct Pie: View {
                         Circle().fill(slices[i].color).frame(width: 7, height: 7)
                         Text(slices[i].name).lineLimit(1)
                         Spacer(minLength: 4)
-                        Text(ShareFormat.percent(slices[i].tokens, of: total)).monospacedDigit().foregroundStyle(.secondary)
+                        Text(ShareFormat.percent(percentages[i], of: 100)).monospacedDigit().foregroundStyle(.secondary)
                     }
                     .font(.caption)
                     .help("\(slices[i].name) : \(Values.tokens(slices[i].tokens)) tokens")
