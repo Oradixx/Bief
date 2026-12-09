@@ -266,10 +266,7 @@ final class UsageJournal: ObservableObject {
 
     private nonisolated static func save<Value: Encodable>(_ value: Value, to file: URL) -> Bool {
         do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-            try JSONEncoder().encode(value).write(to: file, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            try AppIdentity.write(value, to: file)
             return true
         } catch {
             return false

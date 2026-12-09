@@ -11,4 +11,12 @@ enum AppIdentity {
     @MainActor static var dataDirectory = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent(Bundle.main.bundleIdentifier ?? "io.github.oradixx.M5Bar", isDirectory: true)
+
+    static func write<Value: Encodable>(_ value: Value, to file: URL) throws {
+        let files = FileManager.default
+        try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                  attributes: [.posixPermissions: 0o700])
+        try JSONEncoder().encode(value).write(to: file, options: .atomic)
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
 }

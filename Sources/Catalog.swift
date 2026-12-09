@@ -312,11 +312,7 @@ final class PlanStore: ObservableObject {
             next[provider] = time + (amounts == nil ? 1 : 7) * 86400
         }
         defaults.set(next, forKey: "plansNextCheck")
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
-        if (try? JSONEncoder().encode(readings).write(to: file, options: .atomic)) != nil {
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)  // comme les autres
-        }
+        try? AppIdentity.write(readings, to: file)
         reload(now: now)
     }
 }
