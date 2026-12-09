@@ -9,7 +9,7 @@ extension AppExtensions {
             .signedOut
         })
         AppIdentity.dataDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("essai")
-        ExtensionSlots.panelCards.append { AnyView(Text("Carte")) }
+        ExtensionSlots.panelCards.append { _ in AnyView(Text("Carte")) }
         ExtensionSlots.settingsSections.append(SettingsSection(title: "Volet") { AnyView(Text("Section")) })
         ExtensionSlots.barAccessory = { BarAccessory(view: AnyView(Circle().frame(width: 6, height: 6))) }
         ExtensionSlots.panelWillOpen.append {}

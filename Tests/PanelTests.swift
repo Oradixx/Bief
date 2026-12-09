@@ -1,6 +1,7 @@
 // Préférences de l’onglet Essentiel, inutilisés, limite de la barre et état du Mac, avec de faux relevés.
 
 import AppKit
+import SwiftUI
 
 @main
 @MainActor
@@ -210,6 +211,24 @@ enum PanelTests {
         expect(PanelPicture.copy(view, appearance: NSAppearance(named: .aqua)!, to: board), "image copiée")
         let picture = board.readObjects(forClasses: [NSImage.self])?.first as? NSImage
         expect(picture?.size.width == 360 && (picture?.size.height ?? 0) > 100, "image à la largeur du panneau")
+
+        // Cartes ajoutées : elles savent si le rendu est destiné à être partagé, et peuvent alors se masquer.
+        var contexts: [PanelCardContext] = []
+        let amount = AnyView(Text("Montant").frame(height: 80))
+        ExtensionSlots.panelCards = [{ context in
+            contexts.append(context)
+            return context.shared ? AnyView(EmptyView()) : amount
+        }]
+        let own = QuotasPanel(accounts: masked, shares: SharesModel(defaults: defaults), budget: budget,
+                              panel: PanelModel(defaults: defaults), open: { _ in })
+        let hidden = PanelPicture.image(of: view, appearance: NSAppearance(named: .aqua)!)
+        _ = PanelPicture.image(of: own, appearance: NSAppearance(named: .aqua)!)
+        expect(contexts.contains(PanelCardContext(shared: true)) && contexts.contains(PanelCardContext(shared: false)),
+               "la carte reçoit le mode du rendu")
+        ExtensionSlots.panelCards = [{ _ in amount }]
+        let shown = PanelPicture.image(of: view, appearance: NSAppearance(named: .aqua)!)
+        expect((shown?.size.height ?? 0) >= (hidden?.size.height ?? 0) + 70, "carte masquée dans l’image partagée")
+        ExtensionSlots.panelCards = []
 
         // Boutons d’ouverture : applications déclarées, installées et fermées.
         expect(ExtensionSlots.launchers.isEmpty && PanelModel(defaults: defaults).closedApps.isEmpty, "aucun bouton par défaut")

@@ -5,7 +5,9 @@
 //             ProviderRegistry.register(ProviderDefinition(id: "exemple", name: "Exemple") { _ in
 //                 .available(Reading(plan: nil, limits: []))
 //             })
-//             ExtensionSlots.panelCards.append { AnyView(Card { Text("Une carte") }) }
+//             ExtensionSlots.panelCards.append { context in
+//                 context.shared ? AnyView(EmptyView()) : AnyView(Card { Text("Une carte") })
+//             }
 //             ExtensionSlots.settingsSections.append(SettingsSection(title: "Exemple") { AnyView(Text("Un volet")) })
 //         }
 //     }
@@ -31,6 +33,13 @@ struct BarAccessory {
     var description: String? = nil
 }
 
+/// Ce que le panneau dit à une carte ajoutée au moment de la dessiner.
+struct PanelCardContext: Equatable {
+    /// Image destinée à être partagée (« Copier une image du panneau ») : la carte se masque, ou cache ses montants et ses
+    /// données personnelles, comme le font les cartes de l’application.
+    let shared: Bool
+}
+
 /// Volet ajouté à la fenêtre des réglages.
 struct SettingsSection {
     let title: String
@@ -46,8 +55,9 @@ struct SettingsSection {
 
 @MainActor
 enum ExtensionSlots {
-    /// Cartes de l’onglet Essentiel, sous les fournisseurs. Chacune observe son propre état.
-    static var panelCards: [@MainActor () -> AnyView] = []
+    /// Cartes de l’onglet Essentiel, sous les fournisseurs. Chacune observe son propre état et reçoit le mode du rendu ;
+    /// `EmptyView` : pas de carte.
+    static var panelCards: [@MainActor (PanelCardContext) -> AnyView] = []
     /// Sources de tokens ajoutées à la répartition des modèles, après les journaux lus par l’application.
     static var tokenSources: [TokenSource] = []
     /// Entrées ajoutées au catalogue des forfaits, par identifiant de fournisseur ou d’abonnement. Relues à chaque

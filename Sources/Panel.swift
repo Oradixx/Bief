@@ -125,7 +125,9 @@ struct QuotasPanel: View {
             Button("Choisir un fournisseur…") { open(.providers) }
         }
         ForEach(accounts.essential) { card($0) }
-        ForEach(ExtensionSlots.panelCards.indices, id: \.self) { ExtensionSlots.panelCards[$0]() }
+        ForEach(ExtensionSlots.panelCards.indices, id: \.self) {
+            ExtensionSlots.panelCards[$0](PanelCardContext(shared: shared))
+        }
         if shares.shown { SharesCard(model: shares, shared: shared) }
     }
 
