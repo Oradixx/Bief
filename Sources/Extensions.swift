@@ -55,6 +55,8 @@ enum ExtensionSlots {
     static var planCatalogs: [@MainActor () -> [String: PlanList]] = []
     /// Volets de la fenêtre des réglages, après ceux de l’application.
     static var settingsSections: [SettingsSection] = []
+    /// Applications que le panneau propose d’ouvrir quand elles sont installées mais pas lancées.
+    static var launchers: [(bundleID: String, name: String)] = []
     /// Relue à chaque dessin de la barre ; `nil` : rien à afficher.
     static var barAccessory: (@MainActor () -> BarAccessory?)?
 

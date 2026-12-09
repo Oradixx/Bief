@@ -16,16 +16,24 @@ final class PanelModel: ObservableObject {
     @Published private(set) var mac: MacStatus
     @Published var contentHeight: CGFloat = 210
     @Published var copied = false  // image du panneau copiée, signalée quelques secondes
+    @Published private(set) var closedApps: [ClosedApp]
+    private let findClosedApps: @MainActor () -> [ClosedApp]
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard, mac: MacStatus = .current()) {
+    init(defaults: UserDefaults = .standard, mac: MacStatus = .current(),
+         closedApps: @escaping @MainActor () -> [ClosedApp] = { ClosedApp.current() }) {
+        findClosedApps = closedApps
+        self.closedApps = closedApps()
         self.defaults = defaults
         tab = PanelTab(rawValue: defaults.integer(forKey: "tab")) ?? .essential
         showMacStatus = defaults.object(forKey: "showMacStatus") as? Bool ?? true
         self.mac = mac
     }
 
-    func refresh() { mac = .current() }
+    func refresh() {
+        mac = .current()
+        closedApps = findClosedApps()
+    }
 }
 
 private struct PanelContentHeight: PreferenceKey {
@@ -62,6 +70,7 @@ struct QuotasPanel: View {
             }
             // Hors du défilement : une alerte de chaleur ou de mémoire reste visible.
             if panel.tab == .essential && panel.showMacStatus { MacStatusLine(status: panel.mac) }
+            if !shared && !panel.closedApps.isEmpty { LaunchersRow(apps: panel.closedApps, opened: panel.refresh) }
         }
         .padding(14).frame(width: 360)
     }

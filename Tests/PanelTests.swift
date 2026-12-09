@@ -175,6 +175,20 @@ enum PanelTests {
         let picture = board.readObjects(forClasses: [NSImage.self])?.first as? NSImage
         expect(picture?.size.width == 360 && (picture?.size.height ?? 0) > 100, "image à la largeur du panneau")
 
+        // Boutons d’ouverture : applications déclarées, installées et fermées.
+        expect(ExtensionSlots.launchers.isEmpty && PanelModel(defaults: defaults).closedApps.isEmpty, "aucun bouton par défaut")
+        let launchers = [(bundleID: "org.exemple.ferme", name: "Fermée"), (bundleID: "org.exemple.lance", name: "Lancée"),
+                         (bundleID: "org.exemple.absent", name: "Absente")]
+        var running: Set<String> = ["org.exemple.lance"]
+        let launcherModel = PanelModel(defaults: defaults) {
+            ClosedApp.find(launchers, locate: { $0.hasSuffix("absent") ? nil : URL(fileURLWithPath: "/Applications/" + $0) },
+                           isRunning: running.contains)
+        }
+        expect(launcherModel.closedApps.map(\.name) == ["Fermée"], "installée et fermée seulement")
+        running.insert("org.exemple.ferme")
+        launcherModel.refresh()
+        expect(launcherModel.closedApps.isEmpty, "bouton retiré une fois l’application lancée")
+
         let panel = PanelModel(defaults: defaults)
         expect(panel.tab == .essential && panel.showMacStatus, "valeurs par défaut du panneau")
         panel.tab = .subscriptions
