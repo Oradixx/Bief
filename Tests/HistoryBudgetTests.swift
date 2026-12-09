@@ -99,8 +99,24 @@ enum HistoryBudgetTests {
         journal.record(reading(10, reset: nil), for: .claude, at: start.addingTimeInterval(8 * day))
         expect(journal.series(for: .codex).isEmpty, "quota court purgé après 7 jours")
         expect(journal.series(for: .claude).first?.samples.count == 2, "hebdomadaire conservé")
-        journal.record(reading(10, reset: nil), for: .claude, at: start.addingTimeInterval(50 * day))
-        expect(journal.samples.count == 1, "hebdomadaire purgé après 35 jours")
+        journal.record(reading(10, reset: nil), for: .claude, at: start.addingTimeInterval(55 * day))
+        expect(journal.samples.count == 3, "hebdomadaire conservé 8 semaines")
+        journal.record(reading(10, reset: nil), for: .claude, at: start.addingTimeInterval(120 * day))
+        expect(journal.samples.count == 1, "hebdomadaire purgé après 8 semaines")
+
+        // Dix séries hebdomadaires pleines sur 8 semaines tiennent sous la limite globale.
+        let full = directory.appendingPathComponent("plein", isDirectory: true)
+        try FileManager.default.createDirectory(at: full, withIntermediateDirectories: true)
+        let stored = (0..<10).flatMap { series in
+            (0..<(55 * 24)).map { hour in
+                UsageJournal.Sample(provider: "claude", quota: "serie\(series)",
+                                    date: start.addingTimeInterval(Double(hour) * 3600), used: 10, reset: nil, weekly: true)
+            }
+        }
+        try JSONEncoder().encode(stored).write(to: full.appendingPathComponent("usage-history.json"))
+        let large = UsageJournal(directory: full)
+        large.record(reading(10, reset: nil), for: .codex, at: start.addingTimeInterval(55 * day))
+        expect(large.samples.count == stored.count + 1, "aucune semaine rognée par la limite de taille")
 
         journal.setPayment(Payment(amount: 18, currency: "CHF", annual: false), for: .kiro)
         expect(UsageJournal(directory: directory).payment(for: .kiro)?.currency == "CHF", "paiement relu")

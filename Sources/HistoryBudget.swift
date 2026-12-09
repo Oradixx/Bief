@@ -75,7 +75,10 @@ final class UsageJournal: ObservableObject {
     private var lastSave: Date?
 
     private static let saveInterval: TimeInterval = 600
-    private nonisolated static let maximumSamples = 12_000
+    /// Conservation des quotas hebdomadaires, en jours (8 semaines) ; les autres quotas restent 7 jours.
+    nonisolated static let weeklyDays = 56.0
+    // Un point par heure : 1 344 par série hebdomadaire. La limite en laisse tenir plus d'une quinzaine, avec les autres.
+    private nonisolated static let maximumSamples = 24_000
 
     convenience init() {
         self.init(directory: AppIdentity.dataDirectory)
@@ -201,9 +204,8 @@ final class UsageJournal: ObservableObject {
 
     private nonisolated static func hour(_ date: Date) -> Double { (date.timeIntervalSince1970 / 3600).rounded(.down) }
 
-    // 35 jours pour les quotas hebdomadaires (4 semaines closes et la semaine en cours), 7 jours pour les autres.
     private nonisolated static func pruned(_ samples: [Sample], now: Date) -> [Sample] {
-        let kept = samples.filter { now.timeIntervalSince($0.date) <= ($0.weekly ? 35 : 7) * 86400 }
+        let kept = samples.filter { now.timeIntervalSince($0.date) <= ($0.weekly ? weeklyDays : 7) * 86400 }
         guard kept.count > maximumSamples else { return kept }
         return Array(kept.sorted { $0.date < $1.date }.suffix(maximumSamples))
     }
@@ -287,7 +289,7 @@ struct HistoryDisclosure: View {
         // La purge n'a lieu qu'à un nouveau relevé : un fournisseur muet peut garder des points hors du graphique.
         let now = Date()
         let series = all.compactMap { item -> (quota: String, samples: [UsageJournal.Sample])? in
-            let span: TimeInterval = (item.samples.last?.weekly == true ? 35 : 7) * 86400
+            let span: TimeInterval = (item.samples.last?.weekly == true ? UsageJournal.weeklyDays : 7) * 86400
             let recent = item.samples.filter { now.timeIntervalSince($0.date) < span }
             return recent.isEmpty ? nil : (item.quota, recent)
         }
@@ -302,10 +304,10 @@ struct HistoryDisclosure: View {
                     HStack {
                         Text(title).lineLimit(1)
                         Spacer(minLength: 4)
-                        Text(weekly ? "35 jours" : "7 jours").foregroundStyle(.secondary)
+                        Text(weekly ? "8 semaines" : "7 jours").foregroundStyle(.secondary)
                     }
                     if weeks.isEmpty {
-                        chart(item.samples, days: weekly ? 35 : 7, title: title)
+                        chart(item.samples, days: weekly ? UsageJournal.weeklyDays : 7, title: title)
                     } else {
                         WeekHistory(samples: item.samples, weeks: weeks, title: title)
                         peak(UsageJournal.weeklyPeak(item.samples, now: now))
