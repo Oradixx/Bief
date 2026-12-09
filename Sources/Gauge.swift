@@ -150,6 +150,7 @@ struct BarGauges: View {
         HStack(spacing: gauges.count >= BarMetrics.maximum ? 3 : 7) {
             ForEach(gauges) {
                 StatusGauge(provider: $0.provider, quota: $0.quota, style: style)
+                    .opacity($0.oldAge == nil ? 1 : 0.55)
             }
         }
         .frame(height: 22)

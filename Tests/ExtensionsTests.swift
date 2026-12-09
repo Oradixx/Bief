@@ -169,6 +169,11 @@ enum ExtensionsTests {
                      && accounts.readingAge(of: [codex], now: now)?.old == true)
         precondition(accounts.journal.samples.contains { $0.provider == "codex" && $0.date == old && $0.used == 33 })
         precondition(accounts.barPresentation.gauges.isEmpty, "un relevé de plus d’une heure ne dessine pas la barre")
+        ExtensionSlots.keepsOldBarReadings = true
+        let oldGauge = accounts.barPresentation.gauges.first
+        precondition(oldGauge?.quota.used == 33 && oldGauge?.oldAge != nil
+                     && oldGauge?.summary.contains("ancien relevé") == true, "option : ancienne jauge datée")
+        ExtensionSlots.keepsOldBarReadings = false
 
         // Relecture échue d'un complément rapide : l'état reste « prêt », et un relevé qui ne remonte pas le temps ne remplace rien.
         try await Task.sleep(nanoseconds: 400_000_000)
@@ -356,6 +361,16 @@ enum ExtensionsTests {
         accounts.refresh(added)
         try await wait { if case .signedOut = accounts.states[added] { true } else { false } }
         precondition(accounts.barPresentation.gauges.isEmpty && accounts.readings[added] == nil)
+
+        fake.result = .signedOutKeepingReading(Reading(plan: "Secours", limits: [Quota(
+            id: "mois", title: "Mois", used: 31, reset: nil, weekly: false)], observedAt: Date()))
+        accounts.refresh(added)
+        try await wait { if case .signedOut = accounts.states[added] { true } else { false } }
+        precondition(accounts.readings[added]?.value.limits.first?.used == 31, "déconnexion avec relevé de secours")
+        fake.result = .signedOutKeepingReading(nil)
+        accounts.refresh(added)
+        try await wait { if case .signedOut = accounts.states[added] { true } else { false } }
+        precondition(accounts.readings[added]?.value.limits.first?.used == 31, "déconnexion sans effacer le dernier relevé")
         fake.result = .available(Reading(plan: nil, limits: []))
         accounts.connect(added)
         precondition(fake.connections == 1)

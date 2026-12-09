@@ -6,7 +6,12 @@ import Foundation
 struct BarGauge: Identifiable, Equatable {
     let provider: Provider
     let quota: Quota
+    var oldAge: String? = nil
     var id: String { provider.rawValue + "/" + quota.id }
+    var summary: String {
+        let usage = "\(provider.name) · \(quota.title) · \(barPercent(quota.used)) % consommés"
+        return oldAge.map { usage + " · ancien relevé " + $0 } ?? usage
+    }
 }
 
 enum BarMetrics {

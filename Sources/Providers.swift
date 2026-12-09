@@ -9,7 +9,7 @@ import Foundation
 
 struct Quota: Identifiable, Equatable, Sendable {
     let id: String
-    let title: String
+    var title: String
     /// Pourcentage, de 0 à 100 ; `nil` : compteur sans plafond, ignoré par la jauge, les prévisions et l’historique.
     let used: Double?
     let reset: Date?
@@ -90,6 +90,8 @@ struct Reading: Equatable, Sendable {
 enum ProbeResult: Equatable, Sendable {
     case available(Reading)
     case signedOut
+    /// Le client est déconnecté ; un complément peut encore fournir un relevé.
+    case signedOutKeepingReading(Reading?)
     case failed(String)
 }
 

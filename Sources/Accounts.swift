@@ -53,9 +53,14 @@ final class Accounts: ObservableObject {
         defaults.set(Provider.allCases.filter(enabled.contains).map(\.rawValue) + unknown, forKey: "providers")
     }
 
+    private var providerOrder: [Provider] {
+        let first = ExtensionSlots.providerOrder
+        return first + Provider.allCases.filter { !first.contains($0) }
+    }
+
     /// Premier fournisseur suivi dont la carte est affichée, à défaut le premier suivi.
     private var fallBackChoice: Provider? {
-        let followed = Provider.allCases.filter(enabled.contains)
+        let followed = providerOrder.filter(enabled.contains)
         return followed.first { !hidden.contains($0.rawValue) } ?? followed.first
     }
 
@@ -66,7 +71,7 @@ final class Accounts: ObservableObject {
     }
 
     var monitored: [Provider] {
-        Provider.allCases.filter { enabled.contains($0) }.sorted { $0 == primary && $1 != primary }
+        providerOrder.filter(enabled.contains).sorted { $0 == primary && $1 != primary }
     }
 
     /// Fournisseurs suivis dont la carte et les jauges sont affichées.
@@ -202,24 +207,27 @@ final class Accounts: ObservableObject {
             requests[p] = nil
             switch result {
             case .available(let value):
-                let date = value.date(readAt: Date())
-                // Un relevé que sa source date, et qui n'est pas plus récent que celui affiché, ne le remplace pas : l'écran
-                // ne remonte pas dans le temps, et une relecture sans nouveauté ne redessine rien.
-                if value.observedAt != nil, let shown = readings[p], date <= shown.date {
-                    if !isReady(p) { states[p] = .ready }
-                    return
-                }
-                let reading = value.dated(at: date)
-                readings[p] = (reading, date)
-                states[p] = .ready
-                journal.record(reading, for: p, at: date)
+                saveReading(value, for: p)
+                if !isReady(p) { states[p] = .ready }
             case .signedOut:
                 readings[p] = nil
+                states[p] = .signedOut
+            case .signedOutKeepingReading(let fallback):
+                if let fallback { saveReading(fallback, for: p) }
                 states[p] = .signedOut
             case .failed(let reason):
                 states[p] = .failed(reason)
             }
         }
+    }
+
+    private func saveReading(_ value: Reading, for provider: Provider) {
+        let date = value.date(readAt: Date())
+        // Une relecture datée ne remplace le relevé que si elle est plus récente.
+        if value.observedAt != nil, let shown = readings[provider], date <= shown.date { return }
+        let reading = value.dated(at: date)
+        readings[provider] = (reading, date)
+        journal.record(reading, for: provider, at: date)
     }
 
     func isReady(_ p: Provider) -> Bool {
@@ -263,8 +271,9 @@ final class Accounts: ObservableObject {
 
     /// Ce que montre la barre ; à égalité, le principal l’emporte.
     var barPresentation: (gauges: [BarGauge], fallback: Provider?) {
-        let candidates = shown.flatMap { p in gaugeQuotas(of: p).map { BarGauge(provider: p, quota: $0) } }
-        let gauges = BarMetrics.pick(barMetrics, from: candidates, primary: primary, now: Date())
+        let now = Date()
+        let candidates = shown.flatMap { gauges(of: $0, now: now) }
+        let gauges = BarMetrics.pick(barMetrics, from: candidates, primary: primary, now: now)
         // Quand la barre attend le quota du principal mais n’a aucun pourcentage à montrer, afficher son logo seul.
         if gauges.isEmpty, barMetrics.contains(BarMetrics.primaryMax), let primary, enabled.contains(primary) {
             return (gauges, primary)
@@ -272,11 +281,16 @@ final class Accounts: ObservableObject {
         return (gauges, nil)
     }
 
-    /// Limites en pourcentage d’un relevé récent.
-    private func gaugeQuotas(of p: Provider) -> [Quota] {
-        guard clients[p] != nil, let sample = readings[p], Date().timeIntervalSince(sample.date) < 3600 else { return [] }
-        if case .failed = states[p] { return [] }
-        return sample.value.limits.filter { $0.used?.isFinite == true && ($0.reset ?? .distantFuture) > Date() }
+    private func gauges(of provider: Provider, now: Date) -> [BarGauge] {
+        guard let sample = readings[provider] else { return [] }
+        let age = now.timeIntervalSince(sample.date)
+        if !ExtensionSlots.keepsOldBarReadings {
+            guard clients[provider] != nil, age < 3600 else { return [] }
+            if case .failed = states[provider] { return [] }
+        }
+        let oldAge = age > 3600 ? Self.age(age) : nil
+        return sample.value.limits.filter { $0.used?.isFinite == true && ($0.reset ?? .distantFuture) > now }
+            .map { BarGauge(provider: provider, quota: $0, oldAge: oldAge) }
     }
 
     /// Choix du volet Barre de menus : les modes, chaque limite en pourcentage relevée, puis les choix devenus absents,

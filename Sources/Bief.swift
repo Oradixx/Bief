@@ -93,9 +93,7 @@ final class Bief: NSObject, NSApplicationDelegate {
             } else {
                 button.image = barImage(gauge, for: button)
             }
-            title = gauges.map {
-                "\($0.provider.name) · \($0.quota.title) · \(barPercent($0.quota.used)) % consommés"
-            }.joined(separator: "\n")
+            title = gauges.map(\.summary).joined(separator: "\n")
         } else {
             if let provider = fallback {
                 button.image = barImage(beside(BarLogo(provider: provider), accessory), for: button)

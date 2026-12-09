@@ -74,6 +74,10 @@ enum ExtensionSlots {
     static var settingsSections: [SettingsSection] = []
     /// Applications que le panneau propose d’ouvrir quand elles sont installées mais pas lancées.
     static var launchers: [(bundleID: String, name: String)] = []
+    /// Fournisseurs à présenter en premier, avant ceux dans l’ordre du registre.
+    static var providerOrder: [Provider] = []
+    /// Garder dans la barre un relevé encore exploitable après une heure ou un échec du client.
+    static var keepsOldBarReadings = false
     /// Relue à chaque dessin de la barre ; `nil` : rien à afficher.
     static var barAccessory: (@MainActor () -> BarAccessory?)?
 
