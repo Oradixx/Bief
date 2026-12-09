@@ -101,6 +101,13 @@ enum HistoryBudgetTests {
         let start = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 3600).rounded(.down) * 3600)
         let reset = start.addingTimeInterval(3 * day)
         journal.record(reading(30, reset: reset), for: .claude, at: start)
+        func weeks(at date: Date) -> [UsageJournal.WeekPeak] {
+            journal.weeks(for: "claude", quota: "week", recent: journal.samples, now: date)
+        }
+        expect(weeks(at: start).map(\.peak) == [30], "premier pic en cache")
+        journal.record(reading(40, reset: reset), for: .claude, at: start)
+        expect(weeks(at: start).map(\.peak) == [40], "un relevé à la même date invalide le cache")
+        expect(weeks(at: reset).map(\.current) == [false], "le renouvellement ferme la semaine en cache")
         journal.record(reading(50, reset: reset.addingTimeInterval(2)), for: .claude, at: start.addingTimeInterval(60))
         journal.record(reading(45, reset: reset), for: .claude, at: start.addingTimeInterval(120))
         expect(journal.samples.map(\.used) == [50], "un point par heure, au maximum")

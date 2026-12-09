@@ -116,7 +116,7 @@ enum PanelTests {
         expect(accounts.sections.essential == [.claude, .codex, .kiro], "l’ancien principal reste dans Essentiel")
         accounts.setEssential(.codex, false)
         let reopened = open()
-        expect(reopened.essential == [.claude, .kiro] && reopened.others == [.codex] && reopened.barMetrics == ["max"],
+        expect(reopened.sections.essential == [.claude, .kiro] && reopened.sections.others == [.codex] && reopened.barMetrics == ["max"],
                "préférences relues")
         defaults.set(["inconnu", "kiro"], forKey: "essentials")
         let other = open()
@@ -145,9 +145,9 @@ enum PanelTests {
         let lateAccounts = Accounts(defaults: late, journal: UsageJournal(directory: directory.appendingPathComponent("suivi")),
                                     locate: { _, _ in URL(fileURLWithPath: "/source/factice") },
                                     probe: { provider, _ in .available(reading(used[provider] ?? 0)) })
-        expect(lateAccounts.essential == [.claude] && lateAccounts.others == [.codex], "avant : codex décoché, dans Abonnements")
+        expect(lateAccounts.sections.essential == [.claude] && lateAccounts.sections.others == [.codex], "avant : codex décoché, dans Abonnements")
         lateAccounts.follow(.kiro)
-        expect(lateAccounts.essential == [.claude, .kiro] && lateAccounts.others == [.codex], "suivi après coup : Essentiel")
+        expect(lateAccounts.sections.essential == [.claude, .kiro] && lateAccounts.sections.others == [.codex], "suivi après coup : Essentiel")
         expect(late.stringArray(forKey: "essentials") == ["claude", "kiro"], "choix enregistré")
 
         let counted = Accounts(defaults: defaults, journal: UsageJournal(directory: directory.appendingPathComponent("compteurs")),
@@ -181,17 +181,17 @@ enum PanelTests {
         masked.toggleBarMetric("auto")
         masked.setHidden(.claude, true)
         masked.setHidden(.codex, true)
-        expect(!masked.isHidden(.codex) && masked.essential.first == .codex, "le principal ne se masque pas")
-        expect(masked.essential == [.codex, .kiro] && masked.others.isEmpty && masked.monitored.contains(.claude),
+        expect(!masked.isHidden(.codex) && masked.sections.essential.first == .codex, "le principal ne se masque pas")
+        expect(masked.sections.essential == [.codex, .kiro] && masked.sections.others.isEmpty && masked.monitored.contains(.claude),
                "carte masquée, quota toujours suivi")
         expect(masked.barPresentation.gauges.allSatisfy { $0.provider != .claude } && !masked.barOptions.contains { $0.id == "claude/mois" },
                "carte masquée : pas de jauge")
         expect(defaults.stringArray(forKey: "hiddenProviders") == ["autre-edition", "claude"], "identifiant inconnu conservé")
         expect(open().isHidden(.claude), "masquage relu")
         masked.select(.claude)
-        expect(!masked.isHidden(.claude) && masked.essential.first == .claude, "choisi comme principal : réaffiché, en tête")
+        expect(!masked.isHidden(.claude) && masked.sections.essential.first == .claude, "choisi comme principal : réaffiché, en tête")
         masked.select(.kiro)
-        expect(masked.essential.first == .kiro, "le principal passe en tête")
+        expect(masked.sections.essential.first == .kiro, "le principal passe en tête")
         masked.setHidden(.claude, true)
         masked.stop(.kiro)
         expect(masked.primary == .codex, "repli sur une carte affichée")

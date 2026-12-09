@@ -65,7 +65,16 @@ final class UsageJournal: ObservableObject {
         var id: Date { end }
     }
 
-    @Published private(set) var samples: [Sample] = []
+    private struct CachedWeeks {
+        let firstSample: Date?
+        let peaks: [WeekPeak]
+    }
+
+    private var weeksByProvider: [String: [String: CachedWeeks]] = [:]
+
+    @Published private(set) var samples: [Sample] = [] {
+        didSet { weeksByProvider.removeAll() }
+    }
     @Published private(set) var payments: [String: Payment] = [:]
     @Published private var titles: [String: String] = [:]  // libellés courants, jamais écrits sur le disque
 
@@ -159,10 +168,14 @@ final class UsageJournal: ObservableObject {
     func subscriptionPeaks(for keys: Set<String>, now: Date) -> [String: Peak] {
         guard !keys.isEmpty else { return [:] }
         let byProvider = Dictionary(grouping: samples.filter { keys.contains($0.provider) }, by: \.provider)
-        return byProvider.compactMapValues { samples in
-            guard let series = Self.orderedSeries(samples).first, series.samples.last?.weekly == true else { return nil }
-            return Self.weeklyPeak(series.samples, now: now)
+        var peaks: [String: Peak] = [:]
+        for (provider, samples) in byProvider {
+            guard let series = Self.orderedSeries(samples).first, series.samples.last?.weekly == true else { continue }
+            let recent = series.samples.filter { now.timeIntervalSince($0.date) < Self.weeklyDays * 86400 }
+            let weeks = weeks(for: provider, quota: series.quota, recent: recent, now: now)
+            peaks[provider] = Self.weeklyPeak(from: weeks, now: now)
         }
+        return peaks
     }
 
     private static func orderedSeries(_ samples: [Sample]) -> [(quota: String, samples: [Sample])] {
@@ -172,6 +185,19 @@ final class UsageJournal: ObservableObject {
                 let first = $0.samples.last?.weekly == true, second = $1.samples.last?.weekly == true
                 return first == second ? $0.quota < $1.quota : first
             }
+    }
+
+    /// Le budget et l’historique utilisent la même série récente, triée puis filtrée par date.
+    func weeks(for provider: String, quota: String, recent: [Sample], now: Date) -> [WeekPeak] {
+        let first = recent.first?.date
+        // Depuis la dernière modification du journal, le premier relevé identifie le suffixe conservé.
+        if let cached = weeksByProvider[provider]?[quota], cached.firstSample == first,
+           cached.peaks.allSatisfy({ $0.current == ($0.end > now) }) {
+            return cached.peaks
+        }
+        let weeks = Self.weekPeaks(recent, now: now)
+        weeksByProvider[provider, default: [:]][quota] = CachedWeeks(firstSample: first, peaks: weeks)
+        return weeks
     }
 
     // Plus haut relevé de chaque semaine d'une même série, la plus récente d'abord. Une semaine est couverte par un
@@ -339,7 +365,7 @@ struct HistoryDisclosure: View {
             ForEach(series, id: \.quota) { item in
                 let weekly = item.samples.last?.weekly == true
                 let title = journal.title(of: item.quota, for: provider) ?? (weekly ? "Quota hebdomadaire" : "Quota")
-                let weeks = weekly ? UsageJournal.weekPeaks(item.samples, now: now) : []
+                let weeks = weekly ? journal.weeks(for: provider.rawValue, quota: item.quota, recent: item.samples, now: now) : []
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
                         Text(title).lineLimit(1)
