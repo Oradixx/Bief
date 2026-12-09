@@ -71,7 +71,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             } else {
                 button.image = barImage(gauge, for: button)
             }
-            title = "\(p.name) · \(quota.title) · \((quota.used / 100).formatted(.percent.precision(.fractionLength(0)))) consommés"
+            title = "\(p.name) · \(quota.title) · \(((quota.used ?? 0) / 100).formatted(.percent.precision(.fractionLength(0)))) consommés"
         } else {
             if let accessory {
                 button.image = barImage(beside(Image(systemName: "gauge.medium"), accessory), for: button)

@@ -149,7 +149,7 @@ struct StatusGauge: View {
     let quota: Quota
     var style: BarStyle = .arc
     var body: some View {
-        let percent = Int(min(100, max(0, quota.used)).rounded())
+        let percent = Int(min(100, max(0, quota.used ?? 0)).rounded())
         Group {
             switch style {
             case .arc:

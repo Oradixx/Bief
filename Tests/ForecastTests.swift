@@ -69,6 +69,13 @@ enum ForecastTests {
         expect(Forecast.projection(week(40, left: -day), now: now, calendar: calendar) == nil, "renouvellement passé")
         expect(Forecast.used(week(40, left: -day), now: now) == 0, "renouvelé : 0 %")
         expect(Forecast.used(week(140, left: day), now: now) == 100, "plafond à 100 %")
+        // Compteur sans plafond : ni pourcentage, ni rythme, ni prévision.
+        let counter = Quota.counter(id: "requetes", title: "7 jours", value: "127 requêtes", detail: "dont 20 aujourd’hui",
+                                    reset: now.addingTimeInterval(0.5 * day))
+        expect(counter.used == nil && counter.value == "127 requêtes" && Forecast.used(counter, now: now) == nil, "compteur")
+        expect(Forecast.projection(counter, now: now) == nil && Forecast.paceMark(counter, now: now) == nil
+                   && Forecast.pace(counter, now: now) == nil && Forecast.useItOrLoseIt(counter, now: now) == nil
+                   && Forecast.help(counter, now: now).isEmpty, "compteur ignoré par les prévisions")
 
         // Rythme et repère : 3,5 jours sur 7
         let half = week(65, left: 3.5 * day)

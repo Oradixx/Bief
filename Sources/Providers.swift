@@ -10,11 +10,23 @@ import Foundation
 struct Quota: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
-    let used: Double  // pourcentage, de 0 à 100
+    /// Pourcentage, de 0 à 100 ; `nil` : compteur sans plafond, ignoré par la jauge, les prévisions et l’historique.
+    let used: Double?
     let reset: Date?
     let weekly: Bool
     /// Durée de la fenêtre, pour le rythme et les prévisions ; `nil` : inconnue (7 jours si `weekly`).
     var window: QuotaWindow? = nil
+    /// Texte montré à la place du pourcentage (« 127 requêtes », « 4,20 $ restants »). Avec `used`, la barre reste.
+    var value: String? = nil
+    /// Ligne de détail sous la limite.
+    var detail: String? = nil
+}
+
+extension Quota {
+    /// Consommation sans plafond : tokens, dépense, requêtes…
+    static func counter(id: String, title: String, value: String, detail: String? = nil, reset: Date? = nil) -> Quota {
+        Quota(id: id, title: title, used: nil, reset: reset, weekly: false, value: value, detail: detail)
+    }
 }
 
 enum QuotaWindow: Equatable, Sendable {

@@ -164,7 +164,7 @@ struct UnusedCard: View {
     private func help(_ sample: (value: Reading, date: Date)?) -> String {
         guard let sample else { return "" }
         return (sample.value.limits.map { quota in
-            quota.title + (quota.reset.map { " · renouvellement \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
+            quota.title + (quota.value.map { " · \($0)" } ?? "") + (quota.reset.map { " · renouvellement \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
         } + ["Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))"]).joined(separator: "\n")
     }
 }

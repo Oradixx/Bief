@@ -41,6 +41,11 @@ enum PanelTests {
         expect(!Essentials.isUnused(.claude, reading(0), now: now), "Claude garde sa carte")
         expect(!Essentials.isUnused(.kiro, Reading(plan: "Pro", limits: []), now: now), "sans limite chiffrée")
 
+        let counter = Quota.counter(id: "requetes", title: "7 jours", value: "127 requêtes")
+        expect(!Essentials.isUnused(.kiro, Reading(plan: nil, limits: [counter]), now: now), "compteurs seuls : pas inutilisé")
+        expect(!Essentials.isUnused(.kiro, Reading(plan: nil, limits: reading(0).limits + [counter]), now: now),
+               "compteur à côté d’un quota à 0 % : la carte reste")
+
         let suite = "Bief-panneau-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
@@ -78,6 +83,14 @@ enum PanelTests {
         let other = open()
         other.setEssential(.codex, true)
         expect(defaults.stringArray(forKey: "essentials") == ["codex", "inconnu", "kiro"], "identifiant inconnu conservé")
+
+        let counted = Accounts(defaults: defaults, journal: UsageJournal(directory: directory.appendingPathComponent("compteurs")),
+                               locate: { _, _ in URL(fileURLWithPath: "/source/factice") },
+                               probe: { _, _ in .available(Reading(plan: nil, limits: [counter])) })
+        counted.refreshDue()
+        try await wait { counted.readings.count == 3 }
+        expect(counted.barGauge == nil && counted.currentQuota == nil, "compteurs : aucune jauge")
+        expect(counted.journal.samples.isEmpty, "compteurs : rien au journal")
 
         let panel = PanelModel(defaults: defaults)
         expect(panel.tab == .essential && panel.showMacStatus, "valeurs par défaut du panneau")

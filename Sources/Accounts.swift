@@ -200,15 +200,15 @@ final class Accounts: ObservableObject {
     var barGauge: (provider: Provider, quota: Quota)? {
         let candidates = barSource == .primary ? primary.map { [$0] } ?? [] : monitored
         return candidates.compactMap { p in quota(of: p).map { (provider: p, quota: $0) } }
-            .max { $0.quota.used < $1.quota.used }
+            .max { $0.quota.used ?? 0 < $1.quota.used ?? 0 }
     }
 
     /// Limite la plus chargée d’un relevé récent.
     private func quota(of p: Provider) -> Quota? {
         guard clients[p] != nil, let sample = readings[p], Date().timeIntervalSince(sample.date) < 3600 else { return nil }
         if case .failed = states[p] { return nil }
-        return sample.value.limits.filter { $0.used.isFinite && ($0.reset ?? .distantFuture) > Date() }
-            .max(by: { $0.used < $1.used })
+        return sample.value.limits.filter { $0.used?.isFinite == true && ($0.reset ?? .distantFuture) > Date() }
+            .max(by: { $0.used ?? 0 < $1.used ?? 0 })
     }
 
     func returnedFromLogin() {

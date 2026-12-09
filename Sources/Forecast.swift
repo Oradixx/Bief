@@ -31,9 +31,11 @@ enum Forecast {
     }
 
     /// Une fenêtre dont le renouvellement est passé repart de 0 %, même si le relevé est plus ancien.
-    static func used(_ quota: Quota, now: Date) -> Double {
+    /// `nil` : compteur sans pourcentage.
+    static func used(_ quota: Quota, now: Date) -> Double? {
+        guard let used = quota.used else { return nil }
         if let reset = quota.reset, reset <= now { return 0 }
-        return quota.used.isFinite ? min(100, max(0, quota.used)) : 0
+        return used.isFinite ? min(100, max(0, used)) : 0
     }
 
     private static func elapsed(_ quota: Quota, now: Date, calendar: Calendar)
@@ -51,8 +53,8 @@ enum Forecast {
 
     static func projection(_ quota: Quota, now: Date, calendar: Calendar = .current) -> Projection? {
         guard let time = elapsed(quota, now: now, calendar: calendar), time.elapsed >= minimumElapsed(time.span),
-              quota.used > 0, quota.used < 100 else { return nil }
-        return Projection(used: quota.used, rate: quota.used / time.elapsed, left: time.left)
+              let used = quota.used, used > 0, used < 100 else { return nil }
+        return Projection(used: used, rate: used / time.elapsed, left: time.left)
     }
 
     /// Phrase « à ce rythme » ; `warn` quand la limite tombera avant le renouvellement.
@@ -74,7 +76,7 @@ enum Forecast {
 
     /// Où en serait un usage régulier à cet instant, de 0 à 1 : le repère dessiné sur la barre.
     static func paceMark(_ quota: Quota, now: Date, calendar: Calendar = .current) -> Double? {
-        guard let time = elapsed(quota, now: now, calendar: calendar), quota.used < 100,
+        guard let used = quota.used, used < 100, let time = elapsed(quota, now: now, calendar: calendar),
               time.elapsed > max(60, time.span / 100) else { return nil }
         return time.elapsed / time.span
     }
@@ -82,17 +84,18 @@ enum Forecast {
     /// Écart en points avec cet usage régulier ; positif : en avance, donc trop vite. Rien au tout début d’une fenêtre
     /// courte, qui s’ouvre au premier message.
     static func pace(_ quota: Quota, now: Date, calendar: Calendar = .current) -> Double? {
-        guard let mark = paceMark(quota, now: now, calendar: calendar),
+        guard let used = quota.used, let mark = paceMark(quota, now: now, calendar: calendar),
               let time = elapsed(quota, now: now, calendar: calendar),
               time.span > 86400 || time.elapsed >= min(1800, time.span / 10) else { return nil }
-        return quota.used - 100 * mark
+        return used - 100 * mark
     }
 
     /// Fenêtre de plus d’un jour qui repart à zéro dans moins de 24 h avec plus de la moitié inutilisée.
     static func useItOrLoseIt(_ quota: Quota, now: Date, calendar: Calendar = .current) -> String? {
-        guard let period = period(quota, calendar: calendar), period.span > 86400, period.end > now,
-              period.end.timeIntervalSince(now) < 86400, quota.used < 50 else { return nil }
-        return "Repart à zéro dans moins de 24 h : \(Int((100 - used(quota, now: now)).rounded())) % encore utilisables"
+        guard let used = used(quota, now: now), used < 50,
+              let period = period(quota, calendar: calendar), period.span > 86400, period.end > now,
+              period.end.timeIntervalSince(now) < 86400 else { return nil }
+        return "Repart à zéro dans moins de 24 h : \(Int((100 - used).rounded())) % encore utilisables"
     }
 
     /// Texte de l’info-bulle d’un quota.
@@ -145,12 +148,21 @@ struct QuotaRow: View {
                 HStack {
                     Text(quota.title)
                     Spacer()
-                    Text(used / 100, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                    if let value = quota.value {
+                        Text(value).monospacedDigit()
+                    } else if let used {
+                        Text(used / 100, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                    }
                 }
-                QuotaBar(used: used, mark: Forecast.paceMark(quota, now: now))
-                    .accessibilityElement()
-                    .accessibilityLabel(quota.title)
-                    .accessibilityValue("\(Int(used.rounded())) % consommés")
+                if let used {
+                    QuotaBar(used: used, mark: Forecast.paceMark(quota, now: now))
+                        .accessibilityElement()
+                        .accessibilityLabel(quota.title)
+                        .accessibilityValue("\(Int(used.rounded())) % consommés")
+                }
+                if let detail = quota.detail {
+                    Text(detail).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 if let reset = quota.reset {
                     Text(reset <= now ? "Renouvelé depuis le relevé"
                          : "Renouvellement \(reset.formatted(date: .abbreviated, time: .shortened))")

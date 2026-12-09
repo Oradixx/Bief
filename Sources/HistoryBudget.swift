@@ -98,10 +98,12 @@ final class UsageJournal: ObservableObject {
     func record(_ reading: Reading, for provider: Provider, at date: Date) {
         var updated = samples
         var changed = false
-        for quota in reading.limits where quota.used.isFinite && quota.used >= 0 {
+        // Les compteurs sans pourcentage n'entrent pas dans le journal.
+        for quota in reading.limits {
+            guard let raw = quota.used, raw.isFinite, raw >= 0 else { continue }
             let key = provider.rawValue + "/" + quota.id
             if titles[key] != quota.title { titles[key] = quota.title }
-            let used = min(quota.used, 100)
+            let used = min(raw, 100)
             let hour = Self.hour(date)
             if let index = updated.lastIndex(where: {
                 $0.provider == provider.rawValue && $0.quota == quota.id && Self.hour($0.date) == hour
