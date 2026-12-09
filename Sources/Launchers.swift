@@ -27,11 +27,10 @@ struct ClosedApp: Identifiable, Equatable {
 struct LaunchersRow: View {
     let apps: [ClosedApp]
     let opened: @MainActor () -> Void
-    var showsQuit = false
 
     var body: some View {
         HStack(spacing: 10) {
-            if !apps.isEmpty { Text("Ouvrir").font(.caption).foregroundStyle(.secondary) }
+            Text("Ouvrir").font(.caption).foregroundStyle(.secondary)
             ForEach(apps) { app in
                 Button {
                     NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) { _, _ in
@@ -41,11 +40,6 @@ struct LaunchersRow: View {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable().frame(width: 18, height: 18)
                 }
                 .buttonStyle(.plain).help("Ouvrir \(app.name)").accessibilityLabel("Ouvrir \(app.name)")
-            }
-            if showsQuit {
-                Spacer()
-                Button("Quitter") { ExtensionSlots.quit() }
-                    .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
             }
         }
     }

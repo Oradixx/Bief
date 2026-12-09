@@ -107,6 +107,12 @@ struct QuotasPanel: View {
                     heading(providers)
                     tabContent(providers)
                     macStatus
+                    if panel.compact {
+                        HStack {
+                            Spacer()
+                            readingAge(providers, now: Date())
+                        }
+                    }
                 }
                 .padding(PanelLayout.padding)
             } else {
@@ -116,9 +122,17 @@ struct QuotasPanel: View {
                     // L’alerte de chaleur ou de mémoire et les lanceurs restent visibles pendant le défilement.
                     VStack(alignment: .leading, spacing: spacing) {
                         macStatus
-                        if panel.compact { Divider() }
-                        if panel.compact || !panel.closedApps.isEmpty {
-                            LaunchersRow(apps: panel.closedApps, opened: panel.refresh, showsQuit: panel.compact)
+                        if panel.compact {
+                            Divider()
+                            HStack(spacing: 10) {
+                                launchers
+                                Spacer()
+                                TimelineView(.everyMinute) { context in
+                                    readingAge(providers, now: context.date)
+                                }
+                            }
+                        } else {
+                            launchers
                         }
                     }
                 }
@@ -139,6 +153,16 @@ struct QuotasPanel: View {
         }
     }
 
+    @ViewBuilder private var launchers: some View {
+        if !panel.closedApps.isEmpty { LaunchersRow(apps: panel.closedApps, opened: panel.refresh) }
+    }
+
+    @ViewBuilder private func readingAge(_ providers: [Provider], now: Date) -> some View {
+        if let age = accounts.readingAge(of: providers, now: now) {
+            Text(age.text).font(.caption).foregroundStyle(age.old ? Color.orange : Color.secondary).lineLimit(1)
+        }
+    }
+
     private func heading(_ providers: [Provider]) -> some View {
         VStack(alignment: .leading, spacing: spacing) {
             header(providers)
@@ -151,8 +175,8 @@ struct QuotasPanel: View {
             if !panel.compact { Text(AppIdentity.name).font(.headline) }
             if panel.copied && !shared {
                 Label("Image copiée", systemImage: "checkmark").font(.caption).foregroundStyle(.green)
-            } else if let age = accounts.readingAge(of: providers, now: Date()) {
-                Text(age.text).font(.caption).foregroundStyle(age.old ? Color.orange : Color.secondary).lineLimit(1)
+            } else if !panel.compact {
+                readingAge(providers, now: Date())
             }
             Spacer()
             if !shared {
@@ -174,10 +198,8 @@ struct QuotasPanel: View {
                     }
                     Toggle("Compact", isOn: $panel.compact)
                     Button("Copier une image du panneau") { DispatchQueue.main.async { copyPicture() } }
-                    if !panel.compact {
-                        Divider()
-                        Button("Quitter \(AppIdentity.name)") { ExtensionSlots.quit() }
-                    }
+                    Divider()
+                    Button("Quitter \(AppIdentity.name)") { ExtensionSlots.quit() }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Actions")
                 .foregroundStyle(panel.compact ? Color.secondary : Color.primary)
