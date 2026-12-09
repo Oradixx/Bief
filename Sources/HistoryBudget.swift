@@ -187,6 +187,17 @@ final class UsageJournal: ObservableObject {
             }
     }
 
+    nonisolated static func recentSamples(_ samples: [Sample], now: Date) -> [Sample] {
+        let days = samples.last?.weekly == true ? weeklyDays : 7
+        let cutoff = now.addingTimeInterval(-days * 86400)
+        return samples.filter { $0.date > cutoff && $0.date <= now }
+    }
+
+    nonisolated static func hasTrend(_ samples: [Sample]) -> Bool {
+        guard let first = samples.first else { return false }
+        return samples.dropFirst().contains { $0.date != first.date }
+    }
+
     /// Le budget et l’historique utilisent la même série récente, triée puis filtrée par date.
     func weeks(for provider: String, quota: String, recent: [Sample], now: Date) -> [WeekPeak] {
         let first = recent.first?.date
@@ -355,8 +366,7 @@ struct HistoryDisclosure: View {
         // La purge n'a lieu qu'à un nouveau relevé : un fournisseur muet peut garder des points hors du graphique.
         let now = Date()
         let series = all.compactMap { item -> (quota: String, samples: [UsageJournal.Sample])? in
-            let span: TimeInterval = (item.samples.last?.weekly == true ? UsageJournal.weeklyDays : 7) * 86400
-            let recent = item.samples.filter { now.timeIntervalSince($0.date) < span }
+            let recent = UsageJournal.recentSamples(item.samples, now: now)
             return recent.isEmpty ? nil : (item.quota, recent)
         }
         if series.isEmpty {
@@ -366,21 +376,28 @@ struct HistoryDisclosure: View {
                 let weekly = item.samples.last?.weekly == true
                 let title = journal.title(of: item.quota, for: provider) ?? (weekly ? "Quota hebdomadaire" : "Quota")
                 let weeks = weekly ? journal.weeks(for: provider.rawValue, quota: item.quota, recent: item.samples, now: now) : []
+                let trend = UsageJournal.hasTrend(item.samples)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
                         Text(title).lineLimit(1)
                         Spacer(minLength: 4)
-                        Text(weekly ? "8 semaines" : "7 jours").foregroundStyle(.secondary)
+                        if !weeks.isEmpty {
+                            Text("Pics par semaine").foregroundStyle(.secondary)
+                        } else if trend {
+                            Text(weekly ? "Sur 8 semaines" : "Sur 7 jours").foregroundStyle(.secondary)
+                        } else if let last = item.samples.last {
+                            Text("Dernier relevé · \(Int(last.used.rounded())) %").foregroundStyle(.secondary)
+                        }
                     }
-                    if weeks.isEmpty {
-                        chart(item.samples, days: weekly ? UsageJournal.weeklyDays : 7, title: title)
-                    } else {
+                    if !weeks.isEmpty {
                         WeekHistory(samples: item.samples, weeks: weeks, title: title)
                         peak(UsageJournal.weeklyPeak(from: weeks, now: now))
+                    } else if trend {
+                        chart(item.samples, days: weekly ? UsageJournal.weeklyDays : 7, title: title, now: now)
                     }
                 }
             }
-            Text("Relevés conservés sur ce Mac · échelle 0–100 %")
+            Text("Relevés conservés sur ce Mac")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -391,14 +408,17 @@ struct HistoryDisclosure: View {
     }
 
     // Une ligne par fenêtre de quota : un renouvellement ne se lit pas comme une baisse progressive.
-    private func chart(_ samples: [UsageJournal.Sample], days: Double, title: String) -> some View {
-        let now = Date()
+    private func chart(_ samples: [UsageJournal.Sample], days: Double, title: String, now: Date) -> some View {
+        let windows = samples.map { sample in
+            sample.reset.map { String(Int(($0.timeIntervalSince1970 / 3600).rounded())) } ?? ""
+        }
+        let counts = Dictionary(grouping: windows, by: { $0 }).mapValues(\.count)
         return Chart(samples.indices, id: \.self) { index in
             let sample = samples[index]
-            let window = sample.reset.map { String(Int(($0.timeIntervalSince1970 / 3600).rounded())) } ?? ""
+            let window = windows[index]
             LineMark(x: .value("Date", sample.date), y: .value("Utilisé", sample.used),
                      series: .value("Fenêtre", window))
-            if samples.count < 3 {
+            if counts[window] == 1 || samples.count < 3 {
                 PointMark(x: .value("Date", sample.date), y: .value("Utilisé", sample.used)).symbolSize(12)
             }
         }

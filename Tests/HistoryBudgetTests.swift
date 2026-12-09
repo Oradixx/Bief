@@ -82,6 +82,17 @@ enum HistoryBudgetTests {
         expect(sparse?.previous.isEmpty == true && sparse?.shift == 7 * day, "semaine sans relevé : pas de précédente")
         expect(UsageJournal.weekComparison([], weeks: []) == nil, "aucune semaine")
 
+        let recent = sample(45, resetAgo: 0, weekly: false)
+        let older = sample(25, resetAgo: 0, hoursBefore: 2, weekly: false)
+        let stale = sample(90, resetAgo: 8, weekly: false)
+        let future = sample(55, resetAgo: -1, weekly: false)
+        let visible = UsageJournal.recentSamples([stale, recent, future], now: now)
+        expect(visible == [recent], "seuls les points dans la fenêtre du graphique sont visibles")
+        expect(!UsageJournal.hasTrend([]), "aucun graphique sans relevé")
+        expect(!UsageJournal.hasTrend(visible), "un relevé récent reste un texte")
+        expect(!UsageJournal.hasTrend([recent, recent]), "deux points à la même date ne font pas une courbe")
+        expect(UsageJournal.hasTrend([older, recent]), "deux dates distinctes font une courbe")
+
         typealias Payment = UsageJournal.Payment
         expect(Payment.amount(from: "12,50") == 12.5, "virgule")
         expect(Payment.amount(from: " 1 200 ") == 1200, "espaces")

@@ -10,7 +10,8 @@ struct WeekHistory: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if let comparison = UsageJournal.weekComparison(samples, weeks: weeks) {
+            if let comparison = UsageJournal.weekComparison(samples, weeks: weeks),
+               UsageJournal.hasTrend(comparison.current) || UsageJournal.hasTrend(comparison.previous) {
                 WeekChart(current: comparison.current, previous: comparison.previous, reset: comparison.reset,
                           shift: comparison.shift)
                     .accessibilityElement()
@@ -57,8 +58,8 @@ private struct WeekChart: View {
             .frame(height: 30)
             .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.06)))
             HStack(spacing: 8) {
-                legend("cette semaine", Color.accentColor, width: 2)
-                if !previous.isEmpty { legend("précédente", Color.secondary.opacity(0.45), width: 1.5) }
+                if UsageJournal.hasTrend(current) { legend("cette semaine", Color.accentColor, width: 2) }
+                if UsageJournal.hasTrend(previous) { legend("précédente", Color.secondary.opacity(0.45), width: 1.5) }
                 legend("usage régulier", Color.secondary.opacity(0.6), width: 1, dash: [3, 2])
             }
             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -69,7 +70,7 @@ private struct WeekChart: View {
     private func line(_ samples: [UsageJournal.Sample], shift: TimeInterval, in size: CGSize) -> Path {
         let start = reset.addingTimeInterval(-7 * 86400)
         return Path { path in
-            guard !samples.isEmpty else { return }
+            guard UsageJournal.hasTrend(samples) else { return }
             path.move(to: CGPoint(x: 0, y: size.height))
             for sample in samples {
                 let elapsed = sample.date.addingTimeInterval(shift).timeIntervalSince(start)
