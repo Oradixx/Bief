@@ -13,6 +13,7 @@ enum PanelTab: Int, CaseIterable {
 final class PanelModel: ObservableObject {
     @Published var tab: PanelTab { didSet { defaults.set(tab.rawValue, forKey: "tab") } }
     @Published var compact: Bool { didSet { defaults.set(compact, forKey: "compactPanel") } }
+    @Published var showBudget: Bool { didSet { defaults.set(showBudget, forKey: "showBudget") } }
     @Published var showMacStatus: Bool { didSet { defaults.set(showMacStatus, forKey: "showMacStatus") } }
     @Published private(set) var mac: MacStatus
     @Published var copied = false  // image du panneau copiée, signalée quelques secondes
@@ -27,6 +28,7 @@ final class PanelModel: ObservableObject {
         self.defaults = defaults
         tab = PanelTab(rawValue: defaults.integer(forKey: "tab")) ?? .essential
         compact = defaults.bool(forKey: "compactPanel")
+        showBudget = defaults.object(forKey: "showBudget") as? Bool ?? true
         showMacStatus = defaults.object(forKey: "showMacStatus") as? Bool ?? true
         self.mac = mac
     }
@@ -155,7 +157,8 @@ struct QuotasPanel: View {
     @ViewBuilder private func subscriptions(_ others: [Provider]) -> some View {
         let now = Date()
         let unused = others.filter { accounts.isUnused($0, now: now) }
-        if !shared { BudgetCard(budget: budget, open: open, compact: panel.compact) }  // montants : jamais dans l’image partagée
+        // Les montants restent hors de l’image partagée.
+        if panel.showBudget && !shared { BudgetCard(budget: budget, open: open, compact: panel.compact) }
         ForEach(others.filter { !unused.contains($0) }) { card($0) }
         if !unused.isEmpty { UnusedCard(providers: unused, accounts: accounts, compact: panel.compact) }
         if others.isEmpty {

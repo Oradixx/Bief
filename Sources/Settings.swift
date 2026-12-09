@@ -234,6 +234,13 @@ private struct DisplaySettings: View {
                 Text("Mémoire et température du Mac").frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
+            Toggle(isOn: $panel.showBudget) {
+                Text("Mon budget dans Abonnements").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            ForEach(ExtensionSlots.displaySettings.indices, id: \.self) { index in
+                ExtensionSlots.displaySettings[index]()
+            }
         }
     }
 }

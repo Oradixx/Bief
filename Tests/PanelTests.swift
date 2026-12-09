@@ -260,6 +260,9 @@ enum PanelTests {
         expect(!panel.compact && defaults.object(forKey: "compactPanel") == nil, "affichage détaillé par défaut")
         panel.compact = true
         expect(PanelModel(defaults: defaults).compact, "choix Compact conservé")
+        expect(panel.showBudget && defaults.object(forKey: "showBudget") == nil, "carte budget visible par défaut")
+        panel.showBudget = false
+        expect(!PanelModel(defaults: defaults).showBudget, "choix de masquer le budget conservé")
         expect(panel.tab == .essential && panel.showMacStatus, "valeurs par défaut du panneau")
         panel.tab = .subscriptions
         panel.showMacStatus = false

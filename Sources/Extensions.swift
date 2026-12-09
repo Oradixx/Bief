@@ -67,6 +67,8 @@ enum ExtensionSlots {
     /// Entrées ajoutées au catalogue des forfaits, par identifiant de fournisseur ou d’abonnement. Relues à chaque
     /// rechargement : `PlanCatalog.load(from:)` lit un fichier au même format que celui de l’application.
     static var planCatalogs: [@MainActor () -> [String: PlanList]] = []
+    /// Réglages d’affichage des cartes ajoutées.
+    static var displaySettings: [@MainActor () -> AnyView] = []
     /// Volets de la fenêtre des réglages, après ceux de l’application.
     static var settingsSections: [SettingsSection] = []
     /// Applications que le panneau propose d’ouvrir quand elles sont installées mais pas lancées.
