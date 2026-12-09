@@ -1,0 +1,41 @@
+// Petits éléments d’interface communs au panneau et aux réglages.
+
+import SwiftUI
+
+struct Card<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) { content }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.secondary.opacity(0.09)))
+    }
+}
+
+/// Sélecteur en capsules, plus compact que le sélecteur segmenté du système.
+struct CapsulePicker<Value: Hashable>: View {
+    let options: [(value: Value, label: String)]
+    @Binding var selection: Value
+    var wide = false
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.value) { option in
+                Button { selection = option.value } label: {
+                    Text(option.label).font(.caption.weight(.medium)).monospacedDigit()
+                        .frame(maxWidth: wide ? .infinity : nil)
+                        .padding(.horizontal, 7).padding(.vertical, wide ? 4 : 2)
+                        .background(Capsule().fill(selection == option.value ? Color.secondary.opacity(0.28) : Color.clear))
+                        .foregroundStyle(selection == option.value ? Color.primary : Color.secondary)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == option.value ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Capsule().fill(Color.secondary.opacity(0.12)))
+        .fixedSize(horizontal: !wide, vertical: true)
+    }
+}

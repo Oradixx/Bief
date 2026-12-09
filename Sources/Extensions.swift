@@ -34,6 +34,8 @@ struct BarAccessory {
 enum ExtensionSlots {
     /// Cartes du panneau, sous les fournisseurs. Chacune observe son propre état.
     static var panelCards: [@MainActor () -> AnyView] = []
+    /// Sources de tokens ajoutées à la répartition des modèles, après les journaux lus par l’application.
+    static var tokenSources: [TokenSource] = []
     /// Sections de la fenêtre des fournisseurs, sous leur liste.
     static var settingsSections: [@MainActor () -> AnyView] = []
     /// Relue à chaque dessin de la barre ; `nil` : rien à afficher.

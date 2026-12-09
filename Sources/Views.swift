@@ -132,6 +132,7 @@ struct QuotasPanel: View {
     @StateObject private var layout = PanelLayout()
     @AppStorage("barStyle") private var barStyle = BarStyle.arc
     @ObservedObject var accounts: Accounts
+    @ObservedObject var shares: SharesModel
     let configure: () -> Void
 
     var body: some View {
@@ -145,6 +146,7 @@ struct QuotasPanel: View {
                     Picker("Style de la barre", selection: $barStyle) {
                         ForEach(BarStyle.allCases) { Text($0.name).tag($0) }
                     }
+                    Toggle("Répartition des modèles", isOn: $shares.shown)
                     Divider()
                     Button("Quitter \(AppIdentity.name)") { NSApp.terminate(nil) }
                 } label: { Image(systemName: "ellipsis.circle") }
@@ -155,7 +157,7 @@ struct QuotasPanel: View {
                 Text("Quel quota veux-tu suivre ?").font(.title3.bold())
                 Button("Choisir un fournisseur…", action: configure)
             }
-            if !accounts.monitored.isEmpty || !ExtensionSlots.panelCards.isEmpty {
+            if !accounts.monitored.isEmpty || !ExtensionSlots.panelCards.isEmpty || shares.shown {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(accounts.monitored) { p in
@@ -188,6 +190,7 @@ struct QuotasPanel: View {
                             if index > 0 || !accounts.monitored.isEmpty { Divider() }
                             ExtensionSlots.panelCards[index]()
                         }
+                        if shares.shown { SharesCard(model: shares) }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 4)
                     .background(GeometryReader { proxy in
                         Color.clear.preference(key: PanelContentHeight.self, value: proxy.size.height)

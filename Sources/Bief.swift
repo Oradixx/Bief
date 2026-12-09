@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let accounts = Accounts()
+    private let shares = SharesModel()
     private var item: NSStatusItem!
     private let panel = NSPopover()
     private var window: NSWindow?
@@ -29,7 +30,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         item.button?.target = self
         item.button?.action = #selector(togglePanel)
         panel.behavior = .transient
-        panel.contentViewController = NSHostingController(rootView: QuotasPanel(accounts: accounts, configure: { [weak self] in self?.showConnections() }))
+        panel.contentViewController = NSHostingController(rootView: QuotasPanel(accounts: accounts, shares: shares, configure: { [weak self] in self?.showConnections() }))
         observer = accounts.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.updateIcon() }
         styleObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .merge(with: NotificationCenter.default.publisher(for: ExtensionSlots.barNeedsUpdate))
@@ -89,6 +90,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if panel.isShown { panel.performClose(nil); return }
         guard let button = item.button else { return }
         accounts.refreshDue()
+        shares.refresh()
         ExtensionSlots.notifyPanelWillOpen()
         panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
