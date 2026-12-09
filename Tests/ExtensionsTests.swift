@@ -112,12 +112,12 @@ enum ExtensionsTests {
         let supplement = ProviderSupplement(locate: { tool }, resolve: { official, _ in
             seen.officials.append(official)
             return .available(Reading(plan: "Daté", limits: [limit], observedAt: old))
-        }, refreshInterval: 5)
+        }, refreshInterval: 0.3)
         precondition(ProviderRegistry.supplement(.codex, with: supplement))
         let codex = Provider.codex
-        precondition(codex.refreshInterval == 5 && codex.clientInterval == 300
+        precondition(codex.refreshInterval == 0.3 && codex.clientInterval == 300
                      && Provider.claude.refreshInterval == 300 && Accounts.heartbeat(for: [.claude]) == 60
-                     && Accounts.heartbeat(for: [.claude, codex]) == 5 && Accounts.heartbeat(for: []) == 60)
+                     && Accounts.heartbeat(for: [.claude, codex]) == 1 && Accounts.heartbeat(for: []) == 60)
 
         // Le client officiel ne tourne qu'une fois dans sa cadence ; le complément, lui, est relu à chaque fois.
         for _ in 0..<3 { _ = codex.probe(at: tool) }
@@ -152,6 +152,38 @@ enum ExtensionsTests {
                      && accounts.readingAge(of: [codex], now: now)?.old == true)
         precondition(accounts.journal.samples.contains { $0.provider == "codex" && $0.date == old && $0.used == 33 })
         precondition(accounts.barGauges.isEmpty, "un relevé de plus d’une heure ne dessine pas la barre")
+
+        // Relecture échue d'un complément rapide : l'état reste « prêt », et un relevé qui ne remonte pas le temps ne remplace rien.
+        try await Task.sleep(nanoseconds: 400_000_000)
+        accounts.refreshDue()
+        guard case .ready = accounts.states[codex] else { preconditionFailure("relecture silencieuse") }
+        try await wait { seen.officials.count > 4 }
+        guard case .ready = accounts.states[codex] else { preconditionFailure("toujours prêt") }
+        precondition(accounts.readings[codex]?.date == old, "relevé identique : rien ne change")
+
+        final class Replies: @unchecked Sendable {
+            var next: [ProbeResult] = []
+            func pop() -> ProbeResult { next.removeFirst() }
+        }
+        let replies = Replies()
+        let other = UserDefaults(suiteName: suite + "-bis")!
+        defer { other.removePersistentDomain(forName: suite + "-bis") }
+        let ordered = Accounts(defaults: other, journal: UsageJournal(directory: dir.appendingPathComponent("bis")),
+                               locate: { p, _ in p == .codex ? tool : nil }, probe: { _, _ in replies.pop() })
+        func reply(_ age: TimeInterval, _ used: Double) -> ProbeResult {
+            .available(Reading(plan: "Daté", limits: [Quota(id: "five_hour", title: "5 heures", used: used, reset: nil, weekly: false)],
+                               observedAt: now.addingTimeInterval(-age)))
+        }
+        replies.next = [reply(100, 10)]
+        ordered.follow(codex)
+        try await wait { ordered.readings[codex] != nil }
+        for (age, used, expected) in [(200.0, 99.0, 10.0), (100, 98, 10), (50, 20, 20)] {
+            replies.next = [reply(age, used)]
+            ordered.refresh(codex)
+            try await wait { if case .ready = ordered.states[codex] { true } else { false } }
+            precondition(ordered.readings[codex]?.value.limits.first?.used == expected, "relevé \(age) s : \(expected)")
+        }
+        precondition(ordered.readings[codex]?.date == now.addingTimeInterval(-50))
     }
 
     static func seal() {

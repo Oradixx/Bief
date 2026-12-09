@@ -161,7 +161,10 @@ final class Accounts: ObservableObject {
     func refreshDue() {
         discover()
         for p in monitored {
-            if Date().timeIntervalSince(lastAttempt[p] ?? .distantPast) >= p.refreshInterval { start(p) }
+            // Un fournisseur relu souvent reste « prêt » pendant la relecture : pas de clignotement toutes les quelques secondes.
+            if Date().timeIntervalSince(lastAttempt[p] ?? .distantPast) >= p.refreshInterval {
+                start(p, quiet: p.refreshInterval < p.clientInterval)
+            }
         }
     }
 
@@ -172,7 +175,7 @@ final class Accounts: ObservableObject {
         start(p)
     }
 
-    private func start(_ p: Provider) {
+    private func start(_ p: Provider, quiet: Bool = false) {
         guard enabled.contains(p) else { return }
         if let pending = requests[p] {
             // Sonde jamais revenue : abandonnée sans en relancer une aussitôt ; sa réponse tardive sera ignorée.
@@ -191,7 +194,7 @@ final class Accounts: ObservableObject {
         }
         let request = UUID()
         requests[p] = (request, ProcessInfo.processInfo.systemUptime)
-        states[p] = .loading
+        if !quiet || !isReady(p) { states[p] = .loading }
         Task { [probe] in
             let result = await Task.detached(priority: .utility) { probe(p, executable) }.value
             guard requests[p]?.id == request else { return }
@@ -199,6 +202,12 @@ final class Accounts: ObservableObject {
             switch result {
             case .available(let value):
                 let date = value.date(readAt: Date())
+                // Un relevé que sa source date, et qui n'est pas plus récent que celui affiché, ne le remplace pas : l'écran
+                // ne remonte pas dans le temps, et une relecture sans nouveauté ne redessine rien.
+                if value.observedAt != nil, let shown = readings[p], date <= shown.date {
+                    if !isReady(p) { states[p] = .ready }
+                    return
+                }
                 let reading = value.dated(at: date)
                 readings[p] = (reading, date)
                 states[p] = .ready
@@ -210,6 +219,10 @@ final class Accounts: ObservableObject {
                 states[p] = .failed(reason)
             }
         }
+    }
+
+    private func isReady(_ p: Provider) -> Bool {
+        if case .ready = states[p] { true } else { false }
     }
 
     /// Âge du plus ancien relevé parmi ces cartes ; `old` au-delà d’une heure. `nil` : aucune carte.
