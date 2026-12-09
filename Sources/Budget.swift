@@ -114,6 +114,7 @@ final class BudgetModel: ObservableObject {
 
     @Published var students: Bool { didSet { defaults.set(students, forKey: "studentOffers") } }
     @Published var cardExpanded = false
+    @Published var compactPeakExpanded = false
     @Published var draft = PaymentDraft()
     @Published var customName = ""
     @Published private(set) var editing: String?  // clé en cours de saisie ; « + » : nouvel abonnement

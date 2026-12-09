@@ -214,6 +214,7 @@ struct QuotaRow: View {
     let quota: Quota
     var compact = false
     var showWarningIcon = true
+    var compactTitle: String? = nil
 
     var body: some View {
         let now = Date()
@@ -233,7 +234,7 @@ struct QuotaRow: View {
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(quota.compactLabel.title).lineLimit(1)
+                Text(compactTitle ?? quota.compactLabel.title).lineLimit(1)
                     .frame(width: analysis.used == nil ? nil : 78, alignment: .leading)
                     .accessibilityHint(help)
                 if let used = analysis.used {
@@ -280,7 +281,11 @@ struct QuotaRow: View {
         if let value = quota.value {
             Text(value).monospacedDigit()
         } else if let used {
-            Text(used / 100, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+            if compact {
+                Text("\(Int(used.rounded())) %").monospacedDigit()
+            } else {
+                Text(used / 100, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+            }
         }
     }
 

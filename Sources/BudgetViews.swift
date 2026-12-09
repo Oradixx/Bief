@@ -33,9 +33,14 @@ struct BudgetCard: View {
                     Text("Aucun paiement confirmé").font(.caption).foregroundStyle(.secondary)
                 }
                 let keys = budget.keys.filter { payments[$0] != nil }
-                let paidProviders = Set(keys.filter { (payments[$0]?.amount ?? 0) > 0 && Provider(rawValue: $0) != nil })
+                let paidProviders = Set(keys.filter { key in
+                    (payments[key]?.amount ?? 0) > 0 && Provider(rawValue: key) != nil
+                        && (!compact || key == Provider.claude.rawValue && budget.compactPeakExpanded)
+                })
                 let peaks = budget.journal.subscriptionPeaks(for: paidProviders, now: Date())
-                ForEach(keys, id: \.self) { line($0, payments[$0]!, peak: peaks[$0]) }
+                VStack(alignment: .leading, spacing: compact ? 5 : 8) {
+                    ForEach(keys, id: \.self) { line($0, payments[$0]!, peak: peaks[$0]) }
+                }
                 Divider()
                 Button { open(.overview) } label: {
                     HStack {
@@ -51,27 +56,52 @@ struct BudgetCard: View {
     }
 
     @ViewBuilder private func line(_ key: String, _ payment: UsageJournal.Payment, peak: UsageJournal.Peak?) -> some View {
+        let followsUsage = compact && key == Provider.claude.rawValue && payment.amount > 0
         VStack(alignment: .leading, spacing: 3) {
-            Button { open(.subscription(key)) } label: {
-                HStack(spacing: 6) {
-                    SubscriptionIcon(key: key, size: 14, compact: compact).panelLogoStyle()
-                    Text(budget.name(of: key)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(Budget.price(payment.amount, payment.currency) + (payment.annual ? "/an" : "/mois"))
-                        .monospacedDigit().fixedSize()
+            if followsUsage {
+                HStack(spacing: 8) {
+                    Button { budget.compactPeakExpanded.toggle() } label: {
+                        paymentLabel(key, payment, disclosure: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(budget.compactPeakExpanded ? "Suivi déplié" : "Suivi replié")
+                    .help("Suivi de l’usage sur les quatre dernières semaines")
+                    Button { open(.subscription(key)) } label: {
+                        Image(systemName: "arrow.up.right.square").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Détail du paiement")
+                    .help("Ouvrir le détail du paiement")
                 }
-                .font(.caption).contentShape(Rectangle())
+            } else {
+                Button { open(.subscription(key)) } label: { paymentLabel(key, payment) }
+                    .buttonStyle(.plain)
+                    .help(payment.plan ?? "")
             }
-            .buttonStyle(.plain)
-            .help(payment.plan ?? "")
-            // Le pic des semaines closes, en regard de ce que coûte l'abonnement.
             if let peak {
                 Text(peak.text)
                     .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.leading, 20)
                     .help(UsageJournal.Peak.help)
+            } else if followsUsage && budget.compactPeakExpanded {
+                Text("Aucun relevé récent").font(.caption2).foregroundStyle(.secondary).padding(.leading, 20)
             }
         }
+    }
+
+    private func paymentLabel(_ key: String, _ payment: UsageJournal.Payment, disclosure: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            SubscriptionIcon(key: key, size: 14, compact: compact).panelLogoStyle()
+            Text(budget.name(of: key)).lineLimit(1)
+            if disclosure {
+                Image(systemName: budget.compactPeakExpanded ? "chevron.down" : "chevron.right")
+                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            Spacer(minLength: 4)
+            Text(Budget.price(payment.amount, payment.currency) + (payment.annual ? "/an" : "/mois"))
+                .monospacedDigit().fixedSize()
+        }
+        .font(.caption).contentShape(Rectangle())
     }
 }
 

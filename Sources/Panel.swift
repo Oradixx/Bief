@@ -246,7 +246,7 @@ struct QuotasPanel: View {
         return Card(compact: panel.compact) {
             let help = sample.map { readingHelp($0, provider: p) } ?? accounts.status(p)
             if panel.compact {
-                CardHeader(title: p.compactName, badge: sample?.value.compactBadge) {
+                CardHeader(title: p.compactName, badge: p.compactBadge(in: sample?.value)) {
                     ProviderLogo(provider: p, size: 14, compact: true).panelLogoStyle()
                 } trailing: {
                     if let sample, Date().timeIntervalSince(sample.date) > 3600, !sample.value.limits.isEmpty {
@@ -274,7 +274,8 @@ struct QuotasPanel: View {
             }
             if let sample {
                 ForEach(sample.value.limits) { quota in
-                    QuotaRow(quota: quota, compact: panel.compact, showWarningIcon: panel.tab == .essential)
+                    QuotaRow(quota: quota, compact: panel.compact, showWarningIcon: panel.compact || panel.tab == .essential,
+                             compactTitle: panel.compact ? p.compactTitle(for: quota) : nil)
                     if quota.id == trendQuota?.id {
                         TrendDisclosure(provider: p, journal: accounts.journal, quota: quota, compact: panel.compact)
                     }
@@ -312,10 +313,18 @@ private extension Provider {
             .replacingOccurrences(of: " (Gemini)", with: "")
             .replacingOccurrences(of: "GitHub Copilot", with: "Copilot")
     }
-}
 
-private extension Reading {
-    var compactBadge: String? { limits.lazy.compactMap { $0.compactLabel.badge }.first ?? plan }
+    func compactBadge(in reading: Reading?) -> String? {
+        guard let reading else { return nil }
+        if let badge = reading.limits.lazy.compactMap({ $0.compactLabel.badge }).first { return badge }
+        if self == .kiro, let plan = reading.plan, plan.hasPrefix("Kiro ") { return String(plan.dropFirst(5)) }
+        return reading.plan
+    }
+
+    func compactTitle(for quota: Quota) -> String? {
+        if self == .kiro && quota.id == "plan" || self == .copilot && quota.id == "premium_interactions" { return "Mois" }
+        return nil
+    }
 }
 
 // Fournisseurs à 0 %, une ligne chacun ; le détail est dans l’info-bulle.
@@ -337,7 +346,7 @@ struct UnusedCard: View {
                 HStack(spacing: 7) {
                     ProviderLogo(provider: p, size: 14, compact: compact).panelLogoStyle()
                     Text(compact ? p.compactName : p.name).lineLimit(1)
-                    if compact, let badge = sample?.value.compactBadge { PlanBadge(text: badge) }
+                    if compact, let badge = p.compactBadge(in: sample?.value) { PlanBadge(text: badge) }
                     if !compact, let plan = sample?.value.plan { Text(plan).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                     Spacer(minLength: 6)
                     Text("0 %").fontWeight(.semibold).monospacedDigit().foregroundStyle(usageColor(0))
