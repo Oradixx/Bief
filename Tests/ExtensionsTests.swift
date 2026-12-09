@@ -7,8 +7,10 @@ enum ExtensionsTests {
     static func main() async throws {
         identity()
         precondition(ExtensionSlots.panelCards.isEmpty && ExtensionSlots.settingsSections.isEmpty
-                     && ExtensionSlots.barAccessory == nil && ExtensionSlots.panelWillOpen.isEmpty)
+                     && ExtensionSlots.barAccessory == nil && ExtensionSlots.panelWillOpen.isEmpty
+                     && ExtensionSlots.willQuit.isEmpty)
         panelOpening()
+        quitting()
         AppExtensions.register()  // sans fichier ajouté : ne fait rien
         precondition(Provider.allCases.count == BuiltinProvider.allCases.count)
         print("OK · identité par défaut, emplacements vides")
@@ -32,6 +34,20 @@ enum ExtensionsTests {
         ExtensionSlots.notifyPanelWillOpen()
         precondition(calls == [1, 2, 1, 2])
         ExtensionSlots.panelWillOpen = []
+    }
+
+    // Les crochets de fermeture ne partent que par « Quitter », avant l'arrêt, dans leur ordre.
+    static func quitting() {
+        var calls: [String] = []
+        ExtensionSlots.notifyPanelWillOpen()
+        ExtensionSlots.quit { calls.append("arrêt") }  // sans abonné : seulement l'arrêt
+        precondition(calls == ["arrêt"])
+        calls = []
+        ExtensionSlots.willQuit = [{ calls.append("un") }, { calls.append("deux") }]
+        precondition(calls.isEmpty, "rien avant l'action")
+        ExtensionSlots.quit { calls.append("arrêt") }
+        precondition(calls == ["un", "deux", "arrêt"])
+        ExtensionSlots.willQuit = []
     }
 
     static func stuckProbeAndLogo() async throws {

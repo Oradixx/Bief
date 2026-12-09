@@ -65,6 +65,17 @@ enum ExtensionSlots {
 
     static func notifyPanelWillOpen() { panelWillOpen.forEach { $0() } }
 
+    /// Appelés une fois, dans leur ordre d’ajout, quand la personne choisit « Quitter » dans le panneau, juste avant que
+    /// l’application s’arrête. Pas à chaque arrêt : remplacer l’application, un redémarrage ou une session qui se ferme ne
+    /// passent pas par là.
+    static var willQuit: [@MainActor () -> Void] = []
+
+    /// Action « Quitter » du panneau : les crochets, puis l’arrêt (`terminate`, remplaçable pour un essai).
+    static func quit(terminate: () -> Void = { NSApp.terminate(nil) }) {
+        willQuit.forEach { $0() }
+        terminate()
+    }
+
     nonisolated static let barNeedsUpdate = Notification.Name("io.github.oradixx.bief.barNeedsUpdate")
 
     /// À appeler, depuis n’importe quel fil, quand l’élément de barre change, sans attendre le prochain relevé.

@@ -94,7 +94,7 @@ struct QuotasPanel: View {
                     }
                     Button("Copier une image du panneau") { DispatchQueue.main.async { copyPicture() } }
                     Divider()
-                    Button("Quitter \(AppIdentity.name)") { NSApp.terminate(nil) }
+                    Button("Quitter \(AppIdentity.name)") { ExtensionSlots.quit() }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Actions")
             }
