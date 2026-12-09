@@ -26,6 +26,28 @@ enum ModelSharesTests {
         #"{"type":"assistant","timestamp":"\#(stamp(daysAgo))","message":{"id":"\#(id)","model":"\#(model)","content":"texte","usage":\#(usage)}}"#
     }
 
+    static func millis(_ daysAgo: Double) -> Int { Int(now.addingTimeInterval(-daysAgo * 86400).timeIntervalSince1970 * 1000) }
+
+    /// Événements d’un journal Codex : modèle actif (« turn_context ») et cumul de la session (« token_count »).
+    static func turn(_ model: String, _ daysAgo: Double) -> String {
+        #"{"timestamp":"\#(stamp(daysAgo))","type":"turn_context","payload":{"turn_id":"t","model":"\#(model)"}}"#
+    }
+
+    static func count(_ daysAgo: Double, input: Int, cached: Int = 0, output: Int = 0) -> String {
+        #"{"timestamp":"\#(stamp(daysAgo))","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":\#(input),"cached_input_tokens":\#(cached),"output_tokens":\#(output)},"last_token_usage":{"input_tokens":1}}}}"#
+    }
+
+    /// Événements d’une session Vibe : cumul « tokenUsage » avec « updatedAt », et configuration avec le modèle.
+    static func vibe(_ daysAgo: Double, input: Int, cached: Int = 0, output: Int = 0) -> String {
+        #"{"payload":{"delta":[{"op":"set_envelope","state":{"session":{"title":null,"tokenUsage":{"cachedInputTokens":\#(cached),"inputTokens":\#(input),"outputTokens":\#(output),"totalTokens":\#(input &+ output)},"updatedAt":\#(millis(daysAgo))}}}]},"type":"projection_delta"}"#
+    }
+
+    static func vibeConfig(_ model: String) -> String {
+        #"{"payload":{"session_api":{"agent_config":{"completion":{"context_window":262144,"model":"\#(model)","type":"mistral"}}}},"type":"projection_delta"}"#
+    }
+
+    static func lines(_ items: String...) -> String { items.joined(separator: "\n") + "\n" }
+
     /// Écrit un fichier daté de `daysAgo` jours avant l’instant de l’essai.
     static func write(_ path: String, _ text: String, daysAgo: Double = 0, in home: URL = home) throws {
         let url = home.appendingPathComponent(path)
@@ -65,25 +87,32 @@ enum ModelSharesTests {
         expect(shares.list.contains { $0.key == "claude/claude-haiku-5-5" && $0.tokens == 15 }, "ligne terminée")
         expect(shares.total == 1_400_030, "aucun double compte au second passage")
 
-        let rollout = [#"{"model":"gpt-exemple","note":"{\"model\":\"cité dans le texte\"}"}"#,
-                       #"{"total_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":5}}"#,
-                       #"{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":400,"output_tokens":50}}"#]
-            .joined(separator: "\n")
-        try write(".codex/sessions/2030/01/rollout-1.jsonl", rollout)
-        try write(".codex/archived_sessions/rollout-2.jsonl", rollout)
-        try write(".codex/sessions/2030/01/rollout-vieux.jsonl", rollout, daysAgo: 20)
-        try write(".codex/sessions/2030/01/autre.jsonl", rollout)
+        // Codex : un cumul de session par journal, une session reprise recopie les événements de la première.
+        try write(".codex/sessions/2030/01/rollout-1.jsonl",
+                  lines(turn("gpt-exemple", 0.5), count(0.4, input: 100, cached: 40, output: 5),
+                        count(0.3, input: 1000, cached: 400, output: 50)))
+        try write(".codex/archived_sessions/rollout-2.jsonl",
+                  lines(turn("gpt-exemple", 0.5), count(0.2, input: 100, cached: 40, output: 5),
+                        count(0.1, input: 1000, cached: 400, output: 50)))
+        let old = lines(turn("gpt-exemple", 21), count(20, input: 1000, cached: 400, output: 50))
+        try write(".codex/sessions/2030/01/rollout-vieux.jsonl", old, daysAgo: 20)
+        try write(".codex/sessions/2030/01/autre.jsonl", old)
 
-        let usage = #"{"tokenUsage":{"inputTokens":500,"cachedInputTokens":100,"outputTokens":20}}"#
-        try write(".vibe/logs/session/unified/s1/journal/000.jsonl", #"{"tokenUsage":{"inputTokens":1,"outputTokens":1}}"#)
-        try write(".vibe/logs/session/unified/s1/journal/001.jsonl", usage)
-        try write(".vibe/logs/session/unified/s1/meta.json", #"{"config":{"active_model":"mistral-medium-3"}}"#)
+        // Vibe : modèle du journal (non celui de meta.json, écrit à la fin), cumul sur deux fichiers numérotés.
+        try write(".vibe/logs/session/unified/s1/journal/000.jsonl",
+                  lines(vibeConfig("mistral-medium-3"), #"{"payload":{"delta":[{"state":{"session":{"tokenUsage":null,"updatedAt":1}}}]}}"#,
+                        vibe(10, input: 1, output: 1)))
+        try write(".vibe/logs/session/unified/s1/journal/001.jsonl", lines(vibe(0.5, input: 500, cached: 100, output: 20)))
+        try write(".vibe/logs/session/unified/s1/meta.json", #"{"config":{"active_model":"zai-glm-5-3-flash-vibe-free"}}"#)
+        try write(".vibe/logs/session/unified/s2/journal/000.jsonl", lines(vibe(0.5, input: 50)))
+        try write(".vibe/logs/session/unified/s2/meta.json", #"{"config":{"active_model":"devstral"}}"#)
         try write(".vibe/logs/session/unified/vide/meta.json", "{}")
 
         shares = scanner.shares(days: 7, now: now)
         func tokens(_ key: String) -> Int? { shares.list.first { $0.key == key }?.tokens }
         expect(tokens("codex/gpt-exemple") == 1300, "Codex : cumul de chaque session récente")
-        expect(tokens("vibe/mistral-medium-latest") == 420, "Vibe : dernier cumul, modèle de meta.json")
+        expect(tokens("vibe/mistral-medium-latest") == 418, "Vibe : cumul moins ce qui précède la période, modèle du journal")
+        expect(tokens("vibe/devstral") == 50, "Vibe : modèle de meta.json à défaut de modèle dans le journal")
         expect(scanner.shares(days: 30, now: now).list.first { $0.key == "codex/gpt-exemple" }?.tokens == 1950,
                "période plus longue")
 
@@ -93,16 +122,15 @@ enum ModelSharesTests {
         }
         shares = scanner.shares(days: 7, now: now, extra: [extra])
         expect(tokens("essai/m") == 7007, "source ajoutée, avec le début et la durée de la période")
-        expect(tokens("vibe/mistral-medium-latest") == 500, "tokens additionnés par clé")
+        expect(tokens("vibe/mistral-medium-latest") == 498, "tokens additionnés par clé")
         expect(shares.list.map(\.tokens) == shares.list.map(\.tokens).sorted(by: >), "du plus gros au plus petit")
 
         // Compteurs absurdes : relevé écarté, sans plantage, et les lignes voisines restent comptées.
         let wild = FileManager.default.temporaryDirectory.appendingPathComponent("bief-journaux-fous-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: wild) }
         let max = #"{"input_tokens":9223372036854775807,"output_tokens":9223372036854775807}"#
-        let wildRollout = [#"{"model":"gpt-fou"}"#,
-                           #"{"total_token_usage":{"input_tokens":9223372036854775807,"cached_input_tokens":0,"output_tokens":9223372036854775807}}"#]
-            .joined(separator: "\n")
+        let wildRollout = lines(turn("gpt-fou", 0.5), count(0.4, input: 50),
+                                count(0.3, input: 9223372036854775807, output: 9223372036854775807), count(0.2, input: 80))
         try write(".claude/projects/p/s.jsonl", [claude("m1", "claude-opus-5-5", usage: max),
                                                  claude("m2", "claude-opus-5-5", usage: #"{"input_tokens":-5,"output_tokens":7}"#),
                                                  claude("m3", "claude-opus-5-5", usage: #"{"input_tokens":1.5,"output_tokens":7}"#),
@@ -111,10 +139,10 @@ enum ModelSharesTests {
                       .joined(separator: "\n") + "\n", in: wild)
         try write(".codex/sessions/2030/01/rollout-fou.jsonl", wildRollout, in: wild)
         try write(".vibe/logs/session/unified/f/journal/000.jsonl",
-                  #"{"tokenUsage":{"inputTokens":9223372036854775807,"cachedInputTokens":0,"outputTokens":9223372036854775807}}"#,
-                  in: wild)
+                  lines(vibe(0.4, input: 20), vibe(0.3, input: 9223372036854775807, output: 9223372036854775807),
+                        vibe(0.2, input: 30)), in: wild)
         let wildShares = TokenScanner(home: wild).shares(days: 7, now: now)
-        expect(wildShares.list.map(\.tokens) == [107], "valeurs absurdes écartées, ligne saine comptée")
+        expect(wildShares.list.map(\.tokens) == [107, 80, 30], "valeurs absurdes écartées, lignes saines comptées")
         let huge = TokenSource(name: "Énorme") { _, _ in
             [TokenCount(key: "a/x", tokens: Int.max), TokenCount(key: "a/x", tokens: Int.max), TokenCount(key: "a/y", tokens: 5)]
         }
@@ -124,6 +152,33 @@ enum ModelSharesTests {
         expect(TokenMath.value(NSNumber(value: 12)) == 12 && TokenMath.value(NSNumber(value: 12.0)) == 12
                    && TokenMath.value(NSNumber(value: -1)) == nil && TokenMath.value(NSNumber(value: UInt64.max)) == nil
                    && TokenMath.value("12") == nil, "entiers bornés seulement")
+
+        // Période : une session commencée avant n’est pas comptée entière, et chaque différence va au modèle actif.
+        let periods = FileManager.default.temporaryDirectory.appendingPathComponent("bief-periodes-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: periods) }
+        let session = [turn("modele-a", 9), count(8, input: 1000), turn("modele-b", 0.5), count(0.2, input: 1010)]
+        try write(".codex/sessions/rollout-a.jsonl", lines(session[0], session[1], session[2], session[3]), in: periods)
+        try write(".codex/sessions/rollout-change.jsonl",
+                  lines(turn("modele-a", 0.9), count(0.8, input: 100), turn("modele-c", 0.7), count(0.6, input: 160)), in: periods)
+        let periodScanner = TokenScanner(home: periods)
+        func period(_ days: Int) -> [String: Int] {
+            Dictionary(uniqueKeysWithValues: periodScanner.shares(days: days, now: now).list.map { ($0.key, $0.tokens) })
+        }
+        expect(period(1) == ["codex/modele-b": 10, "codex/modele-a": 100, "codex/modele-c": 60],
+               "1 jour : 1 000 tokens d’il y a 8 jours exclus, 10 au modèle actif, bascule dans la session")
+        expect(period(7) == period(1), "7 jours : l’événement d’il y a 8 jours reste hors période")
+        expect(period(30) == ["codex/modele-a": 1100, "codex/modele-b": 10, "codex/modele-c": 60],
+               "30 jours : tout, au modèle de chaque événement")
+
+        // Session reprise : le nouveau journal recopie les événements du premier, comptés une seule fois.
+        try write(".codex/sessions/rollout-reprise.jsonl",
+                  lines(session[0], session[1], session[2], session[3], count(0.1, input: 1500)), in: periods)
+        expect(period(30)["codex/modele-b"] == 500 && period(30)["codex/modele-a"] == 1100, "événements recopiés dédoublonnés")
+
+        // Un cumul qui recule repart d’une nouvelle base sans rien compter.
+        try write(".codex/sessions/rollout-recul.jsonl",
+                  lines(turn("modele-r", 0.95), count(0.85, input: 100), count(0.75, input: 40), count(0.65, input: 70)), in: periods)
+        expect(period(1)["codex/modele-r"] == 130, "cumul qui recule : nouvelle base")
 
         func name(_ key: String) -> String { ShareFormat.name(TokenCount(key: key, tokens: 1)) }
         expect(name("claude/claude-opus-5-5") == "Opus 5.5", "nom Claude")

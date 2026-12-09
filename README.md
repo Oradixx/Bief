@@ -22,7 +22,7 @@ The app’s interface is currently in French. This page quotes its buttons as th
 
 **Weekly history.** Under **Budget et historique**, weekly quotas show this week against the previous one and steady use, and the highest reading of each week Bief has kept (eight weeks).
 
-**Model breakdown (optional, off by default).** Turn on **Répartition des modèles** in **Réglages → Affichage** to see tokens per model over 1, 7 or 30 days, counted from the logs that Claude Code, Codex and Mistral Vibe write on your Mac, with an estimate of the Claude part at public API prices. Cache reads are not counted as tokens.
+**Model breakdown (optional, off by default).** Turn on **Répartition des modèles** in **Réglages → Affichage** to see tokens per model over 1, 7 or 30 days, counted from the logs that Claude Code, Codex and Mistral Vibe write on your Mac, with an estimate of the Claude part at public API prices. Cache reads are not counted as tokens. Codex and Vibe sessions are counted event by event, each difference going to the model active at that moment, so a session that started before the period only counts what happened inside it. Vibe logs the model once, when the session starts: if you switch model mid-session, the whole session stays with the first one.
 
 **Plans and budget.** Enter what you really pay, with an optional renewal date and end of offer. Bief compares it with the public plans it ships for Claude, ChatGPT, GitHub Copilot, Kiro, Google AI and Mistral, including student offers if you ask for them, and you can add other subscriptions by name. Totals are kept per currency, without conversion. Prices carry the date they were checked and may be out of date.
 

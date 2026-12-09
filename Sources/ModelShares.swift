@@ -95,6 +95,30 @@ enum ClaudePrices {
 
 // MARK: - Lecture des journaux
 
+/// Lecture d’un journal par blocs, ligne par ligne, sans jamais le charger en entier.
+enum LineReader {
+    /// Appelle `body` pour chaque ligne terminée de `handle` à partir de `offset` ; rend l’offset après la dernière
+    /// ligne terminée (une dernière ligne incomplète sera relue).
+    static func lines(of handle: FileHandle, from offset: UInt64, chunk: Int = 8 << 20, body: (Data) -> Void) -> UInt64 {
+        var offset = offset
+        try? handle.seek(toOffset: offset)
+        var carry = Data()
+        var more = true
+        while more {
+            autoreleasepool {
+                guard let piece = try? handle.read(upToCount: chunk), !piece.isEmpty else { more = false; return }
+                let data = carry + piece
+                guard let end = data.lastIndex(of: 0x0A) else { carry = data; return }
+                let complete = data[data.startIndex...end]
+                offset += UInt64(complete.count)
+                for line in complete.split(separator: 0x0A) { body(Data(line)) }
+                carry = Data(data[data.index(after: end)...])
+            }
+        }
+        return offset
+    }
+}
+
 /// Garde d’un passage à l’autre ce qui est déjà lu : les journaux peuvent peser des centaines de mégaoctets.
 final class TokenScanner: @unchecked Sendable {
     private let claudeRoot: URL
@@ -104,7 +128,7 @@ final class TokenScanner: @unchecked Sendable {
     private let lock = NSLock()  // protège tout ce qui suit
     private var offsets: [String: UInt64] = [:]  // octets déjà lus par journal Claude
     private var messages: [String: (model: String, date: Date, tokens: Int, cost: Double?)] = [:]  // par message.id
-    private var rollouts: [String: (stamp: String, model: String, tokens: Int)] = [:]  // journaux Codex déjà lus
+    private var streams: [String: TokenStream] = [:]  // cumuls Codex (un journal) et Vibe (une session) déjà lus
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         claudeRoot = home.appendingPathComponent(".claude/projects")
@@ -129,9 +153,15 @@ final class TokenScanner: @unchecked Sendable {
             add(TokenCount(key: "claude/" + message.model, tokens: message.tokens))
             if let value = message.cost { cost += value } else if message.tokens > 0 { unpriced.insert(message.model) }
         }
-        codex(since: since).forEach(add)
+        scanCumulative(horizon: now.addingTimeInterval(-Double(ModelShares.choices.max()!) * 86400))
+        // Un événement recopié dans une session reprise (même instant, mêmes cumuls) n’est compté qu’une fois.
+        var counted = Set<EventKey>()
+        for (_, stream) in streams.sorted(by: { $0.key < $1.key }) {
+            for event in stream.events where event.date >= since && counted.insert(event.key).inserted {
+                add(TokenCount(key: stream.source + "/" + event.model, tokens: event.tokens))
+            }
+        }
         lock.unlock()
-        vibe(since: since).forEach(add)
         for source in extra { source.tokens(since, days).forEach(add) }
         let list = counts.values.filter { $0.tokens > 0 }
             .sorted { $0.tokens == $1.tokens ? $0.key < $1.key : $0.tokens > $1.tokens }
@@ -195,72 +225,191 @@ final class TokenScanner: @unchecked Sendable {
         messages = messages.filter { $0.value.date >= since }
     }
 
-    // Codex : le dernier « total_token_usage » d’un journal est le cumul de sa session, comptée entière si elle a bougé
-    // dans la période.
-    private func codex(since: Date) -> [TokenCount] {
-        var result: [TokenCount] = []
+    // Codex et Vibe écrivent des cumuls de session horodatés : chaque relevé vaut la différence avec le précédent, au
+    // modèle actif à cet instant. Une période compte les différences qui y tombent, et une session qui a commencé avant
+    // elle n’est pas comptée entière.
+    private func scanCumulative(horizon: Date) {
         for url in codexRoots.flatMap({ journals(under: $0) }) where url.lastPathComponent.hasPrefix("rollout-") {
             autoreleasepool {
-                guard let date = modified(url), date >= since else { return }
-                let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? UInt64 ?? 0
-                let stamp = "\(date.timeIntervalSince1970)/\(size)"
-                if rollouts[url.path]?.stamp != stamp {
-                    guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-                    let fields = Self.last(#""total_token_usage":\{([^}]*)\}"#, in: text) ?? ""
-                    let tokens = Self.net(fields, input: "input_tokens", cached: "cached_input_tokens", output: "output_tokens")
-                    rollouts[url.path] = (stamp, Self.last(#""model":"([^"]+)""#, in: text) ?? "?", tokens ?? 0)
-                }
-                if let rollout = rollouts[url.path] {
-                    result.append(TokenCount(key: "codex/" + rollout.model, tokens: rollout.tokens))
-                }
+                guard let date = modified(url), date >= horizon else { return }
+                update("codex:" + url.path, source: "codex", files: [url], stamp: stamp(of: [url]), horizon: horizon,
+                       defaultModel: nil, fallback: date, line: codexReading)
             }
         }
-        return result
-    }
-
-    // Vibe : un dossier par session ; le dernier « tokenUsage » de son journal est le cumul, le modèle est dans meta.json.
-    private func vibe(since: Date) -> [TokenCount] {
         let manager = FileManager.default
-        return ((try? manager.contentsOfDirectory(atPath: vibeRoot.path)) ?? []).compactMap { session -> TokenCount? in
+        for session in (try? manager.contentsOfDirectory(atPath: vibeRoot.path)) ?? [] {
             autoreleasepool {
                 let directory = vibeRoot.appendingPathComponent(session)
                 let files = journals(under: directory.appendingPathComponent("journal")).sorted { $0.path < $1.path }
-                guard let date = files.compactMap(modified).max(), date >= since else { return nil }
-                var fields: String?
-                for file in files {
-                    guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
-                    fields = Self.last(#""tokenUsage":\{([^}]*)\}"#, in: text) ?? fields
-                }
-                guard let fields else { return nil }
+                guard let date = files.compactMap(modified).max(), date >= horizon else { return }
                 let meta = (try? Data(contentsOf: directory.appendingPathComponent("meta.json")))
                     .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
-                var model = (meta?["config"] as? [String: Any])?["active_model"] as? String ?? "?"
-                if model.hasPrefix("mistral-medium") { model = "mistral-medium-latest" }  // un même modèle sous deux noms
-                guard let tokens = Self.net(fields, input: "inputTokens", cached: "cachedInputTokens", output: "outputTokens")
-                else { return nil }  // relevé incohérent : écarté
-                return TokenCount(key: "vibe/" + model, tokens: tokens)
+                let model = (meta?["config"] as? [String: Any])?["active_model"] as? String
+                update("vibe:" + directory.path, source: "vibe", files: files, stamp: stamp(of: files), horizon: horizon,
+                       defaultModel: model.map(Self.vibeModel), fallback: date, line: vibeReading)
             }
         }
     }
 
-    private static func last(_ pattern: String, in text: String) -> String? {
-        guard let expression = try? NSRegularExpression(pattern: pattern),
-              let match = expression.matches(in: text, range: NSRange(text.startIndex..., in: text)).last,
-              let range = Range(match.range(at: 1), in: text) else { return nil }
-        return String(text[range])
+    private func stamp(of files: [URL]) -> String {
+        files.map { url in
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let date = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            return "\(date)/\(attributes?[.size] as? UInt64 ?? 0)"
+        }.joined(separator: ";")
     }
 
-    /// Valeur d’un compteur : 0 si absent, `nil` si présent mais incohérent (hors de 0 à `TokenMath.limit`).
-    private static func count(_ key: String, in fields: String) -> Int? {
-        guard let digits = last("\"\(key)\":(\\d+)", in: fields) else { return 0 }
-        return Int(digits).flatMap { $0 <= TokenMath.limit ? $0 : nil }
+    private func update(_ id: String, source: String, files: [URL], stamp: String, horizon: Date, defaultModel: String?,
+                        fallback: Date, line: (Data, TokenStream, Date) -> CumulativeReading?) {
+        let stream = streams[id] ?? TokenStream(source: source)
+        streams[id] = stream
+        guard stream.stamp != stamp else { return }
+        stream.reset()
+        stream.stamp = stamp
+        stream.defaultModel = defaultModel
+        for url in files {
+            guard let handle = try? FileHandle(forReadingFrom: url) else { continue }
+            defer { try? handle.close() }
+            _ = LineReader.lines(of: handle, from: 0) { data in
+                if let reading = line(data, stream, fallback) { stream.ingest(reading, horizon: horizon) }
+            }
+        }
     }
 
-    /// Tokens hors lectures de cache d’un relevé ; `nil` si l’un des compteurs est incohérent.
-    private static func net(_ fields: String, input: String, cached: String, output: String) -> Int? {
-        guard let input = count(input, in: fields), let cached = count(cached, in: fields),
-              let output = count(output, in: fields) else { return nil }
-        return max(0, input - cached) + output
+    private static let stampFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    // Codex : « turn_context » donne le modèle actif ; « token_count » le cumul de la session (« total_token_usage »).
+    private func codexReading(_ line: Data, _ stream: TokenStream, _ fallback: Date) -> CumulativeReading? {
+        guard line.range(of: Data("token_count".utf8)) != nil || line.range(of: Data("turn_context".utf8)) != nil,
+              let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+              let payload = object["payload"] as? [String: Any] else { return nil }
+        switch object["type"] as? String {
+        case "turn_context":
+            if let model = payload["model"] as? String, !model.isEmpty { stream.model = model }
+            return nil
+        case "event_msg":
+            guard payload["type"] as? String == "token_count", let info = payload["info"] as? [String: Any],
+                  let total = info["total_token_usage"] as? [String: Any], let stamp = object["timestamp"] as? String,
+                  let date = Self.stampFormatter.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp),
+                  let input = TokenMath.value(total["input_tokens"]), let output = TokenMath.value(total["output_tokens"]),
+                  let cached = total["cached_input_tokens"] == nil ? 0 : TokenMath.value(total["cached_input_tokens"])
+            else { return nil }  // absent ou incohérent : écarté
+            let key = EventKey(source: "codex", milliseconds: Int64(date.timeIntervalSince1970 * 1000), input: input,
+                               cached: cached, output: output)
+            return CumulativeReading(date: date, cumulative: max(0, input - cached) + output, key: key)
+        default:
+            return nil
+        }
+    }
+
+    // Vibe : le journal d’une session répète son état ; « tokenUsage » (cumul) est suivi de « updatedAt » (millisecondes),
+    // et « completion » donne le modèle. Lecture sur les octets : certaines lignes pèsent des centaines de kilo-octets.
+    private func vibeReading(_ line: Data, _ stream: TokenStream, _ fallback: Date) -> CumulativeReading? {
+        if let model = Self.text(after: #""completion":{"#, before: #""model":""#, in: line) {
+            stream.model = Self.vibeModel(model)
+        }
+        guard let marker = line.range(of: Data(#""tokenUsage":{"#.utf8), options: .backwards) else { return nil }
+        let rest = line[marker.upperBound...].prefix(400)
+        guard let close = rest.firstIndex(of: UInt8(ascii: "}")) else { return nil }
+        let fields = rest[rest.startIndex..<close]
+        guard case let .some(input?) = Self.integer(after: #""inputTokens":"#, in: fields),
+              case let .some(output?) = Self.integer(after: #""outputTokens":"#, in: fields) else { return nil }
+        var cached = 0
+        if let value = Self.integer(after: #""cachedInputTokens":"#, in: fields) {
+            guard let value else { return nil }
+            cached = value
+        }
+        var date = fallback
+        if case let .some(milliseconds?) = Self.integer(after: #","updatedAt":"#, in: rest[close...].prefix(40),
+                                                 limit: 100_000_000_000_000) {  // millisecondes : jusqu’à l’an 5138
+            date = Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+        }
+        let key = EventKey(source: "vibe", milliseconds: Int64(date.timeIntervalSince1970 * 1000), input: input,
+                           cached: cached, output: output)
+        return CumulativeReading(date: date, cumulative: max(0, input - cached) + output, key: key)
+    }
+
+    private static func vibeModel(_ model: String) -> String {
+        model.hasPrefix("mistral-medium") ? "mistral-medium-latest" : model  // un même modèle sous deux noms
+    }
+
+    /// Texte entre guillemets après `marker` puis `key` (cherché dans les 1 000 octets suivants).
+    private static func text(after marker: String, before key: String, in line: Data) -> String? {
+        guard let start = line.range(of: Data(marker.utf8)) else { return nil }
+        let window = line[start.upperBound...].prefix(1000)
+        guard let found = window.range(of: Data(key.utf8)) else { return nil }
+        let value = window[found.upperBound...]
+        guard let end = value.firstIndex(of: UInt8(ascii: "\"")), end > value.startIndex else { return nil }
+        return String(decoding: value[value.startIndex..<end], as: UTF8.self)
+    }
+
+    /// Entier qui suit `key` : `nil` si la clé est absente, `.some(nil)` s’il est incohérent (hors de 0 à `limit`).
+    private static func integer(after key: String, in bytes: Data.SubSequence, limit: Int = TokenMath.limit) -> Int?? {
+        guard let found = bytes.range(of: Data(key.utf8)) else { return nil }
+        var value = 0, digits = 0
+        for byte in bytes[found.upperBound...] {
+            guard byte >= 0x30, byte <= 0x39 else { break }
+            digits += 1
+            guard digits <= 15 else { return .some(nil) }
+            value = value * 10 + Int(byte - 0x30)
+        }
+        guard digits > 0, value <= limit else { return .some(nil) }
+        return .some(value)
+    }
+}
+
+/// Relevé cumulatif d’une session.
+private struct CumulativeReading {
+    let date: Date
+    let cumulative: Int
+    let key: EventKey
+}
+
+/// Identité d’un événement : le même instant et les mêmes cumuls dans deux journaux sont un seul événement recopié.
+private struct EventKey: Hashable {
+    let source: String
+    let milliseconds: Int64
+    let input: Int
+    let cached: Int
+    let output: Int
+}
+
+/// Cumul d’une session Codex (un journal) ou Vibe (un dossier), converti en différences horodatées.
+private final class TokenStream {
+    struct Event {
+        let date: Date
+        let model: String
+        let tokens: Int
+        let key: EventKey
+    }
+
+    let source: String  // « codex » ou « vibe »
+    var stamp = ""  // taille et date des fichiers lus
+    var defaultModel: String?  // à défaut de modèle dans le journal
+    var model: String?  // modèle actif à la ligne lue
+    var last: Int?  // dernier cumul lu
+    var events: [Event] = []
+
+    init(source: String) { self.source = source }
+
+    func reset() {
+        stamp = ""
+        model = nil
+        last = nil
+        events = []
+    }
+
+    /// Ajoute la différence avec le cumul précédent. Un cumul qui recule (compteur repris à zéro) devient la nouvelle
+    /// base sans rien compter. Seuls les événements de la fenêtre lue sont gardés.
+    func ingest(_ reading: CumulativeReading, horizon: Date) {
+        defer { last = reading.cumulative }
+        let delta = last.map { reading.cumulative >= $0 ? reading.cumulative - $0 : 0 } ?? reading.cumulative
+        guard delta > 0, reading.date >= horizon else { return }
+        events.append(Event(date: reading.date, model: model ?? defaultModel ?? "?", tokens: delta, key: reading.key))
     }
 }
 
