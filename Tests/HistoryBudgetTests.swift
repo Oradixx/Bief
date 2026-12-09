@@ -59,6 +59,22 @@ enum HistoryBudgetTests {
         expect(UsageJournal.weekCurve(three, reset: lastReset.addingTimeInterval(-7 * day)).map(\.used) == [70],
                "semaine précédente")
 
+        // Renouvellement décalé de plus d’une heure : la semaine précédente reste trouvée, décalée de l’écart réel.
+        let offsets: [Double] = [0, 600, 3 * 3600, -3 * 3600, 20 * 3600]
+        for offset in offsets {
+            let moved = [sample(55, resetAgo: -3, hoursBefore: 72), sample(40, resetAgo: 4, hoursBefore: 30, jitter: offset),
+                         sample(70, resetAgo: 11, hoursBefore: 30, jitter: offset)]
+            let peaks = UsageJournal.weekPeaks(moved, now: now)
+            let comparison = UsageJournal.weekComparison(moved, weeks: peaks)
+            expect(comparison?.current.map(\.used) == [55], "semaine en cours (décalage \(offset) s)")
+            expect(comparison?.previous.map(\.used) == [40], "semaine précédente retrouvée (décalage \(offset) s)")
+            expect(comparison?.shift == 7 * day - offset, "décalage de la courbe : l’écart réel (\(offset) s)")
+        }
+        let gap = [sample(55, resetAgo: -3, hoursBefore: 72), sample(70, resetAgo: 11, hoursBefore: 30)]
+        let sparse = UsageJournal.weekComparison(gap, weeks: UsageJournal.weekPeaks(gap, now: now))
+        expect(sparse?.previous.isEmpty == true && sparse?.shift == 7 * day, "semaine sans relevé : pas de précédente")
+        expect(UsageJournal.weekComparison([], weeks: []) == nil, "aucune semaine")
+
         typealias Payment = UsageJournal.Payment
         expect(Payment.amount(from: "12,50") == 12.5, "virgule")
         expect(Payment.amount(from: " 1 200 ") == 1200, "espaces")

@@ -196,6 +196,31 @@ final class UsageJournal: ObservableObject {
         series.filter { $0.weekly && sameWindow($0.reset, reset) }.sorted { $0.date < $1.date }
     }
 
+    /// Courbes de la semaine en cours et de la précédente. La précédente est l’entrée qui suit dans `weeks` (la plus
+    /// récente d’abord), décalée de l’écart réel entre les deux renouvellements : un renouvellement décalé d’une heure
+    /// ou d’un jour ne la fait pas disparaître. Une entrée trop éloignée (semaine sans relevé) n’est pas « la précédente ».
+    struct WeekComparison {
+        let reset: Date
+        let current: [Sample]
+        let previous: [Sample]
+        let shift: TimeInterval  // à ajouter aux dates de `previous` pour les placer dans la semaine en cours
+    }
+
+    nonisolated static func weekComparison(_ series: [Sample], weeks: [WeekPeak]) -> WeekComparison? {
+        guard let index = weeks.firstIndex(where: \.current) else { return nil }
+        let reset = weeks[index].end
+        var previous: [Sample] = []
+        var shift: TimeInterval = 7 * 86400
+        if weeks.indices.contains(index + 1) {
+            let gap = reset.timeIntervalSince(weeks[index + 1].end)
+            if gap >= 3.5 * 86400, gap <= 10.5 * 86400 {
+                previous = weekCurve(series, reset: weeks[index + 1].end)
+                shift = gap
+            }
+        }
+        return WeekComparison(reset: reset, current: weekCurve(series, reset: reset), previous: previous, shift: shift)
+    }
+
     // L'heure de renouvellement annoncée peut varier de quelques secondes d'un relevé à l'autre.
     private nonisolated static func sameWindow(_ first: Date?, _ second: Date?) -> Bool {
         guard let first, let second else { return first == nil && second == nil }

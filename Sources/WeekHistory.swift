@@ -10,10 +10,9 @@ struct WeekHistory: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if let reset = weeks.first(where: \.current)?.end {
-                WeekChart(current: UsageJournal.weekCurve(samples, reset: reset),
-                          previous: UsageJournal.weekCurve(samples, reset: reset.addingTimeInterval(-7 * 86400)),
-                          reset: reset)
+            if let comparison = UsageJournal.weekComparison(samples, weeks: weeks) {
+                WeekChart(current: comparison.current, previous: comparison.previous, reset: comparison.reset,
+                          shift: comparison.shift)
                     .accessibilityElement()
                     .accessibilityLabel("Tendance de la semaine, \(title)")
             }
@@ -35,11 +34,13 @@ struct WeekHistory: View {
     }
 }
 
-// La semaine précédente est décalée de 7 jours : même jour à la même abscisse. Au-dessus du pointillé : trop rapide.
+// La semaine précédente est décalée de l’écart entre les deux renouvellements (7 jours en général) : même jour à la même
+// abscisse. Au-dessus du pointillé : trop rapide.
 private struct WeekChart: View {
     let current: [UsageJournal.Sample]
     let previous: [UsageJournal.Sample]
     let reset: Date
+    var shift: TimeInterval = 7 * 86400
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -51,7 +52,7 @@ private struct WeekChart: View {
                         $0.addLine(to: CGPoint(x: size.width, y: 0))
                     }
                     .stroke(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    line(previous, shift: 7 * 86400, in: size)
+                    line(previous, shift: shift, in: size)
                         .stroke(Color.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
                     line(current, shift: 0, in: size)
                         .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
