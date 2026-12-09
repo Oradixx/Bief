@@ -19,6 +19,11 @@ enum ForecastTests {
         return calendar
     }
 
+    static func help(_ quota: Quota, now: Date, calendar: Calendar = .current) -> String {
+        let analysis = Forecast.analyze(quota, now: now, calendar: calendar)
+        return Forecast.help(analysis, message: Forecast.message(analysis.projection, now: now, calendar: calendar)?.text)
+    }
+
     static func date(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
 
     static let now = date("2027-03-10T12:00:00Z")  // mercredi
@@ -49,24 +54,24 @@ enum ForecastTests {
 
         // Projection : 3 jours écoulés sur 7
         let fast = week(60, left: 4 * day)
-        let projection = Forecast.projection(fast, now: now, calendar: calendar)
+        let projection = Forecast.analyze(fast, now: now, calendar: calendar).projection
         expect(projection.map { abs($0.secondsToLimit - 2 * day) < 1 && $0.atReset == 100 } == true, "limite dans deux jours")
-        let warning = Forecast.message(fast, now: now, calendar: calendar)
+        let warning = Forecast.message(Forecast.analyze(fast, now: now, calendar: calendar).projection, now: now, calendar: calendar)
         expect(warning?.warn == true && warning?.text == "Au rythme actuel : limite atteinte vendredi vers 12:00", "alerte datée")
-        let calm = Forecast.message(week(30, left: 4 * day), now: now, calendar: calendar)
+        let calm = Forecast.message(Forecast.analyze(week(30, left: 4 * day), now: now, calendar: calendar).projection, now: now, calendar: calendar)
         expect(calm?.warn == false && calm?.text == "Au rythme actuel : ≈ 70 % au renouvellement", "fin de période")
-        let today = Forecast.message(hours(80, left: 3 * 3600), now: now, calendar: calendar)
+        let today = Forecast.message(Forecast.analyze(hours(80, left: 3 * 3600), now: now, calendar: calendar).projection, now: now, calendar: calendar)
         expect(today?.text == "Au rythme actuel : limite atteinte vers 12:30", "alerte le jour même")
         let later = Quota(id: "m", title: "Mois", used: 20, reset: date("2027-04-01T00:00:00Z"), weekly: false, window: .month)
-        let early = Forecast.message(later, now: date("2027-03-04T00:00:00Z"), calendar: calendar)
+        let early = Forecast.message(Forecast.analyze(later, now: date("2027-03-04T00:00:00Z"), calendar: calendar).projection, now: date("2027-03-04T00:00:00Z"), calendar: calendar)
         expect(early?.text == "Au rythme actuel : limite atteinte le 16 mars", "alerte lointaine : quantième")
 
         // Trop tôt, vide, épuisé ou passé : rien
-        expect(Forecast.projection(hours(10, left: 5 * 3600 - 1200), now: now, calendar: calendar) == nil, "20 min de 5 heures")
-        expect(Forecast.projection(week(10, left: 7 * day - 3600), now: now, calendar: calendar) == nil, "1 h de la semaine")
-        expect(Forecast.projection(week(0, left: day), now: now, calendar: calendar) == nil, "rien consommé")
-        expect(Forecast.projection(week(100, left: day), now: now, calendar: calendar) == nil, "limite atteinte")
-        expect(Forecast.projection(week(40, left: -day), now: now, calendar: calendar) == nil, "renouvellement passé")
+        expect(Forecast.analyze(hours(10, left: 5 * 3600 - 1200), now: now, calendar: calendar).projection == nil, "20 min de 5 heures")
+        expect(Forecast.analyze(week(10, left: 7 * day - 3600), now: now, calendar: calendar).projection == nil, "1 h de la semaine")
+        expect(Forecast.analyze(week(0, left: day), now: now, calendar: calendar).projection == nil, "rien consommé")
+        expect(Forecast.analyze(week(100, left: day), now: now, calendar: calendar).projection == nil, "limite atteinte")
+        expect(Forecast.analyze(week(40, left: -day), now: now, calendar: calendar).projection == nil, "renouvellement passé")
         expect(Forecast.used(week(40, left: -day), now: now) == 0, "renouvelé : 0 %")
         expect(Forecast.used(week(140, left: day), now: now) == 100, "plafond à 100 %")
         // Crédits qui expirent : signalés à 3 jours au plus, tant qu’il en reste.
@@ -97,26 +102,26 @@ enum ForecastTests {
         let counter = Quota.counter(id: "requetes", title: "7 jours", value: "127 requêtes", detail: "dont 20 aujourd’hui",
                                     reset: now.addingTimeInterval(0.5 * day))
         expect(counter.used == nil && counter.value == "127 requêtes" && Forecast.used(counter, now: now) == nil, "compteur")
-        expect(Forecast.projection(counter, now: now) == nil && Forecast.paceMark(counter, now: now) == nil
-                   && Forecast.pace(counter, now: now) == nil && Forecast.useItOrLoseIt(counter, now: now) == nil
-                   && Forecast.help(counter, now: now).isEmpty, "compteur ignoré par les prévisions")
+        expect(Forecast.analyze(counter, now: now).projection == nil && Forecast.analyze(counter, now: now).paceMark == nil
+                   && Forecast.analyze(counter, now: now).pace == nil && Forecast.analyze(counter, now: now).useItOrLoseIt == nil
+                   && help(counter, now: now).isEmpty, "compteur ignoré par les prévisions")
 
         // Rythme et repère : 3,5 jours sur 7
         let half = week(65, left: 3.5 * day)
-        expect(Forecast.paceMark(half, now: now, calendar: calendar) == 0.5, "repère au milieu")
-        expect(Forecast.pace(half, now: now, calendar: calendar) == 15, "15 points d’avance")
-        expect(Forecast.help(half, now: now, calendar: calendar).hasPrefix("Rythme : +15 points"), "info-bulle")
-        expect(Forecast.paceMark(week(100, left: day), now: now, calendar: calendar) == nil, "pas de repère à 100 %")
-        expect(Forecast.paceMark(week(1, left: 7 * day - 600), now: now, calendar: calendar) == nil, "tout début de semaine")
-        expect(Forecast.pace(hours(5, left: 5 * 3600 - 900), now: now, calendar: calendar) == nil, "15 min de 5 heures")
-        expect(Forecast.paceMark(hours(5, left: 5 * 3600 - 900), now: now, calendar: calendar) != nil, "repère déjà là")
+        expect(Forecast.analyze(half, now: now, calendar: calendar).paceMark == 0.5, "repère au milieu")
+        expect(Forecast.analyze(half, now: now, calendar: calendar).pace == 15, "15 points d’avance")
+        expect(help(half, now: now, calendar: calendar).hasPrefix("Rythme : +15 points"), "info-bulle")
+        expect(Forecast.analyze(week(100, left: day), now: now, calendar: calendar).paceMark == nil, "pas de repère à 100 %")
+        expect(Forecast.analyze(week(1, left: 7 * day - 600), now: now, calendar: calendar).paceMark == nil, "tout début de semaine")
+        expect(Forecast.analyze(hours(5, left: 5 * 3600 - 900), now: now, calendar: calendar).pace == nil, "15 min de 5 heures")
+        expect(Forecast.analyze(hours(5, left: 5 * 3600 - 900), now: now, calendar: calendar).paceMark != nil, "repère déjà là")
 
         // À utiliser avant le renouvellement
-        expect(Forecast.useItOrLoseIt(week(30, left: day / 2), now: now, calendar: calendar)
+        expect(Forecast.analyze(week(30, left: day / 2), now: now, calendar: calendar).useItOrLoseIt
                == "Repart à zéro dans moins de 24 h : 70 % encore utilisables", "reste à utiliser")
-        expect(Forecast.useItOrLoseIt(week(60, left: day / 2), now: now, calendar: calendar) == nil, "déjà plus de la moitié")
-        expect(Forecast.useItOrLoseIt(week(30, left: 2 * day), now: now, calendar: calendar) == nil, "pas avant la dernière journée")
-        expect(Forecast.useItOrLoseIt(hours(10, left: 3600), now: now, calendar: calendar) == nil, "jamais pour 5 heures")
+        expect(Forecast.analyze(week(60, left: day / 2), now: now, calendar: calendar).useItOrLoseIt == nil, "déjà plus de la moitié")
+        expect(Forecast.analyze(week(30, left: 2 * day), now: now, calendar: calendar).useItOrLoseIt == nil, "pas avant la dernière journée")
+        expect(Forecast.analyze(hours(10, left: 3600), now: now, calendar: calendar).useItOrLoseIt == nil, "jamais pour 5 heures")
 
         // Mois d’un fournisseur en UTC : même durée quel que soit le fuseau du Mac, changements d’heure compris.
         let utc = TimeZone(identifier: "UTC")
@@ -143,7 +148,7 @@ enum ForecastTests {
         let delayed = Quota(id: "m", title: "Mois", used: 14, reset: date("2027-03-01T00:00:00Z"), weekly: false, window: .month,
                             timeZone: utc)
         let halfway = date("2027-02-15T00:00:00Z")
-        expect(Forecast.paceMark(delayed, now: halfway, calendar: losAngeles) == 0.5, "repère du mois indépendant du fuseau")
+        expect(Forecast.analyze(delayed, now: halfway, calendar: losAngeles).paceMark == 0.5, "repère du mois indépendant du fuseau")
 
         print(failures == 0 ? "Forecast : tous les tests passent" : "Forecast : \(failures) échec(s)")
         exit(failures == 0 ? 0 : 1)

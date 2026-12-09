@@ -41,64 +41,59 @@ enum Forecast {
         return used.isFinite ? min(100, max(0, used)) : 0
     }
 
-    private static func elapsed(_ quota: Quota, now: Date, calendar: Calendar)
-        -> (elapsed: TimeInterval, left: TimeInterval, span: TimeInterval)? {
-        guard let period = period(quota, calendar: calendar), period.end > now else { return nil }
-        let left = period.end.timeIntervalSince(now)
-        return (period.span - min(left, period.span), left, period.span)
-    }
-
     /// Trop tôt, la droite ne dit rien : 30 min pour 5 heures, 12 h pour une semaine, 2 jours au-delà.
     private static func minimumElapsed(_ span: TimeInterval) -> TimeInterval {
         if span <= 86400 { return max(900, span / 10) }
         return span <= 8 * 86400 ? 43200 : 2 * 86400
     }
 
-    static func projection(_ quota: Quota, now: Date, calendar: Calendar = .current) -> Projection? {
-        guard let time = elapsed(quota, now: now, calendar: calendar), time.elapsed >= minimumElapsed(time.span),
-              let used = quota.used, used > 0, used < 100 else { return nil }
-        return Projection(used: used, rate: used / time.elapsed, left: time.left)
+    struct Analysis {
+        let used: Double?
+        var projection: Projection?
+        var paceMark: Double?
+        var pace: Double?
+        var useItOrLoseIt: String?
     }
 
+    static func analyze(_ quota: Quota, now: Date, calendar: Calendar = .current) -> Analysis {
+        var analysis = Analysis(used: used(quota, now: now))
+        guard let period = period(quota, calendar: calendar), period.end > now, let used = quota.used else {
+            return analysis
+        }
+        let left = period.end.timeIntervalSince(now)
+        let elapsed = period.span - min(left, period.span)
+        if elapsed >= minimumElapsed(period.span), used > 0, used < 100 {
+            analysis.projection = Projection(used: used, rate: used / elapsed, left: left)
+        }
+        if used < 100, elapsed > max(60, period.span / 100) {
+            let mark = elapsed / period.span
+            analysis.paceMark = mark
+            if period.span > 86400 || elapsed >= min(1800, period.span / 10) {
+                analysis.pace = used - 100 * mark
+            }
+        }
+        if let used = analysis.used, used < 50, period.span > 86400, left < 86400 {
+            analysis.useItOrLoseIt = "Repart à zéro dans moins de 24 h : \(Int((100 - used).rounded())) % encore utilisables"
+        }
+        return analysis
+    }
+
+    private static let time: Date.FormatString = "vers \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
+    private static let weekday: Date.FormatString = "\(weekday: .wide) vers \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
+    private static let monthDay: Date.FormatString = "le \(day: .defaultDigits) \(month: .wide)"
+
     /// Phrase « à ce rythme » ; `warn` quand la limite tombera avant le renouvellement.
-    static func message(_ quota: Quota, now: Date, calendar: Calendar = .current) -> (text: String, warn: Bool)? {
-        guard let projection = projection(quota, now: now, calendar: calendar) else { return nil }
+    static func message(_ projection: Projection?, now: Date, calendar: Calendar = .current) -> (text: String, warn: Bool)? {
+        guard let projection else { return nil }
         guard projection.secondsToLimit < projection.left else {
             return ("Au rythme actuel : ≈ \(Int(projection.atReset.rounded())) % au renouvellement", false)
         }
         let hit = now.addingTimeInterval(projection.secondsToLimit)
-        let format = calendar.isDate(hit, inSameDayAs: now) ? "'vers' HH:mm"
-            : hit.timeIntervalSince(now) < 6 * 86400 ? "EEEE 'vers' HH:mm" : "'le' d MMMM"
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "fr_FR")
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = format
-        return ("Au rythme actuel : limite atteinte " + formatter.string(from: hit), true)
-    }
-
-    /// Où en serait un usage régulier à cet instant, de 0 à 1 : le repère dessiné sur la barre.
-    static func paceMark(_ quota: Quota, now: Date, calendar: Calendar = .current) -> Double? {
-        guard let used = quota.used, used < 100, let time = elapsed(quota, now: now, calendar: calendar),
-              time.elapsed > max(60, time.span / 100) else { return nil }
-        return time.elapsed / time.span
-    }
-
-    /// Écart en points avec cet usage régulier ; positif : en avance, donc trop vite. Rien au tout début d’une fenêtre
-    /// courte, qui s’ouvre au premier message.
-    static func pace(_ quota: Quota, now: Date, calendar: Calendar = .current) -> Double? {
-        guard let used = quota.used, let mark = paceMark(quota, now: now, calendar: calendar),
-              let time = elapsed(quota, now: now, calendar: calendar),
-              time.span > 86400 || time.elapsed >= min(1800, time.span / 10) else { return nil }
-        return used - 100 * mark
-    }
-
-    /// Fenêtre de plus d’un jour qui repart à zéro dans moins de 24 h avec plus de la moitié inutilisée.
-    static func useItOrLoseIt(_ quota: Quota, now: Date, calendar: Calendar = .current) -> String? {
-        guard let used = used(quota, now: now), used < 50,
-              let period = period(quota, calendar: calendar), period.span > 86400, period.end > now,
-              period.end.timeIntervalSince(now) < 86400 else { return nil }
-        return "Repart à zéro dans moins de 24 h : \(Int((100 - used).rounded())) % encore utilisables"
+        let format = calendar.isDate(hit, inSameDayAs: now) ? time
+            : hit.timeIntervalSince(now) < 6 * 86400 ? weekday : monthDay
+        let style = Date.VerbatimFormatStyle(format: format, locale: Locale(identifier: "fr_FR"),
+                                             timeZone: calendar.timeZone, calendar: calendar)
+        return ("Au rythme actuel : limite atteinte " + hit.formatted(style), true)
     }
 
     /// Crédits encore utilisables qui expirent dans 3 jours au plus ; plus rien une fois l’échéance passée.
@@ -119,15 +114,15 @@ enum Forecast {
     }
 
     /// Texte de l’info-bulle d’un quota.
-    static func help(_ quota: Quota, now: Date, calendar: Calendar = .current) -> String {
+    static func help(_ analysis: Analysis, message: String?) -> String {
         var lines: [String] = []
-        if let pace = pace(quota, now: now, calendar: calendar) {
+        if let pace = analysis.pace {
             lines.append("Rythme : \(pace >= 0 ? "+" : "−")\(Int(abs(pace).rounded())) points par rapport à un usage régulier")
         }
-        if paceMark(quota, now: now, calendar: calendar) != nil {
+        if analysis.paceMark != nil {
             lines.append("Trait : où en serait un usage régulier qui atteindrait 100 % au renouvellement")
         }
-        if let message = message(quota, now: now, calendar: calendar) { lines.append(message.text) }
+        if let message { lines.append(message) }
         return lines.joined(separator: "\n")
     }
 }
@@ -162,7 +157,9 @@ struct QuotaRow: View {
 
     var body: some View {
         let now = Date()
-        let used = Forecast.used(quota, now: now)
+        let analysis = Forecast.analyze(quota, now: now)
+        let message = Forecast.message(analysis.projection, now: now)
+        let used = analysis.used
         VStack(alignment: .leading, spacing: 4) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -175,7 +172,7 @@ struct QuotaRow: View {
                     }
                 }
                 if let used {
-                    QuotaBar(used: used, mark: Forecast.paceMark(quota, now: now))
+                    QuotaBar(used: used, mark: analysis.paceMark)
                         .accessibilityElement()
                         .accessibilityLabel(quota.title)
                         .accessibilityValue("\(Int(used.rounded())) % consommés")
@@ -190,8 +187,8 @@ struct QuotaRow: View {
                 }
             }
             .contentShape(Rectangle())
-            .help(Forecast.help(quota, now: now))
-            if let message = Forecast.message(quota, now: now), message.warn {
+            .help(Forecast.help(analysis, message: message?.text))
+            if let message, message.warn {
                 Label(message.text, systemImage: "exclamationmark.triangle")
                     .font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
@@ -199,7 +196,7 @@ struct QuotaRow: View {
                 Label(expiry, systemImage: "exclamationmark.triangle")
                     .font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
-            if let hint = Forecast.useItOrLoseIt(quota, now: now) {
+            if let hint = analysis.useItOrLoseIt {
                 Text(hint).font(.caption2).foregroundStyle(.blue).fixedSize(horizontal: false, vertical: true)
             }
         }

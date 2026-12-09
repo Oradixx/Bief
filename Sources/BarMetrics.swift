@@ -33,7 +33,8 @@ enum BarMetrics {
 
     /// Usage prévu au renouvellement quand on sait extrapoler, sinon actuel.
     static func risk(_ quota: Quota, now: Date) -> Double {
-        Forecast.projection(quota, now: now)?.atReset ?? Forecast.used(quota, now: now) ?? 0
+        let analysis = Forecast.analyze(quota, now: now)
+        return analysis.projection?.atReset ?? analysis.used ?? 0
     }
 
     /// `candidates` : les limites en pourcentage affichables, dans l’ordre des cartes (principal en tête).
