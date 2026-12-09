@@ -40,11 +40,21 @@ enum Budget {
         }.joined(separator: " · ")
     }
 
+    private static let subscriptionNames: [BuiltinProvider: String] = [
+        .codex: "ChatGPT", .antigravity: "Google AI", .mistral: "Mistral",
+    ]
+
+    private static let planPrefixPattern: String = {
+        let aliases = subscriptionNames.values.compactMap { $0.split(separator: " ").first?.lowercased() }
+        let prefixes = Set(BuiltinProvider.allCases.map(\.rawValue) + aliases)
+        return "^(" + prefixes.sorted().map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|") + ")[ -]+"
+    }()
+
     /// Forme comparable d’un nom de forfait : « Kiro Pro+ » et « pro-plus » se reconnaissent.
     static func planKey(_ name: String) -> String {
         name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Values.french)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: #"^(kiro|chatgpt|copilot|claude|google|mistral)[ -]+"#, with: "",
+            .replacingOccurrences(of: planPrefixPattern, with: "",
                                   options: .regularExpression)
             .replacingOccurrences(of: "+", with: "plus").filter { $0.isLetter || $0.isNumber }
     }
@@ -87,12 +97,8 @@ enum Budget {
     /// Nom commercial de l’abonnement.
     static func name(of key: String, in catalog: [String: PlanList]) -> String {
         if key.hasPrefix(customPrefix) { return String(key.dropFirst(customPrefix.count)) }
-        switch BuiltinProvider(rawValue: key) {
-        case .codex: return "ChatGPT"
-        case .antigravity: return "Google AI"
-        case .mistral: return "Mistral"
-        default: return Provider(rawValue: key)?.name ?? catalog[key]?.name ?? key
-        }
+        let subscription = BuiltinProvider(rawValue: key).flatMap { subscriptionNames[$0] }
+        return subscription ?? Provider(rawValue: key)?.name ?? catalog[key]?.name ?? key
     }
 }
 

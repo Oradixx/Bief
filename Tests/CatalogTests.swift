@@ -188,6 +188,9 @@ enum CatalogTests {
 
         // Budget
         expect(Budget.planKey("Kiro Pro+") == "proplus" && Budget.planKey("pro-plus") == "proplus", "noms comparables")
+        expect(Budget.planKey("Codex Pro") == Budget.planKey("ChatGPT Pro")
+                   && Budget.planKey("Codex Plus") == Budget.planKey("ChatGPT Plus"), "Codex et ChatGPT : préfixes interchangeables")
+        expect(Budget.planKey("Antigravity AI Pro") == Budget.planKey("Google AI Pro"), "Antigravity et Google : préfixes interchangeables")
         expect(Budget.offer(named: "Kiro Pro+", in: base["kiro"])?.id == "pro-plus", "forfait reconnu")
         expect(Budget.offer(named: "Student", in: base["copilot"])?.id == "student", "formule étudiante distincte")
         expect(Budget.offer(named: "Pro (étudiant)", in: base["mistral"])?.id == "pro", "mention étudiante retirée")
