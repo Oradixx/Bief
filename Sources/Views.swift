@@ -172,20 +172,7 @@ struct QuotasPanel: View {
                                 }
                                 Text(accounts.status(p)).foregroundStyle(.secondary).font(.caption)
                                 if let sample = accounts.readings[p] {
-                                    ForEach(sample.value.limits) { q in
-                                        HStack {
-                                            Text(q.title)
-                                            Spacer()
-                                            Text(q.used / 100, format: .percent.precision(.fractionLength(0)))
-                                                .monospacedDigit()
-                                        }
-                                        ProgressView(value: min(100, max(0, q.used)), total: 100)
-                                            .accessibilityLabel(q.title)
-                                        if let reset = q.reset {
-                                            Text("Renouvellement \(reset.formatted(date: .abbreviated, time: .shortened))")
-                                                .font(.caption2).foregroundStyle(.secondary)
-                                        }
-                                    }
+                                    ForEach(sample.value.limits) { QuotaRow(quota: $0) }
                                     if sample.value.limits.isEmpty { Text("Ce client ne fournit aucun quota chiffré.").font(.caption) }
                                     Text("Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))")
                                         .font(.caption2).foregroundStyle(.secondary)

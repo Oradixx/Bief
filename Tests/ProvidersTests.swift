@@ -86,6 +86,7 @@ struct ProvidersTests {
         check(value?.limits.map(\.used) == [0, 42.5, 7], "fenêtres Claude")
         check(value?.limits.map(\.weekly) == [false, true, true], "semaine Claude")
         check(value?.limits[1].reset != nil, "date Claude avec fraction")
+        check(value?.limits.map(\.window) == [.duration(18_000), .duration(604_800), .duration(604_800)], "durées Claude")
         check(Provider.claude.probe(at: client("claude", #"printf '{"loggedIn":false}'; exit 1"#), timeout: 10) == .signedOut,
               "Claude déconnecté")
         let key = fake(status: #"{"loggedIn":true}"#, usage: #"{"rate_limits_available":false,"rate_limits":null}"#)
@@ -113,6 +114,7 @@ struct ProvidersTests {
         check(value?.limits.map(\.title) == ["5 heures", "Semaine", "Autre · 30 jours"], "titres Codex")
         check(value?.limits.map(\.used) == [12, 100, 3], "pourcentages Codex bornés")
         check(value?.limits.map(\.weekly) == [false, true, false], "semaine Codex")
+        check(value?.limits.map(\.window) == [.duration(18_000), .duration(604_800), .duration(2_592_000)], "durées Codex")
         let out = fake(account: #"{"requiresOpenaiAuth":true,"account":null}"#, limits: limits)
         check(Provider.codex.probe(at: out, timeout: 10) == .signedOut, "Codex déconnecté")
         let error = fake(account: chatgpt, limits: #"{"id":3,"error":{"code":-32603,"message":"network"}}"#)
@@ -128,6 +130,7 @@ struct ProvidersTests {
         let value = reading(Provider.copilot.probe(at: client("gh", "printf '%s' '\(body)'"), timeout: 10))
         check(value?.plan == "Individual" && value?.limits.map(\.used) == [25], "Copilot")
         check(value?.limits.first?.reset != nil, "date Copilot")
+        check(value?.limits.first?.window == .month, "mois Copilot")
         check(Provider.copilot.probe(at: client("gh", "echo 'please run: gh auth login' >&2; exit 4"), timeout: 10) == .signedOut,
               "Copilot déconnecté")
         check(failed(Provider.copilot.probe(at: client("gh", "echo 'error connecting' >&2; exit 1"), timeout: 10)),
@@ -152,6 +155,7 @@ struct ProvidersTests {
         let value = reading(Provider.kiro.probe(at: fake(usage: usage), timeout: 10))
         check(value?.plan == "Kiro Free" && value?.limits.map(\.used) == [25, 10], "Kiro")
         check(value?.limits.last?.reset != nil, "date Kiro")
+        check(value?.limits.map(\.window) == [nil, .month], "bonus Kiro sans fenêtre, crédits au mois")
         check(value?.limits.map(\.id) == ["bonus.essai", "plan"], "identifiants Kiro stables")
         check(Provider.kiro.probe(at: fake(account: #"{"account":null}"#, usage: ""), timeout: 10) == .signedOut,
               "Kiro déconnecté")
@@ -168,6 +172,7 @@ struct ProvidersTests {
         check(value?.limits.map(\.used) == [20, 45], "Antigravity")
         check(value?.limits.map(\.title) == ["Gemini · semaine", "Claude et GPT · 5 heures"], "titres Antigravity")
         check(value?.limits.map(\.weekly) == [true, false], "semaine Antigravity")
+        check(value?.limits.map(\.window) == [.duration(604_800), .duration(18_000)], "durées Antigravity")
         let out = fake(usage: "echo 'Error: Please sign in to view account usage.' >&2; exit 1")
         check(Provider.antigravity.probe(at: out, timeout: 10) == .signedOut, "Antigravity déconnecté")
         check(failed(Provider.antigravity.probe(at: fake(usage: "exit 1"), timeout: 10)), "Antigravity en panne")
@@ -192,6 +197,7 @@ struct ProvidersTests {
         let ready = #"{"status":"ready","plan":{"name":"INDIVIDUAL","title":"Pro"},"budget":{"usagePercentage":33,"resetAt":"2030-02-01T00:00:00Z"}}"#
         let value = reading(Provider.mistral.probe(at: fake(open: open, account: ready), timeout: 10))
         check(value?.plan == "Pro" && value?.limits.map(\.used) == [33], "Vibe")
+        check(value?.limits.first?.window == .month, "mois Vibe")
         let refused = #"{"id":2,"error":{"code":"unauthorized","message":"clé absente"}}"#
         check(Provider.mistral.probe(at: fake(open: refused, account: ready), timeout: 10) == .signedOut, "Vibe sans clé")
         check(Provider.mistral.probe(at: fake(open: open, account: #"{"status":"missing_key"}"#), timeout: 10) == .signedOut,

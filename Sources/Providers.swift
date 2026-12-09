@@ -13,6 +13,13 @@ struct Quota: Identifiable, Equatable, Sendable {
     let used: Double  // pourcentage, de 0 à 100
     let reset: Date?
     let weekly: Bool
+    /// Durée de la fenêtre, pour le rythme et les prévisions ; `nil` : inconnue (7 jours si `weekly`).
+    var window: QuotaWindow? = nil
+}
+
+enum QuotaWindow: Equatable, Sendable {
+    case duration(TimeInterval)
+    case month  // mois calendaire qui finit au renouvellement
 }
 
 struct Reading: Equatable, Sendable {
@@ -176,16 +183,18 @@ func claudeReading(_ body: [String: Any], plan knownPlan: String?) -> ProbeResul
     }
     var limits: [Quota] = []
     for (id, title, weekly) in [("five_hour", "5 heures", false), ("seven_day", "Semaine", true)] {
+        let span = QuotaWindow.duration(weekly ? 7 * 86400 : 5 * 3600)
         if let window = rates[id] as? [String: Any], let used = percent(window["utilization"]) {
-            limits.append(Quota(id: id, title: title, used: used, reset: isoDate(window["resets_at"]), weekly: weekly))
+            limits.append(Quota(id: id, title: title, used: used, reset: isoDate(window["resets_at"]), weekly: weekly,
+                                window: span))
         } else if rates[id] is NSNull {  // rien de consommé depuis la réinitialisation
-            limits.append(Quota(id: id, title: title, used: 0, reset: nil, weekly: weekly))
+            limits.append(Quota(id: id, title: title, used: 0, reset: nil, weekly: weekly, window: span))
         }
     }
     for window in rates["model_scoped"] as? [[String: Any]] ?? [] {
         guard let model = window["display_name"] as? String, let used = percent(window["utilization"]) else { continue }
         limits.append(Quota(id: "seven_day." + slug(model), title: "Semaine · \(model)", used: used,
-                            reset: isoDate(window["resets_at"]), weekly: true))
+                            reset: isoDate(window["resets_at"]), weekly: true, window: .duration(7 * 86400)))
     }
     return .available(Reading(plan: plan, limits: limits))
 }
@@ -234,7 +243,8 @@ func codexReading(_ result: [String: Any], plan knownPlan: String?) -> ProbeResu
             let minutes = number(window["windowDurationMins"]).flatMap { Int(exactly: $0) } ?? 0
             let span = windowTitle(minutes: minutes)
             limits.append(Quota(id: bucket.prefix + key, title: bucket.name.map { "\($0) · \(span)" } ?? span, used: used,
-                                reset: epochDate(window["resetsAt"]), weekly: minutes == 10_080))
+                                reset: epochDate(window["resetsAt"]), weekly: minutes == 10_080,
+                                window: minutes > 0 ? .duration(Double(minutes) * 60) : nil))
         }
     }
     return .available(Reading(plan: knownPlan ?? planName(main["planType"]), limits: limits))
@@ -275,7 +285,7 @@ func copilotReading(_ text: String) -> ProbeResult {
               let total = number(quota["entitlement"]), total > 0,
               let left = number(quota["quota_remaining"]) ?? number(quota["remaining"]) else { continue }
         limits.append(Quota(id: id, title: titles[id] ?? "\(id) · mois", used: clamp((total - left) / total * 100),
-                            reset: reset, weekly: false))
+                            reset: reset, weekly: false, window: .month))
     }
     return .available(Reading(plan: plan, limits: limits))
 }
@@ -318,7 +328,7 @@ func kiroReading(_ text: String) -> ProbeResult {
         } else if let found = groups(line, #"^Credits \(([\d.]+) of ([\d.]+) covered in plan\)"#),
                   let used = Double(found[0]), let total = Double(found[1]), total > 0 {
             limits.append(Quota(id: "plan", title: "Crédits · mois", used: clamp(used / total * 100), reset: reset,
-                                weekly: false))
+                                weekly: false, window: .month))
         }
     }
     if plan == nil, limits.isEmpty { return .failed("Format du quota Kiro non reconnu.") }
@@ -362,7 +372,8 @@ func antigravityReading(_ text: String) -> ProbeResult {
         let short = lower.contains("five") || lower.contains("5")
         let window = weekly ? "semaine" : short ? "5 heures" : label
         limits.append(Quota(id: slug(group) + "." + slug(window), title: "\(group) · \(window)", used: clamp(100 - left),
-                            reset: fields.count > 3 ? isoDate(fields[3]) : nil, weekly: weekly))
+                            reset: fields.count > 3 ? isoDate(fields[3]) : nil, weekly: weekly,
+                            window: weekly ? .duration(7 * 86400) : short ? .duration(5 * 3600) : nil))
     }
     if limits.isEmpty { return .failed("Format du quota Antigravity non reconnu.") }
     return .available(Reading(plan: nil, limits: limits))
@@ -411,7 +422,8 @@ func mistralReading(_ result: [String: Any]) -> ProbeResult {
     }
     var limits: [Quota] = []
     if let budget = account["budget"] as? [String: Any], let used = percent(budget["usagePercentage"]) {
-        limits.append(Quota(id: "monthly", title: "Mois", used: used, reset: isoDate(budget["resetAt"]), weekly: false))
+        limits.append(Quota(id: "monthly", title: "Mois", used: used, reset: isoDate(budget["resetAt"]), weekly: false,
+                            window: .month))
     }
     return .available(Reading(plan: plan, limits: limits))
 }

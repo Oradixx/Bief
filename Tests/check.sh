@@ -11,6 +11,7 @@ build_test() {
 }
 build_test providers Sources/{Providers,ProviderRegistry}.swift Tests/ProvidersTests.swift
 build_test budget Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget}.swift Tests/HistoryBudgetTests.swift
+build_test forecast Sources/{Providers,ProviderRegistry,Forecast}.swift Tests/ForecastTests.swift
 build_test onboarding Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget,Accounts}.swift Tests/Onboarding.swift
 # Optimisé : sans cela, les refus du registre arrêtent le programme (assertionFailure) au lieu de rendre `false`.
 build_test extensions -O Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget,Accounts,Extensions}.swift Tests/ExtensionsTests.swift

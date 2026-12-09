@@ -1,0 +1,96 @@
+// Prévisions et rythme à dates fixes : heure UTC, aucun compte.
+//
+//   swiftc -swift-version 5 -parse-as-library Sources/{Providers,ProviderRegistry,Forecast}.swift \
+//     Tests/ForecastTests.swift -o /tmp/forecast-tests && /tmp/forecast-tests
+
+import Foundation
+
+@main
+enum ForecastTests {
+    nonisolated(unsafe) static var failures = 0
+
+    static func expect(_ condition: Bool, _ name: String, line: UInt = #line) {
+        if !condition {
+            failures += 1
+            print("ÉCHEC ligne \(line) : \(name)")
+        }
+    }
+
+    static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    static func date(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
+
+    static let now = date("2027-03-10T12:00:00Z")  // mercredi
+
+    static func week(_ used: Double, left: TimeInterval) -> Quota {
+        Quota(id: "week", title: "Semaine", used: used, reset: now.addingTimeInterval(left), weekly: true,
+              window: .duration(7 * 86400))
+    }
+
+    static func hours(_ used: Double, left: TimeInterval) -> Quota {
+        Quota(id: "five", title: "5 heures", used: used, reset: now.addingTimeInterval(left), weekly: false,
+              window: .duration(5 * 3600))
+    }
+
+    static func main() {
+        let day: TimeInterval = 86400
+
+        // Fenêtres
+        expect(Forecast.period(week(1, left: day), calendar: calendar)?.span == 7 * day, "durée explicite")
+        let untitled = Quota(id: "w", title: "Semaine", used: 1, reset: now, weekly: true)
+        expect(Forecast.period(untitled, calendar: calendar)?.span == 7 * day, "hebdomadaire sans durée : 7 jours")
+        let month = Quota(id: "m", title: "Mois", used: 1, reset: date("2027-04-01T00:00:00Z"), weekly: false, window: .month)
+        expect(Forecast.period(month, calendar: calendar)?.span == 31 * day, "mois calendaire de mars")
+        expect(Forecast.period(Quota(id: "b", title: "Bonus", used: 1, reset: now, weekly: false), calendar: calendar) == nil,
+               "sans durée : pas de fenêtre")
+        expect(Forecast.period(Quota(id: "b", title: "x", used: 1, reset: nil, weekly: true), calendar: calendar) == nil,
+               "sans renouvellement : pas de fenêtre")
+
+        // Projection : 3 jours écoulés sur 7
+        let fast = week(60, left: 4 * day)
+        let projection = Forecast.projection(fast, now: now, calendar: calendar)
+        expect(projection.map { abs($0.secondsToLimit - 2 * day) < 1 && $0.atReset == 100 } == true, "limite dans deux jours")
+        let warning = Forecast.message(fast, now: now, calendar: calendar)
+        expect(warning?.warn == true && warning?.text == "Au rythme actuel : limite atteinte vendredi vers 12:00", "alerte datée")
+        let calm = Forecast.message(week(30, left: 4 * day), now: now, calendar: calendar)
+        expect(calm?.warn == false && calm?.text == "Au rythme actuel : ≈ 70 % au renouvellement", "fin de période")
+        let today = Forecast.message(hours(80, left: 3 * 3600), now: now, calendar: calendar)
+        expect(today?.text == "Au rythme actuel : limite atteinte vers 12:30", "alerte le jour même")
+        let later = Quota(id: "m", title: "Mois", used: 20, reset: date("2027-04-01T00:00:00Z"), weekly: false, window: .month)
+        let early = Forecast.message(later, now: date("2027-03-04T00:00:00Z"), calendar: calendar)
+        expect(early?.text == "Au rythme actuel : limite atteinte le 16 mars", "alerte lointaine : quantième")
+
+        // Trop tôt, vide, épuisé ou passé : rien
+        expect(Forecast.projection(hours(10, left: 5 * 3600 - 1200), now: now, calendar: calendar) == nil, "20 min de 5 heures")
+        expect(Forecast.projection(week(10, left: 7 * day - 3600), now: now, calendar: calendar) == nil, "1 h de la semaine")
+        expect(Forecast.projection(week(0, left: day), now: now, calendar: calendar) == nil, "rien consommé")
+        expect(Forecast.projection(week(100, left: day), now: now, calendar: calendar) == nil, "limite atteinte")
+        expect(Forecast.projection(week(40, left: -day), now: now, calendar: calendar) == nil, "renouvellement passé")
+        expect(Forecast.used(week(40, left: -day), now: now) == 0, "renouvelé : 0 %")
+        expect(Forecast.used(week(140, left: day), now: now) == 100, "plafond à 100 %")
+
+        // Rythme et repère : 3,5 jours sur 7
+        let half = week(65, left: 3.5 * day)
+        expect(Forecast.paceMark(half, now: now, calendar: calendar) == 0.5, "repère au milieu")
+        expect(Forecast.pace(half, now: now, calendar: calendar) == 15, "15 points d’avance")
+        expect(Forecast.help(half, now: now, calendar: calendar).hasPrefix("Rythme : +15 points"), "info-bulle")
+        expect(Forecast.paceMark(week(100, left: day), now: now, calendar: calendar) == nil, "pas de repère à 100 %")
+        expect(Forecast.paceMark(week(1, left: 7 * day - 600), now: now, calendar: calendar) == nil, "tout début de semaine")
+        expect(Forecast.pace(hours(5, left: 5 * 3600 - 900), now: now, calendar: calendar) == nil, "15 min de 5 heures")
+        expect(Forecast.paceMark(hours(5, left: 5 * 3600 - 900), now: now, calendar: calendar) != nil, "repère déjà là")
+
+        // À utiliser avant le renouvellement
+        expect(Forecast.useItOrLoseIt(week(30, left: day / 2), now: now, calendar: calendar)
+               == "Repart à zéro dans moins de 24 h : 70 % encore utilisables", "reste à utiliser")
+        expect(Forecast.useItOrLoseIt(week(60, left: day / 2), now: now, calendar: calendar) == nil, "déjà plus de la moitié")
+        expect(Forecast.useItOrLoseIt(week(30, left: 2 * day), now: now, calendar: calendar) == nil, "pas avant la dernière journée")
+        expect(Forecast.useItOrLoseIt(hours(10, left: 3600), now: now, calendar: calendar) == nil, "jamais pour 5 heures")
+
+        print(failures == 0 ? "Forecast : tous les tests passent" : "Forecast : \(failures) échec(s)")
+        exit(failures == 0 ? 0 : 1)
+    }
+}
