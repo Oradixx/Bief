@@ -60,6 +60,8 @@ enum ExtensionSlots {
     /// Cartes de l’onglet Essentiel, sous les fournisseurs. Chacune observe son propre état et reçoit le mode du rendu ;
     /// `EmptyView` : pas de carte.
     static var panelCards: [@MainActor (PanelCardContext) -> AnyView] = []
+    /// Présentation de la ligne Mac pour le panneau interactif. Le rendu partagé garde la ligne standard.
+    static var panelMacStatus: (@MainActor (MacStatus) -> AnyView)?
     /// Sources de tokens ajoutées à la répartition des modèles, après les journaux lus par l’application.
     static var tokenSources: [TokenSource] = []
     /// Entrées ajoutées au catalogue des forfaits, par identifiant de fournisseur ou d’abonnement. Relues à chaque

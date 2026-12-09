@@ -7,7 +7,7 @@ enum ExtensionsTests {
     static func main() async throws {
         identity()
         precondition(ExtensionSlots.panelCards.isEmpty && ExtensionSlots.settingsSections.isEmpty
-                     && ExtensionSlots.barAccessory == nil && ExtensionSlots.panelWillOpen.isEmpty
+                     && ExtensionSlots.panelMacStatus == nil && ExtensionSlots.barAccessory == nil && ExtensionSlots.panelWillOpen.isEmpty
                      && ExtensionSlots.willQuit.isEmpty)
         panelOpening()
         await quitting()

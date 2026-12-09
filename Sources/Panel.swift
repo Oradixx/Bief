@@ -60,7 +60,7 @@ struct QuotasPanel: View {
                 VStack(alignment: .leading, spacing: spacing) {
                     heading(providers)
                     tabContent(providers)
-                    if panel.tab == .essential && panel.showMacStatus { MacStatusLine(status: panel.mac) }
+                    macStatus
                 }
                 .padding(PanelLayout.padding)
             } else {
@@ -69,7 +69,7 @@ struct QuotasPanel: View {
                     ScrollView { tabContent(providers) }
                     // L’alerte de chaleur ou de mémoire et les lanceurs restent visibles pendant le défilement.
                     VStack(alignment: .leading, spacing: spacing) {
-                        if panel.tab == .essential && panel.showMacStatus { MacStatusLine(status: panel.mac) }
+                        macStatus
                         if !panel.closedApps.isEmpty { LaunchersRow(apps: panel.closedApps, opened: panel.refresh) }
                     }
                 }
@@ -77,6 +77,16 @@ struct QuotasPanel: View {
             }
         }
         .frame(width: panel.compact ? PanelLayout.compactWidth : PanelLayout.width)
+    }
+
+    @ViewBuilder private var macStatus: some View {
+        if panel.tab == .essential && panel.showMacStatus {
+            if !shared, let macStatus = ExtensionSlots.panelMacStatus {
+                macStatus(panel.mac)
+            } else {
+                MacStatusLine(status: panel.mac)
+            }
+        }
     }
 
     private func heading(_ providers: [Provider]) -> some View {
