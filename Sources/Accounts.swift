@@ -5,6 +5,18 @@ enum AccountState {
     case idle, loading, ready, signedOut, failed(String)
 }
 
+/// Limite montrée dans la barre des menus (réglage « barSource »).
+enum BarSource: String, CaseIterable, Identifiable {
+    case primary, highest
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .primary: "Fournisseur principal · la plus chargée"
+        case .highest: "Tous les fournisseurs suivis · la plus chargée"
+        }
+    }
+}
+
 @MainActor
 final class Accounts: ObservableObject {
     @Published private(set) var clients: [Provider: URL] = [:]
@@ -13,8 +25,12 @@ final class Accounts: ObservableObject {
     @Published private(set) var states: [Provider: AccountState] = [:]
     @Published private(set) var readings: [Provider: (value: Reading, date: Date)] = [:]
     @Published var actionError: String?
+    @Published var barSource: BarSource { didSet { defaults.set(barSource.rawValue, forKey: "barSource") } }
+    /// Identifiants cochés pour l’onglet Essentiel (réglage « essentials ») ; `nil` : jamais touché.
+    @Published private(set) var checked: Set<String>?
     let journal: UsageJournal
     private let locate: (Provider, String?) -> URL?
+    private let probe: @Sendable (Provider, URL) -> ProbeResult
 
     private let defaults: UserDefaults
     private var paths: [String: String]
@@ -23,10 +39,14 @@ final class Accounts: ObservableObject {
     private var lastAttempt: [Provider: Date] = [:]
 
     init(defaults: UserDefaults = .standard, journal: UsageJournal? = nil,
-         locate: @escaping (Provider, String?) -> URL? = { $0.executable(customPath: $1) }) {
+         locate: @escaping (Provider, String?) -> URL? = { $0.executable(customPath: $1) },
+         probe: @escaping @Sendable (Provider, URL) -> ProbeResult = { $0.probe(at: $1) }) {
         self.journal = journal ?? UsageJournal()
         self.locate = locate
+        self.probe = probe
         self.defaults = defaults
+        barSource = BarSource(rawValue: defaults.string(forKey: "barSource") ?? "") ?? .primary
+        checked = defaults.stringArray(forKey: "essentials").map(Set.init)
         enabled = Set((defaults.stringArray(forKey: "providers") ?? []).compactMap(Provider.init(rawValue:)))
         primary = defaults.string(forKey: "primary").flatMap(Provider.init(rawValue:))
         paths = defaults.dictionary(forKey: "clientPaths") as? [String: String] ?? [:]
@@ -49,6 +69,22 @@ final class Accounts: ObservableObject {
 
     var monitored: [Provider] {
         Provider.allCases.filter { enabled.contains($0) }.sorted { $0 == primary && $1 != primary }
+    }
+
+    var essential: [Provider] { Essentials.split(followed: monitored, primary: primary, checked: checked).essential }
+    var others: [Provider] { Essentials.split(followed: monitored, primary: primary, checked: checked).others }
+
+    // Les identifiants non enregistrés restent cochés : ils reviennent avec leur fournisseur.
+    func setEssential(_ p: Provider, _ on: Bool) {
+        var set = checked ?? Set(enabled.map(\.rawValue))
+        if on { set.insert(p.rawValue) } else { set.remove(p.rawValue) }
+        checked = set
+        defaults.set(set.sorted(), forKey: "essentials")
+    }
+
+    func isUnused(_ p: Provider, now: Date) -> Bool {
+        guard case .ready = states[p], let sample = readings[p] else { return false }
+        return Essentials.isUnused(p, sample.value, now: now)
     }
 
     func discover() {
@@ -95,6 +131,8 @@ final class Accounts: ObservableObject {
 
     func select(_ p: Provider?) {
         guard p.map(enabled.contains) != false else { return }
+        // L’ancien principal reste dans Essentiel, parmi les autres.
+        if checked != nil, let previous = primary, previous != p, enabled.contains(previous) { setEssential(previous, true) }
         primary = p
         defaults.set(p?.rawValue, forKey: "primary")
     }
@@ -126,8 +164,8 @@ final class Accounts: ObservableObject {
         let request = UUID()
         requests[p] = (request, ProcessInfo.processInfo.systemUptime)
         states[p] = .loading
-        Task {
-            let result = await Task.detached(priority: .utility) { p.probe(at: executable) }.value
+        Task { [probe] in
+            let result = await Task.detached(priority: .utility) { probe(p, executable) }.value
             guard requests[p]?.id == request else { return }
             requests[p] = nil
             switch result {
@@ -156,9 +194,18 @@ final class Accounts: ObservableObject {
         }
     }
 
-    var currentQuota: Quota? {
-        guard let p = primary, clients[p] != nil, let sample = readings[p],
-              Date().timeIntervalSince(sample.date) < 3600 else { return nil }
+    var currentQuota: Quota? { primary.flatMap(quota(of:)) }
+
+    /// Ce que montre la barre ; à égalité, le principal l’emporte.
+    var barGauge: (provider: Provider, quota: Quota)? {
+        let candidates = barSource == .primary ? primary.map { [$0] } ?? [] : monitored
+        return candidates.compactMap { p in quota(of: p).map { (provider: p, quota: $0) } }
+            .max { $0.quota.used < $1.quota.used }
+    }
+
+    /// Limite la plus chargée d’un relevé récent.
+    private func quota(of p: Provider) -> Quota? {
+        guard clients[p] != nil, let sample = readings[p], Date().timeIntervalSince(sample.date) < 3600 else { return nil }
         if case .failed = states[p] { return nil }
         return sample.value.limits.filter { $0.used.isFinite && ($0.reset ?? .distantFuture) > Date() }
             .max(by: { $0.used < $1.used })

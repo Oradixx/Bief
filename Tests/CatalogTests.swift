@@ -186,11 +186,12 @@ enum CatalogTests {
         model.draft.amount = "3,5"
         expect(model.customKey == nil && !model.canSave, "nom déjà pris")
         model.customName = " Radio "
-        model.save()
-        expect(model.selected == "custom/Radio" && journal.payments["custom/Radio"]?.amount == 3.5, "abonnement libre")
+        expect(model.save() == "custom/Radio" && journal.payments["custom/Radio"]?.amount == 3.5, "abonnement libre")
         expect(model.keys.contains("custom/Radio"), "abonnement libre listé")
         model.remove("custom/Radio")
-        expect(journal.payments["custom/Radio"] == nil && model.selected == nil, "abonnement retiré")
+        expect(journal.payments["custom/Radio"] == nil && !model.keys.contains("custom/Radio"), "abonnement retiré")
+        model.following = { ["sans-tarif"] }
+        expect(model.keys.contains("sans-tarif"), "fournisseur suivi sans tarif proposé")
         model.startEditing("kiro")
         model.draft.amount = ""
         model.choose(kiro.offers.first { $0.id == "power" }!, for: "kiro")

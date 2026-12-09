@@ -9,6 +9,8 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let shares = SharesModel()
     private let plans = PlanStore()
     private lazy var budget = BudgetModel(journal: accounts.journal, plans: plans)
+    private let panelModel = PanelModel()
+    private let settings = SettingsModel()
     private var item: NSStatusItem!
     private let panel = NSPopover()
     private var window: NSWindow?
@@ -28,6 +30,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        budget.following = { [weak accounts] in accounts?.enabled.map(\.rawValue) ?? [] }
         budget.detectedPlan = { [weak accounts] key in
             Provider(rawValue: key).flatMap { accounts?.readings[$0]?.value.plan }
         }
@@ -35,7 +38,9 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         item.button?.target = self
         item.button?.action = #selector(togglePanel)
         panel.behavior = .transient
-        panel.contentViewController = NSHostingController(rootView: QuotasPanel(accounts: accounts, shares: shares, budget: budget, configure: { [weak self] in self?.showConnections() }))
+        panel.contentViewController = NSHostingController(rootView: QuotasPanel(
+            accounts: accounts, shares: shares, budget: budget, panel: panelModel,
+            open: { [weak self] in self?.showSettings($0) }))
         observer = accounts.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.updateIcon() }
         styleObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .merge(with: NotificationCenter.default.publisher(for: ExtensionSlots.barNeedsUpdate))
@@ -43,7 +48,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         updateIcon()
         accounts.refreshDue()
         refreshPlans()
-        if accounts.enabled.isEmpty && !UserDefaults.standard.bool(forKey: "welcomed") { showConnections() }
+        if accounts.enabled.isEmpty && !UserDefaults.standard.bool(forKey: "welcomed") { showSettings(.providers) }
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.accounts.refreshDue(); self?.refreshPlans(); self?.updateIcon() }
         }
@@ -59,7 +64,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let button = item?.button else { return }
         var title: String
         let accessory = ExtensionSlots.barAccessory?()
-        if let p = accounts.primary, let quota = accounts.currentQuota {
+        if let (p, quota) = accounts.barGauge.map({ ($0.provider, $0.quota) }) {
             let gauge = StatusGauge(provider: p, quota: quota, style: .current)
             if let accessory {
                 button.image = barImage(beside(gauge, accessory), for: button)
@@ -104,25 +109,27 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         accounts.refreshDue()
         shares.refresh()
         plans.reload()
+        panelModel.refresh()
         ExtensionSlots.notifyPanelWillOpen()
         panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
-    private func showConnections() {
+    private func showSettings(_ pane: SettingsPane) {
         panel.performClose(nil)
         accounts.discover()
+        plans.reload()
+        settings.pane = pane
         if window == nil {
-            let content = ConnectionsView(accounts: accounts, finish: { [weak self] in
+            let content = SettingsView(settings: settings, accounts: accounts, shares: shares, budget: budget,
+                                       panel: panelModel, finish: { [weak self] in
                 UserDefaults.standard.set(true, forKey: "welcomed")
                 self?.window?.close()
             })
             let w = NSWindow(contentViewController: NSHostingController(rootView: content))
-            w.title = "Fournisseurs · \(AppIdentity.name)"
+            w.title = "Réglages · \(AppIdentity.name)"
             w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
-            let rows = accounts.clients.isEmpty ? Provider.allCases.count : accounts.clients.count
-            let height = ExtensionSlots.settingsSections.isEmpty ? min(540, 270 + CGFloat(rows) * 46) : 540
-            w.setContentSize(NSSize(width: 540, height: height))
-            w.contentMinSize = NSSize(width: 480, height: 320)
+            w.setContentSize(NSSize(width: 760, height: 540))
+            w.contentMinSize = NSSize(width: 710, height: 450)
             w.isReleasedWhenClosed = false
             w.center()
             window = w
@@ -136,7 +143,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showConnections()
+        showSettings(.providers)
         return true
     }
 }

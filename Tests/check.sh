@@ -19,6 +19,7 @@ build_test budget "${library[@]}" Tests/HistoryBudgetTests.swift
 build_test forecast "${library[@]}" Tests/ForecastTests.swift
 build_test shares "${library[@]}" Tests/ModelSharesTests.swift
 build_test catalog "${library[@]}" Tests/CatalogTests.swift
+build_test panel "${library[@]}" Tests/PanelTests.swift
 build_test onboarding "${library[@]}" Tests/Onboarding.swift
 # Optimisé : sans cela, les refus du registre arrêtent le programme (assertionFailure) au lieu de rendre `false`.
 build_test extensions -O "${library[@]}" Tests/ExtensionsTests.swift

@@ -234,14 +234,16 @@ private final class Disclosure: ObservableObject {
     @Published var expanded = false
 }
 
-struct HistoryBudget: View {
+struct HistoryDisclosure: View {
     let provider: Provider
+    let open: (SettingsPane) -> Void
     @ObservedObject var budget: BudgetModel
     @ObservedObject private var journal: UsageJournal
     @StateObject private var disclosure = Disclosure()
 
-    init(provider: Provider, budget: BudgetModel) {
+    init(provider: Provider, budget: BudgetModel, open: @escaping (SettingsPane) -> Void) {
         self.provider = provider
+        self.open = open
         self.budget = budget
         journal = budget.journal
     }
@@ -249,7 +251,16 @@ struct HistoryBudget: View {
     var body: some View {
         DisclosureGroup(isExpanded: $disclosure.expanded) {
             VStack(alignment: .leading, spacing: 8) {
-                SubscriptionDetail(budget: budget, key: provider.rawValue)
+                HStack {
+                    Text(journal.payment(for: provider) == nil ? "Aucun montant renseigné" : budget.planName(provider.rawValue) ?? "Paiement confirmé")
+                        .foregroundStyle(.secondary).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button(journal.payment(for: provider) == nil ? "Ajouter…" : "Modifier…") {
+                        budget.startEditing(provider.rawValue)
+                        open(.subscription(provider.rawValue))
+                    }
+                    .controlSize(.small)
+                }
                 Divider()
                 history(journal.series(for: provider))
             }

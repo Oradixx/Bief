@@ -5,7 +5,8 @@
 //             ProviderRegistry.register(ProviderDefinition(id: "exemple", name: "Exemple") { _ in
 //                 .available(Reading(plan: nil, limits: []))
 //             })
-//             ExtensionSlots.panelCards.append { AnyView(Text("Une carte")) }
+//             ExtensionSlots.panelCards.append { AnyView(Card { Text("Une carte") }) }
+//             ExtensionSlots.settingsSections.append(SettingsSection(title: "Exemple") { AnyView(Text("Un volet")) })
 //         }
 //     }
 
@@ -30,17 +31,30 @@ struct BarAccessory {
     var description: String? = nil
 }
 
+/// Volet ajouté à la fenêtre des réglages.
+struct SettingsSection {
+    let title: String
+    var symbol = "puzzlepiece.extension"  // symbole SF
+    let view: @MainActor () -> AnyView
+
+    init(title: String, symbol: String = "puzzlepiece.extension", view: @escaping @MainActor () -> AnyView) {
+        self.title = title
+        self.symbol = symbol
+        self.view = view
+    }
+}
+
 @MainActor
 enum ExtensionSlots {
-    /// Cartes du panneau, sous les fournisseurs. Chacune observe son propre état.
+    /// Cartes de l’onglet Essentiel, sous les fournisseurs. Chacune observe son propre état.
     static var panelCards: [@MainActor () -> AnyView] = []
     /// Sources de tokens ajoutées à la répartition des modèles, après les journaux lus par l’application.
     static var tokenSources: [TokenSource] = []
     /// Entrées ajoutées au catalogue des forfaits, par identifiant de fournisseur ou d’abonnement. Relues à chaque
     /// rechargement : `PlanCatalog.load(from:)` lit un fichier au même format que celui de l’application.
     static var planCatalogs: [@MainActor () -> [String: PlanList]] = []
-    /// Sections de la fenêtre des fournisseurs, sous leur liste.
-    static var settingsSections: [@MainActor () -> AnyView] = []
+    /// Volets de la fenêtre des réglages, après ceux de l’application.
+    static var settingsSections: [SettingsSection] = []
     /// Relue à chaque dessin de la barre ; `nil` : rien à afficher.
     static var barAccessory: (@MainActor () -> BarAccessory?)?
 

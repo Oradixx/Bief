@@ -104,10 +104,11 @@ final class BudgetModel: ObservableObject {
     let plans: PlanStore
     /// Forfait annoncé par le client d’un fournisseur suivi.
     var detectedPlan: (String) -> String? = { _ in nil }
+    /// Fournisseurs suivis : proposés même sans tarif au catalogue.
+    var following: () -> [String] = { [] }
 
     @Published var students: Bool { didSet { defaults.set(students, forKey: "studentOffers") } }
     @Published var cardExpanded = false
-    @Published var selected: String?  // abonnement ouvert
     @Published var draft = PaymentDraft()
     @Published var customName = ""
     @Published private(set) var editing: String?  // clé en cours de saisie ; « + » : nouvel abonnement
@@ -128,9 +129,9 @@ final class BudgetModel: ObservableObject {
 
     func name(of key: String) -> String { Budget.name(of: key, in: plans.catalog) }
 
-    /// Abonnements connus (catalogue et paiements), par nom.
+    /// Abonnements connus (catalogue, paiements et ceux que `following` ajoute), par nom.
     var keys: [String] {
-        Set(plans.catalog.keys).union(journal.payments.keys).sorted {
+        Set(plans.catalog.keys).union(journal.payments.keys).union(following()).sorted {
             name(of: $0).localizedStandardCompare(name(of: $1)) == .orderedAscending
         }
     }
@@ -188,9 +189,11 @@ final class BudgetModel: ObservableObject {
 
     var canSave: Bool { draft.value != nil && (editing != Self.new || customKey != nil) }
 
-    func save() {
+    /// Rend la clé enregistrée.
+    @discardableResult
+    func save() -> String? {
         guard let key = editing, canSave, let amount = draft.value,
-              let destination = key == Self.new ? customKey : key else { return }
+              let destination = key == Self.new ? customKey : key else { return nil }
         let name = draft.plan.trimmingCharacters(in: .whitespacesAndNewlines)
         let offer = offer(destination, named: name)
         var payment = UsageJournal.Payment(amount: amount, currency: draft.currency, annual: draft.annual)
@@ -202,12 +205,11 @@ final class BudgetModel: ObservableObject {
         payment.publicCurrency = offer?.currency
         journal.setPayment(payment, forKey: destination)
         editing = nil
-        if key == Self.new { selected = destination }
+        return destination
     }
 
     func remove(_ key: String) {
         journal.setPayment(nil, forKey: key)
         editing = nil
-        if plans.catalog[key] == nil { selected = nil }
     }
 }

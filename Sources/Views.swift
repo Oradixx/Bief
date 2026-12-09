@@ -33,10 +33,6 @@ struct ConnectionsView: View {
                             }
                         }
                     }
-                    ForEach(ExtensionSlots.settingsSections.indices, id: \.self) { index in
-                        Divider()
-                        ExtensionSlots.settingsSections[index]()
-                    }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(2)
             }
             Divider()
@@ -64,8 +60,7 @@ struct ConnectionsView: View {
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(22)
-        .frame(minWidth: 480, idealWidth: 540, minHeight: 320, idealHeight: 390)
+        .padding(20)
     }
 
     private func row(_ p: Provider) -> some View {
@@ -94,8 +89,8 @@ struct ConnectionsView: View {
                     ProgressView().controlSize(.small)
                 case .ready:
                     if accounts.primary == p {
-                        Label("Dans la barre", systemImage: "checkmark").font(.caption)
-                    } else { Button("Afficher dans la barre") { accounts.select(p) } }
+                        Label("Principal", systemImage: "checkmark").font(.caption)
+                    } else { Button("Définir comme principal") { accounts.select(p) } }
                 }
             }
             Menu {
@@ -103,7 +98,7 @@ struct ConnectionsView: View {
                     if accounts.canConnect(p) { Button("Se connecter avec le client…") { accounts.connect(p) } }
                     if accounts.enabled.contains(p) {
                         Button("Vérifier la connexion") { accounts.refresh(p) }
-                        Button("Afficher dans la barre") { accounts.select(p) }
+                        Button("Définir comme principal") { accounts.select(p) }
                     }
                 }
                 if p.builtin != nil { Button("Choisir l’exécutable…") { accounts.choosePath(for: p) } }
@@ -116,94 +111,5 @@ struct ConnectionsView: View {
             .accessibilityLabel("Options de \(p.name)")
         }
         .padding(.vertical, 4)
-    }
-}
-
-private struct PanelContentHeight: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
-
-private final class PanelLayout: ObservableObject {
-    @Published var height: CGFloat = 210
-}
-
-struct QuotasPanel: View {
-    @StateObject private var layout = PanelLayout()
-    @AppStorage("barStyle") private var barStyle = BarStyle.arc
-    @ObservedObject var accounts: Accounts
-    @ObservedObject var shares: SharesModel
-    @ObservedObject var budget: BudgetModel
-    let configure: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(AppIdentity.name).font(.headline)
-                Spacer()
-                Button("Fournisseurs…", action: configure)
-                Menu {
-                    Button("Actualiser les quotas") { accounts.discover(); accounts.monitored.forEach(accounts.refresh) }
-                    Picker("Style de la barre", selection: $barStyle) {
-                        ForEach(BarStyle.allCases) { Text($0.name).tag($0) }
-                    }
-                    Toggle("Répartition des modèles", isOn: $shares.shown)
-                    Divider()
-                    Button("Quitter \(AppIdentity.name)") { NSApp.terminate(nil) }
-                } label: { Image(systemName: "ellipsis.circle") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Actions")
-            }
-            Divider()
-            if accounts.monitored.isEmpty {
-                Text("Quel quota veux-tu suivre ?").font(.title3.bold())
-                Button("Choisir un fournisseur…", action: configure)
-            }
-            if !accounts.monitored.isEmpty || !ExtensionSlots.panelCards.isEmpty || shares.shown {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(accounts.monitored) { p in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    ProviderLogo(provider: p, size: 18)
-                                    Text(p.name).font(.headline)
-                                    Spacer()
-                                    if accounts.primary == p {
-                                        Image(systemName: "menubar.rectangle").help("Fournisseur affiché dans la barre")
-                                    } else {
-                                        Button("Dans la barre") { accounts.select(p) }.controlSize(.small)
-                                    }
-                                }
-                                Text(accounts.status(p)).foregroundStyle(.secondary).font(.caption)
-                                if let sample = accounts.readings[p] {
-                                    ForEach(sample.value.limits) { QuotaRow(quota: $0) }
-                                    if sample.value.limits.isEmpty { Text("Ce client ne fournit aucun quota chiffré.").font(.caption) }
-                                    Text("Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))")
-                                        .font(.caption2).foregroundStyle(.secondary)
-                                }
-                                if case .signedOut = accounts.states[p], accounts.canConnect(p) {
-                                    Button("Se connecter…", action: configure)
-                                }
-                                HistoryBudget(provider: p, budget: budget)
-                            }
-                            if p != accounts.monitored.last { Divider() }
-                        }
-                        ForEach(ExtensionSlots.panelCards.indices, id: \.self) { index in
-                            if index > 0 || !accounts.monitored.isEmpty { Divider() }
-                            ExtensionSlots.panelCards[index]()
-                        }
-                        if shares.shown { SharesCard(model: shares) }
-                        if !accounts.monitored.isEmpty || !budget.journal.payments.isEmpty { BudgetCard(budget: budget) }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 4)
-                    .background(GeometryReader { proxy in
-                        Color.clear.preference(key: PanelContentHeight.self, value: proxy.size.height)
-                    })
-                }
-                .frame(height: min(layout.height, min(500, (NSScreen.main?.visibleFrame.height ?? 700) - 120)))
-                .onPreferenceChange(PanelContentHeight.self) { height in
-                    if height > 0 && abs(layout.height - height) >= 0.5 { layout.height = ceil(height) }
-                }
-            }
-        }
-        .padding(14).frame(width: 360)
     }
 }

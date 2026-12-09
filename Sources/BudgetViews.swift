@@ -5,6 +5,7 @@ import SwiftUI
 
 struct BudgetCard: View {
     @ObservedObject var budget: BudgetModel
+    let open: (SettingsPane) -> Void
 
     var body: some View {
         let payments = budget.journal.payments
@@ -31,14 +32,22 @@ struct BudgetCard: View {
                 }
                 ForEach(budget.keys.filter { payments[$0] != nil }, id: \.self) { line($0, payments[$0]!) }
                 Divider()
-                manage
+                Button { open(.overview) } label: {
+                    HStack {
+                        Label("Réglages des abonnements", systemImage: "gearshape")
+                        Spacer()
+                        Image(systemName: "arrow.up.right.square")
+                    }
+                    .font(.caption).foregroundStyle(.secondary).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
     }
 
     @ViewBuilder private func line(_ key: String, _ payment: UsageJournal.Payment) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Button { budget.selected = budget.selected == key ? nil : key } label: {
+            Button { open(.subscription(key)) } label: {
                 HStack(spacing: 6) {
                     SubscriptionIcon(key: key, size: 14)
                     Text(budget.name(of: key)).lineLimit(1)
@@ -58,26 +67,6 @@ struct BudgetCard: View {
                     .fixedSize(horizontal: false, vertical: true).padding(.leading, 20)
                     .help(UsageJournal.Peak.help)
             }
-        }
-    }
-
-    // Dans le panneau, en attendant la fenêtre des réglages : l’abonnement ouvert ou le nouvel abonnement.
-    @ViewBuilder private var manage: some View {
-        if budget.editing == BudgetModel.new {
-            PaymentEditor(budget: budget, key: BudgetModel.new)
-        } else {
-            Picker("Abonnement", selection: $budget.selected) {
-                Text("Choisir…").tag(String?.none)
-                ForEach(budget.keys, id: \.self) { Text(budget.name(of: $0)).tag(String?.some($0)) }
-            }
-            .font(.caption)
-            if let key = budget.selected { SubscriptionDetail(budget: budget, key: key) }
-            HStack {
-                Toggle("Offres étudiantes", isOn: $budget.students).toggleStyle(.checkbox)
-                Spacer(minLength: 4)
-                Button("Autre abonnement…") { budget.startEditing(BudgetModel.new) }
-            }
-            .font(.caption).controlSize(.small)
         }
     }
 }
@@ -100,6 +89,7 @@ struct SubscriptionIcon: View {
 struct SubscriptionDetail: View {
     @ObservedObject var budget: BudgetModel
     let key: String
+    var removed: () -> Void = {}
 
     var body: some View {
         let payment = budget.payment(key)
@@ -109,7 +99,7 @@ struct SubscriptionDetail: View {
         VStack(alignment: .leading, spacing: 8) {
             Card {
                 if budget.editing == key {
-                    PaymentEditor(budget: budget, key: key)
+                    PaymentEditor(budget: budget, key: key, removed: removed)
                 } else {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 3) {
@@ -195,6 +185,8 @@ struct SubscriptionDetail: View {
 struct PaymentEditor: View {
     @ObservedObject var budget: BudgetModel
     let key: String
+    var saved: (String) -> Void = { _ in }
+    var removed: () -> Void = {}
 
     var body: some View {
         let offers = budget.plans.catalog[key]?.offers ?? []
@@ -247,11 +239,12 @@ struct PaymentEditor: View {
             }
             HStack {
                 if budget.payment(key) != nil {
-                    Button("Effacer") { budget.remove(key) }.help("Retirer ce paiement du budget")
+                    Button("Effacer") { budget.remove(key); removed() }.help("Retirer ce paiement du budget")
                 }
                 Spacer()
                 Button("Annuler") { budget.cancel() }
-                Button("Enregistrer") { budget.save() }.disabled(!budget.canSave)
+                Button("Enregistrer") { if let destination = budget.save() { saved(destination) } }
+                    .disabled(!budget.canSave)
             }
         }
         .font(.caption).controlSize(.small).textFieldStyle(.roundedBorder)
