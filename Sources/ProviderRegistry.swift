@@ -127,7 +127,7 @@ enum ProviderRegistry {
     }
 }
 
-// Une image déclarée est fabriquée une fois par fournisseur, et non à chaque dessin ; un `nil` sera redemandé.
+// Dessin source par fournisseur, sans teinte ni recadrage.
 @MainActor private var imageLogos: [String: NSImage] = [:]
 
 struct Provider: Hashable, Identifiable, Sendable {
@@ -230,19 +230,22 @@ struct Provider: Hashable, Identifiable, Sendable {
     }
 
     @MainActor var logo: NSImage? {
-        var file = rawValue
-        if case .added(let definition) = kind {
-            switch definition.logo {
-            case .image(let make):
-                let image = imageLogos[rawValue] ?? make()
-                imageLogos[rawValue] = image
-                return image
-            case .svg(let name): file = name
-            case nil: break
-            }
+        if let image = imageLogos[rawValue] { return image }
+        let source: ProviderLogoSource?
+        if case .added(let definition) = kind { source = definition.logo }
+        else { source = nil }
+        let image: NSImage?
+        if case .image(let make) = source {
+            image = make()
+        } else {
+            let file: String
+            if case .svg(let name) = source { file = name }
+            else { file = rawValue }
+            image = Bundle.main.url(forResource: file, withExtension: "svg", subdirectory: "logos")
+                .flatMap(NSImage.init(contentsOf:))
         }
-        return Bundle.main.url(forResource: file, withExtension: "svg", subdirectory: "logos")
-            .flatMap(NSImage.init(contentsOf:))
+        imageLogos[rawValue] = image
+        return image
     }
 
     /// Client officiel d’un fournisseur intégré, à défaut la source de son complément.

@@ -368,23 +368,45 @@ struct TrendDisclosure: View {
     let provider: Provider
     @ObservedObject var journal: UsageJournal
     var quota: Quota? = nil
+    var compact = false
     @StateObject private var disclosure = Disclosure()
 
     /// Sous la première limite hebdomadaire chiffrée, ou en fin de carte si le client n’en fournit pas.
     static func anchor(in quotas: [Quota]) -> Quota? { quotas.first { $0.weekly && $0.used != nil } }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $disclosure.expanded) {
-            if disclosure.expanded {
-                QuotaHistory(provider: provider, journal: journal, quota: quota).padding(.top, 4)
+        Group {
+            if compact {
+                VStack(alignment: .leading, spacing: 6) {
+                    Button { disclosure.expanded.toggle() } label: {
+                        HStack(spacing: 4) {
+                            Text("Tendance et historique")
+                            Image(systemName: disclosure.expanded ? "chevron.down" : "chevron.right")
+                                .font(.system(size: 8, weight: .semibold)).accessibilityHidden(true)
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(disclosure.expanded ? "Déplié" : "Replié")
+                    history
+                }
+            } else {
+                DisclosureGroup(isExpanded: $disclosure.expanded) {
+                    history.padding(.top, 4)
+                } label: {
+                    Text("Tendance et historique")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { disclosure.expanded.toggle() }
+                }
             }
-        } label: {
-            Text("Tendance et historique")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture { disclosure.expanded.toggle() }
         }
         .font(.caption).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var history: some View {
+        if disclosure.expanded { QuotaHistory(provider: provider, journal: journal, quota: quota) }
     }
 }
 

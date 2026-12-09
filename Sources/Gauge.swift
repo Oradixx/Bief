@@ -42,11 +42,14 @@ struct QuotaArc: Shape {
 struct ProviderLogo: View {
     let provider: Provider
     let size: CGFloat
+    var compact = false
 
     var body: some View {
         Group {
             if let image = provider.logo {
-                Image(nsImage: image).renderingMode(.template).resizable().aspectRatio(contentMode: .fit)
+                Image(nsImage: image).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+            } else if compact {
+                Image(systemName: provider.symbol).font(.system(size: size * 0.9))
             } else {
                 Image(systemName: provider.symbol)
                     .resizable().aspectRatio(contentMode: .fit)

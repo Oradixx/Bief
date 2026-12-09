@@ -121,6 +121,16 @@ enum ForecastTests {
         expect(Forecast.analyze(hours(5, left: 5 * 3600 - 900), now: now, calendar: calendar).pace == nil, "15 min de 5 heures")
         expect(Forecast.analyze(hours(5, left: 5 * 3600 - 900), now: now, calendar: calendar).paceMark != nil, "repère déjà là")
 
+        let weekly = Quota(id: "seven_day", title: "Semaine", used: 65, reset: half.reset, weekly: true)
+        expect(Forecast.analyze(weekly, now: now, calendar: calendar).paceMark == 0.5,
+               "repère standard : 100 % à la fin de la fenêtre")
+        expect(Forecast.analyze(weekly, now: now, calendar: calendar, compact: true).paceMark == 0.49,
+               "repère compact de la semaine : 14 % par jour")
+        let monthly = Quota(id: "month", title: "Forfait Kiro Pro · mois", used: 25, reset: nil, weekly: false)
+        expect(monthly.compactLabel.title == "Mois" && monthly.compactLabel.badge == "Pro", "forfait et période")
+        let group = Quota(id: "gemini.weekly", title: "Gemini · semaine", used: 25, reset: nil, weekly: true)
+        expect(group.compactLabel.title == group.title, "groupe gardé par Bief")
+
         // À utiliser avant le renouvellement
         expect(Forecast.analyze(week(30, left: day / 2), now: now, calendar: calendar).useItOrLoseIt
                == "Repart à zéro dans moins de 24 h : 70 % encore utilisables", "reste à utiliser")

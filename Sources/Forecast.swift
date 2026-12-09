@@ -55,7 +55,7 @@ enum Forecast {
         var useItOrLoseIt: String?
     }
 
-    static func analyze(_ quota: Quota, now: Date, calendar: Calendar = .current) -> Analysis {
+    static func analyze(_ quota: Quota, now: Date, calendar: Calendar = .current, compact: Bool = false) -> Analysis {
         var analysis = Analysis(used: used(quota, now: now))
         guard let period = period(quota, calendar: calendar), period.end > now, let used = quota.used else {
             return analysis
@@ -66,7 +66,8 @@ enum Forecast {
             analysis.projection = Projection(used: used, rate: used / elapsed, left: left)
         }
         if used < 100, elapsed > max(60, period.span / 100) {
-            let mark = elapsed / period.span
+            let weeklyReference = compact && quota.id == "seven_day"
+            let mark = weeklyReference ? min(98, 14 * elapsed / 86400) / 100 : elapsed / period.span
             analysis.paceMark = mark
             if period.span > 86400 || elapsed >= min(1800, period.span / 10) {
                 analysis.pace = used - 100 * mark
@@ -138,13 +139,14 @@ enum Forecast {
     }
 
     /// Texte de l’info-bulle d’un quota.
-    static func help(_ analysis: Analysis, message: String?) -> String {
+    static func help(_ analysis: Analysis, message: String?, weeklyReference: Bool = false) -> String {
         var lines: [String] = []
         if let pace = analysis.pace {
             lines.append("Rythme : \(pace >= 0 ? "+" : "−")\(Int(abs(pace).rounded())) points par rapport à un usage régulier")
         }
         if analysis.paceMark != nil {
-            lines.append("Trait : où en serait un usage régulier qui atteindrait 100 % au renouvellement")
+            lines.append(weeklyReference ? "Trait : rythme de 14 % par jour"
+                         : "Trait : où en serait un usage régulier qui atteindrait 100 % au renouvellement")
         }
         if let message { lines.append(message) }
         return lines.joined(separator: "\n")
@@ -158,25 +160,53 @@ func usageColor(_ used: Double) -> Color { used < 50 ? .green : used < 80 ? .ora
 struct QuotaBar: View {
     let used: Double  // de 0 à 100
     var mark: Double? = nil  // de 0 à 1
-    private let height: CGFloat = 6
+    var compact = false
+
+    private var height: CGFloat { compact ? 10 : 6 }
 
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.secondary.opacity(0.2))
                 if used >= 0.5 {
-                    Capsule().fill(usageColor(used)).frame(width: max(height, proxy.size.width * min(used, 100) / 100))
+                    let color = usageColor(used)
+                    Group {
+                        if compact {
+                            Capsule().fill(color.gradient)
+                        } else {
+                            Capsule().fill(color)
+                        }
+                    }
+                    .frame(width: max(6, proxy.size.width * min(used, 100) / 100))
                 }
             }
             .frame(height: height)
             .overlay(alignment: .leading) {
                 if let mark {
-                    RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.75)).frame(width: 2, height: height + 4)
+                    RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.75)).frame(width: 2, height: 10)
                         .offset(x: min(max(0, proxy.size.width * mark - 1), proxy.size.width - 2))
                 }
             }
         }
         .frame(height: height)
+    }
+}
+
+extension Quota {
+    var compactLabel: (title: String, badge: String?) {
+        var label = title
+        var badge: String?
+        var shorten = false
+        if label.hasPrefix("Forfait "), let separator = label.range(of: " · ") {
+            badge = String(label[..<separator.lowerBound].dropFirst(8)).replacingOccurrences(of: "Kiro ", with: "")
+            label = String(label[separator.upperBound...])
+            shorten = true
+        }
+        if label.hasSuffix(" · 7 jours") {
+            label.removeLast(" · 7 jours".count)
+            badge = "7 jours"
+        }
+        return (shorten ? label.prefix(1).uppercased() + label.dropFirst() : label, badge)
     }
 }
 
@@ -187,7 +217,7 @@ struct QuotaRow: View {
 
     var body: some View {
         let now = Date()
-        let analysis = Forecast.analyze(quota, now: now)
+        let analysis = Forecast.analyze(quota, now: now, compact: compact)
         let message = Forecast.message(analysis.projection, now: now)
         if compact {
             compactRow(analysis, message: message, now: now)
@@ -198,35 +228,42 @@ struct QuotaRow: View {
 
     private func compactRow(_ analysis: Forecast.Analysis, message: Forecast.Message?, now: Date) -> some View {
         let expiry = Forecast.expiry(quota, now: now)
-        let forecast = Forecast.help(analysis, message: message?.text)
+        let forecast = Forecast.help(analysis, message: message?.text, weeklyReference: quota.id == "seven_day")
         let help = [quota.title, quota.detail, resetText(now: now), forecast, expiry, analysis.useItOrLoseIt]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(quota.title).lineLimit(1).layoutPriority(1)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(quota.compactLabel.title).lineLimit(1)
+                    .frame(width: analysis.used == nil ? nil : 78, alignment: .leading)
                     .accessibilityHint(help)
                 if let used = analysis.used {
-                    QuotaBar(used: used, mark: analysis.paceMark)
-                        .frame(minWidth: 24).accessibilityHidden(true)
+                    QuotaBar(used: used, mark: analysis.paceMark, compact: true)
+                        .frame(width: 82).accessibilityHidden(true)
+                    if quota.value != nil, quota.reset == nil {
+                        amount(used).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
+                            .frame(width: 96, alignment: .trailing)
+                    } else {
+                        amount(used).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
+                            .foregroundStyle(quota.value == nil ? usageColor(used) : Color.primary)
+                            .frame(width: 38, alignment: .trailing)
+                        Text(quota.reset.map { Forecast.countdown(to: $0, now: now) } ?? "")
+                            .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                            .lineLimit(1).frame(width: 50, alignment: .trailing)
+                    }
                 } else {
-                    Spacer(minLength: 0)
-                }
-                amount(analysis.used).fontWeight(.semibold).lineLimit(1).fixedSize()
-                if let reset = quota.reset {
-                    Text(Forecast.countdown(to: reset, now: now))
-                        .font(.caption2).monospacedDigit().foregroundStyle(.secondary).fixedSize()
-                }
-                if showWarningIcon, let expiry, message?.compactWarning == nil {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.caption2).foregroundStyle(.orange)
-                        .accessibilityLabel(expiry)
+                    Spacer(minLength: 6)
+                    amount(nil).fontWeight(.semibold).lineLimit(1).fixedSize()
                 }
             }
+            .font(.callout)
             if let warning = message?.compactWarning {
                 warningText(warning)
             }
+            if let hint = analysis.useItOrLoseIt {
+                Text(hint).font(.caption2).foregroundStyle(.blue).fixedSize(horizontal: false, vertical: true)
+            }
+            if let expiry { warningText(expiry) }
         }
-        .font(.caption)
         .contentShape(Rectangle())
         .help(help)
     }

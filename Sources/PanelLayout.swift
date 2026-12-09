@@ -6,11 +6,8 @@ struct PanelLayout: Layout {
     static let compactWidth: CGFloat = 320
     static let padding: CGFloat = 14
     static let spacing: CGFloat = 10
-    static let compactSpacing: CGFloat = 8
     let heightLimit: CGFloat
     var compact = false
-
-    private var spacing: CGFloat { compact ? Self.compactSpacing : Self.spacing }
 
     static func contentLimit(visibleHeight: CGFloat) -> CGFloat {
         // La fenêtre AppKit ajoute 26 pt au contenu (flèche comprise). On garde 18 pt de marge.
@@ -32,12 +29,12 @@ struct PanelLayout: Layout {
         let width = max(0, bounds.width - 2 * Self.padding)
         let x = bounds.minX + Self.padding
         let top = bounds.minY + Self.padding
-        let scroll = top + sizes.header + spacing
+        let scroll = top + sizes.header + Self.spacing
         subviews[0].place(at: CGPoint(x: x, y: top), anchor: .topLeading,
                           proposal: .init(width: width, height: sizes.header))
         subviews[1].place(at: CGPoint(x: x, y: scroll), anchor: .topLeading,
                           proposal: .init(width: width, height: sizes.scroll))
-        subviews[2].place(at: CGPoint(x: x, y: scroll + sizes.scroll + spacing), anchor: .topLeading,
+        subviews[2].place(at: CGPoint(x: x, y: scroll + sizes.scroll + Self.spacing), anchor: .topLeading,
                           proposal: .init(width: width, height: sizes.footer))
     }
 
@@ -48,7 +45,7 @@ struct PanelLayout: Layout {
         let header = subviews[0].sizeThatFits(ideal).height
         let natural = subviews[1].sizeThatFits(ideal).height
         let footer = subviews[2].sizeThatFits(ideal).height
-        let fixed = header + footer + 2 * Self.padding + spacing * (footer > 0 ? 2 : 1)
+        let fixed = header + footer + 2 * Self.padding + Self.spacing * (footer > 0 ? 2 : 1)
         let scroll = Self.scrollHeight(naturalHeight: natural, fixedHeight: fixed, limit: limit)
         return (header, scroll, footer, min(limit, fixed + scroll))
     }

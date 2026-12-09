@@ -536,10 +536,18 @@ struct SharesCard: View {
         // Période changée : l’ancien résultat n’est pas montré sous le nouveau titre.
         let shares = model.shares.flatMap { $0.days == model.days ? $0 : nil }
         Card(compact: compact) {
-            HStack {
-                Label("Répartition · \(ShareFormat.days(model.days))", systemImage: "chart.pie").font(.headline)
-                Spacer(minLength: 4)
-                CapsulePicker(options: ModelShares.choices.map { (value: $0, label: "\($0) j") }, selection: $model.days)
+            Group {
+                let title = "Répartition · \(ShareFormat.days(model.days))"
+                let picker = CapsulePicker(options: ModelShares.choices.map { (value: $0, label: "\($0) j") }, selection: $model.days)
+                if compact {
+                    CardHeader(title: title) { PanelSymbol(name: "chart.pie") } trailing: { picker }
+                } else {
+                    HStack {
+                        Label { Text(title) } icon: { Image(systemName: "chart.pie").panelLogoStyle() }.font(.headline)
+                        Spacer(minLength: 4)
+                        picker
+                    }
+                }
             }
             .help("Tokens hors lectures de cache, d’après les journaux de ce Mac : "
                   + (["Claude Code", "Codex", "Mistral Vibe"] + ExtensionSlots.tokenSources.map(\.name)).joined(separator: ", ")

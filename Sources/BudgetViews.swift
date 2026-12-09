@@ -7,14 +7,14 @@ struct BudgetCard: View {
     @ObservedObject var budget: BudgetModel
     let open: (SettingsPane) -> Void
     var compact = false
-    var logoContrast = PanelLogoContrast.strong
 
     var body: some View {
         let payments = budget.journal.payments
         Card(compact: compact) {
             Button { budget.cardExpanded.toggle() } label: {
                 HStack {
-                    Label("Mon budget", systemImage: "wallet.pass").font(.headline)
+                    Label { Text("Mon budget") } icon: { Image(systemName: "wallet.pass").panelLogoStyle() }
+                        .font(compact ? .body.weight(.semibold) : .headline)
                     Spacer(minLength: 4)
                     Text(budget.total).font(.caption).monospacedDigit()
                     Image(systemName: budget.cardExpanded ? "chevron.down" : "chevron.right")
@@ -54,7 +54,7 @@ struct BudgetCard: View {
         VStack(alignment: .leading, spacing: 3) {
             Button { open(.subscription(key)) } label: {
                 HStack(spacing: 6) {
-                    SubscriptionIcon(key: key, size: 14).foregroundStyle(logoContrast.foreground)
+                    SubscriptionIcon(key: key, size: 14, compact: compact).panelLogoStyle()
                     Text(budget.name(of: key)).lineLimit(1)
                     Spacer(minLength: 4)
                     Text(Budget.price(payment.amount, payment.currency) + (payment.annual ? "/an" : "/mois"))
@@ -78,10 +78,11 @@ struct BudgetCard: View {
 struct SubscriptionIcon: View {
     let key: String
     var size: CGFloat = 16
+    var compact = false
 
     var body: some View {
         if let provider = Provider(rawValue: key) {
-            ProviderLogo(provider: provider, size: size)
+            ProviderLogo(provider: provider, size: size, compact: compact)
         } else {
             Image(systemName: "creditcard").resizable().aspectRatio(contentMode: .fit)
                 .frame(width: size, height: size).accessibilityHidden(true)

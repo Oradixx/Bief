@@ -7,11 +7,37 @@ struct Card<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 5 : 8) { content }
-            .padding(.horizontal, 10)
-            .padding(.vertical, compact ? 8 : 10)
+        VStack(alignment: .leading, spacing: compact ? 10 : 8) { content }
+            .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 9).fill(Color.secondary.opacity(0.09)))
+    }
+}
+
+struct CardHeader<Icon: View, Trailing: View>: View {
+    let title: String
+    var badge: String? = nil
+    @ViewBuilder let icon: Icon
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 7) {
+            icon
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+            if let badge { PlanBadge(text: badge) }
+            Spacer(minLength: 6)
+            trailing
+        }
+    }
+}
+
+struct PlanBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(text).font(.caption2.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.15)))
     }
 }
 
