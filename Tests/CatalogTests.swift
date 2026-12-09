@@ -76,6 +76,16 @@ enum CatalogTests {
             expect(!PlanCatalog.isValid(invalid, now: now), "refus : \(name)")
         }
 
+        // Fichier livré : une offre mal formée n’écarte que son fournisseur.
+        let tolerant = FileManager.default.temporaryDirectory.appendingPathComponent("bief-tarifs-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tolerant) }
+        let good = #"{"verification":"2026-12-01T00:00:00Z","source":"https://exemple.invalid","offres":[{"id":"a","nom":"A","montant":5,"devise":"EUR","avantage":"x"}]}"#
+        let broken = #"{"verification":"2026-12-01T00:00:00Z","source":"https://exemple.invalid","offres":[{"id":"a","nom":"A","montant":"cinq","devise":"EUR","avantage":"x"}]}"#
+        try Data(#"{"bon":\#(good),"casse":\#(broken),"vide":42,"autre":\#(good)}"#.utf8).write(to: tolerant)
+        expect(Set(PlanCatalog.load(from: tolerant, now: now).keys) == ["bon", "autre"], "entrée mal formée : seule écartée")
+        try Data("pas du JSON".utf8).write(to: tolerant)
+        expect(PlanCatalog.load(from: tolerant, now: now).isEmpty, "fichier illisible : rien")
+
         // Fusion
         let custom = list([offer], verified: date("2026-12-10T00:00:00Z"))
         let older = list([offer], verified: date("2020-01-01T00:00:00Z"))
@@ -97,6 +107,20 @@ enum CatalogTests {
         expect(PriceCheck.readCopilot(copilotPage(pro: "$12 USD per month"), catalog: base)?["pro"] == 12, "page Copilot")
         expect(PriceCheck.readCopilot(copilotPage(pro: "$12 a year"), catalog: base) == nil, "autre période")
         expect(PriceCheck.readCopilot("autre page", catalog: base) == nil, "page méconnaissable")
+        // Un montant ne s’écarte pas du prix livré de plus d’un facteur 3 (ni de moitié), même en restant croissant.
+        expect(PriceCheck.readCopilot(copilotPage(pro: "$38 USD per month"), catalog: base) == nil, "plus de 3 fois le prix livré")
+        expect(PriceCheck.readCopilot(copilotPage(pro: "$4 USD per month"), catalog: base) == nil, "moins de la moitié du prix livré")
+        expect(PriceCheck.readCopilot(copilotPage(pro: "$30 USD per month"), catalog: base)?["pro"] == 30, "3 fois le prix livré")
+        expect(PriceCheck.readCopilot(copilotPage(pro: "$5 USD per month"), catalog: base)?["pro"] == 5, "moitié du prix livré")
+        expect(!PriceCheck.isValid("kiro", amounts!, catalog: base, shipped: [:]), "offre inconnue du tarif livré : refus")
+        var shippedKiro = base
+        shippedKiro["kiro"]?.offers.removeAll { $0.id == "power" }
+        expect(!PriceCheck.isValid("kiro", amounts!, catalog: base, shipped: shippedKiro), "une offre absente du tarif livré : refus")
+        var copilotAmounts = PriceCheck.readCopilot(copilotPage(), catalog: base)!
+        copilotAmounts["pro-plus"] = 39
+        copilotAmounts["pro"] = 38
+        expect(PlanCatalog.merged(base, readings: ["copilot": PriceReading(amounts: copilotAmounts, verified: date("2026-12-14T00:00:00Z"))],
+                                  now: now)["copilot"] == base["copilot"], "relevé enregistré hors bornes : ignoré")
         let reading = PriceReading(amounts: amounts!, verified: date("2026-12-14T00:00:00Z"))
         let updated = PlanCatalog.merged(base, readings: ["kiro": reading, "claude": reading], now: now)
         expect(updated["kiro"]?.offers.first { $0.id == "pro" }?.price == 25 && updated["kiro"]?.verified == reading.verified,

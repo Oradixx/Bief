@@ -47,13 +47,20 @@ struct PriceReading: Codable, Equatable, Sendable {
 enum PlanCatalog {
     static var embedded: URL? { Bundle.main.url(forResource: "tarifs", withExtension: "json") }
 
-    /// Les entrées invalides sont écartées ; un fichier illisible ne donne rien.
+    /// Chaque fournisseur est lu à part : une entrée mal formée ou invalide n’écarte qu’elle-même. Un fichier illisible
+    /// ne donne rien.
     static func load(from file: URL?, now: Date = Date()) -> [String: PlanList] {
         guard let file, let data = try? Data(contentsOf: file) else { return [:] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let lists = (try? decoder.decode([String: PlanList].self, from: data)) ?? [:]
-        return lists.filter { isValid($0.value, now: now) }
+        let lists = (try? decoder.decode([String: Lenient<PlanList>].self, from: data)) ?? [:]
+        return lists.compactMapValues(\.value).filter { isValid($0.value, now: now) }
+    }
+
+    /// Valeur qui se décode ou, sinon, `nil` sans faire échouer ce qui l’entoure.
+    private struct Lenient<Value: Decodable>: Decodable {
+        let value: Value?
+        init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
     }
 
     static func isValid(_ list: PlanList, now: Date) -> Bool {
@@ -66,7 +73,7 @@ enum PlanCatalog {
             }
     }
 
-    /// `base` puis les ajouts : pour une même clé, la vérification la plus récente l’emporte. Un relevé en ligne
+    /// `base` (les tarifs livrés) puis les ajouts : pour une même clé, la vérification la plus récente l’emporte. Un relevé en ligne
     /// s’applique s’il est plus récent, et une offre étudiante échue disparaît.
     static func merged(_ base: [String: PlanList], adding: [[String: PlanList]] = [],
                        readings: [String: PriceReading] = [:], now: Date) -> [String: PlanList] {
@@ -79,7 +86,7 @@ enum PlanCatalog {
         for (provider, reading) in readings where PriceCheck.providers.contains(provider) {
             guard var list = catalog[provider], reading.verified > list.verified,
                   reading.verified <= now.addingTimeInterval(300),
-                  PriceCheck.isValid(provider, reading.amounts, catalog: catalog) else { continue }
+                  PriceCheck.isValid(provider, reading.amounts, catalog: catalog, shipped: base) else { continue }
             for index in list.offers.indices { list.offers[index].price = reading.amounts[list.offers[index].id]! }
             list.verified = reading.verified
             catalog[provider] = list
@@ -111,29 +118,37 @@ enum PriceCheck {
         return addresses.compactMap(URL.init(string:))
     }
 
-    static func read(_ provider: String, pages: [String], catalog: [String: PlanList]) -> [String: Double]? {
+    static func read(_ provider: String, pages: [String], catalog: [String: PlanList],
+                     shipped: [String: PlanList]? = nil) -> [String: Double]? {
         switch provider {
-        case "kiro": pages.count == 2 ? readKiro(pages[0], students: pages[1], catalog: catalog) : nil
-        case "copilot": pages.count == 1 ? readCopilot(pages[0], catalog: catalog) : nil
+        case "kiro": pages.count == 2 ? readKiro(pages[0], students: pages[1], catalog: catalog, shipped: shipped) : nil
+        case "copilot": pages.count == 1 ? readCopilot(pages[0], catalog: catalog, shipped: shipped) : nil
         default: nil
         }
     }
 
-    /// Mêmes offres que le catalogue, en dollars, croissantes, gratuites et payantes aux mêmes places.
-    static func isValid(_ provider: String, _ amounts: [String: Double], catalog: [String: PlanList]) -> Bool {
+    /// Mêmes offres que le catalogue, en dollars, croissantes, gratuites et payantes aux mêmes places. Un montant doit
+    /// rester de 0,5 à 3 fois le prix livré avec l’application (`shipped`, à défaut le catalogue) pour la même offre ;
+    /// une offre qu’il ne connaît pas est refusée.
+    static func isValid(_ provider: String, _ amounts: [String: Double], catalog: [String: PlanList],
+                        shipped: [String: PlanList]? = nil) -> Bool {
         guard let offers = catalog[provider]?.offers, offers.allSatisfy({ $0.currency == "USD" }),
               Set(amounts.keys) == Set(offers.map(\.id)) else { return false }
+        let reference = (shipped ?? catalog)[provider]?.offers ?? []
         var previous = 0.0
         for offer in offers {
-            guard let amount = amounts[offer.id], amount.isFinite, amount >= previous, amount <= 2000,
-                  (amount == 0) == (offer.price == 0) else { return false }
+            guard let amount = amounts[offer.id], amount.isFinite, amount >= previous,
+                  (amount == 0) == (offer.price == 0),
+                  let delivered = reference.first(where: { $0.id == offer.id && $0.currency == "USD" })?.price,
+                  amount >= delivered / 2, amount <= delivered * 3 else { return false }
             previous = amount
         }
         return true
     }
 
     // Offres « Individual » du JSON-LD de la page de prix, et offre étudiante inchangée.
-    static func readKiro(_ page: String, students: String, catalog: [String: PlanList]) -> [String: Double]? {
+    static func readKiro(_ page: String, students: String, catalog: [String: PlanList],
+                         shipped: [String: PlanList]? = nil) -> [String: Double]? {
         let expected = ["Kiro Free": ("free", "50"), "Kiro Pro": ("pro", "1,000"), "Kiro Pro+": ("pro-plus", "2,000"),
                         "Kiro Pro Max": ("pro-max", "5,000"), "Kiro Power": ("power", "10,000")]
         guard students.contains("1,000 credits per month free for one year"),
@@ -160,12 +175,12 @@ enum PriceCheck {
             }
             amounts[id] = price
         }
-        return isValid("kiro", amounts, catalog: catalog) ? amounts : nil
+        return isValid("kiro", amounts, catalog: catalog, shipped: shipped) ? amounts : nil
     }
 
     // Tableau « Copilot plans overview » de la documentation, rendue en Markdown : lignes attendues exactement, prix
     // mensuels en dollars, crédits inchangés.
-    static func readCopilot(_ page: String, catalog: [String: PlanList]) -> [String: Double]? {
+    static func readCopilot(_ page: String, catalog: [String: PlanList], shipped: [String: PlanList]? = nil) -> [String: Double]? {
         guard let title = page.range(of: "## Copilot plans overview") else { return nil }
         let rest = page[title.upperBound...]
         let section = rest[..<(rest.range(of: "\n## ")?.lowerBound ?? rest.endIndex)]
@@ -192,7 +207,7 @@ enum PriceCheck {
                   let price = Double(row.price.dropFirst().prefix { $0.isNumber || $0 == "." }) else { return nil }
             amounts[id] = price
         }
-        return isValid("copilot", amounts, catalog: catalog) ? amounts : nil
+        return isValid("copilot", amounts, catalog: catalog, shipped: shipped) ? amounts : nil
     }
 
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -275,7 +290,8 @@ final class PlanStore: ObservableObject {
             for url in PriceCheck.pages(for: provider) {
                 if let page = await fetch(url) { pages.append(page) }
             }
-            let amounts = PriceCheck.read(provider, pages: pages, catalog: catalog)
+            let amounts = PriceCheck.read(provider, pages: pages, catalog: catalog,
+                                          shipped: PlanCatalog.load(from: embedded, now: now))
             if let amounts { readings[provider] = PriceReading(amounts: amounts, verified: now) }
             next[provider] = time + (amounts == nil ? 1 : 7) * 86400
         }
