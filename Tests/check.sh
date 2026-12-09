@@ -28,6 +28,14 @@ build_test extensions -O "${library[@]}" Tests/ExtensionsTests.swift
 # démarrage. `alarm` arrête l’essai si le crochet est ignoré et que l’application reste ouverte.
 xcrun swiftc -swift-version 5 -parse-as-library -O -whole-module-optimization -module-name Bief \
     Sources/*.swift Tests/LaunchHook.swift -o "$tmp/hook"
-hook="$(perl -e 'alarm 30; exec @ARGV' "$tmp/hook")" || { echo "ÉCHEC : crochet de démarrage non appelé" >&2; exit 1; }
+hook="$(BIEF_CHECK_EXTENSIONS=1 perl -e 'alarm 30; exec @ARGV' "$tmp/hook")" || { echo "ÉCHEC : crochet de démarrage non appelé" >&2; exit 1; }
 [ "$hook" = "OK · crochet de démarrage" ] || { echo "ÉCHEC : crochet de démarrage ($hook)" >&2; exit 1; }
 echo "$hook"
+
+# Sans extension, le point d'entrée doit quitter sans ouvrir l'application.
+xcrun swiftc -swift-version 5 -parse-as-library -O -whole-module-optimization -module-name Bief \
+    Sources/*.swift Tests/GuardLaunch.swift -o "$tmp/guard"
+status=0
+BIEF_CHECK_EXTENSIONS=1 perl -e 'alarm 30; exec @ARGV' "$tmp/guard" || status=$?
+[ "$status" -eq 78 ] || { echo "ÉCHEC : l'application a atteint son démarrage ($status)" >&2; exit 1; }
+echo "OK · démarrage bloqué sans crochet"

@@ -20,9 +20,13 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var fastTimer: Timer?
 
     static func main() {
-        let app = NSApplication.shared
         // Avant `Bief()`, qui lit les réglages et le journal d’après les fournisseurs et le dossier déclarés.
         AppExtensions.register()
+        if ProcessInfo.processInfo.environment["BIEF_CHECK_EXTENSIONS"] != nil {
+            fputs("Le crochet de démarrage n’a pas confirmé son exécution.\n", stderr)
+            exit(78)
+        }
+        let app = NSApplication.shared
         ProviderRegistry.seal()
         let delegate = Bief()
         app.delegate = delegate

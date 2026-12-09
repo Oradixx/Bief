@@ -22,7 +22,8 @@ extension DefaultAppExtensions {
 
 /// Crochet de démarrage, appelé une fois par l’application avant toute lecture des réglages et des données. Un
 /// `register()` écrit sur le type lui-même, comme ci-dessus, l’emporte à la compilation sur celui par défaut. Sa
-/// signature doit être exactement celle-là : sinon il est ignoré sans erreur.
+/// signature doit être exactement celle-là : sinon il est ignoré. En mode `BIEF_CHECK_EXTENSIONS`, le crochet
+/// confirme sa présence par une sortie à 0 avant tout accès aux données. S'il revient, le point d'entrée quitte en erreur.
 enum AppExtensions: DefaultAppExtensions {}
 
 /// Élément affiché à droite de la jauge, dans la barre des menus.
