@@ -190,7 +190,7 @@ struct QuotasPanel: View {
                                     Text("Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))")
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }
-                                if case .signedOut = accounts.states[p] {
+                                if case .signedOut = accounts.states[p], p.canConnect {
                                     Button("Se connecter…", action: configure)
                                 }
                                 HistoryBudget(provider: p, journal: accounts.journal)
