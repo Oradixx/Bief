@@ -244,10 +244,12 @@ struct UnusedCard: View {
                     if !compact, let plan = sample?.value.plan { Text(plan).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                     Spacer(minLength: 6)
                     Text("0 %").fontWeight(.semibold).monospacedDigit().foregroundStyle(usageColor(0))
-                    if let reset = sample?.value.limits.compactMap(\.reset).filter({ $0 > now }).min() {
-                        Text(Values.dayAndMonth(reset))
-                            .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
-                    }
+                        .fixedSize().frame(width: 33, alignment: .trailing)
+                    let resets = sample?.value.limits.compactMap(\.reset) ?? []
+                    let reset = resets.filter { $0 > now }.min() ?? resets.max()
+                    Text(reset.map { Forecast.countdown(to: $0, now: now) } ?? "")
+                        .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                        .lineLimit(1).frame(width: 50, alignment: .trailing)
                 }
                 .font(.callout)
                 .contentShape(Rectangle())
