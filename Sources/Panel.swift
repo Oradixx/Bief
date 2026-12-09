@@ -175,7 +175,7 @@ struct QuotasPanel: View {
                 Text(p.name).font(.headline)
                 Spacer()
                 if accounts.primary == p {
-                    Label("Principal", systemImage: "menubar.rectangle").font(.caption).foregroundStyle(.secondary)
+                    Text("Principal").font(.caption).foregroundStyle(.secondary)
                         .help("Fournisseur principal")
                 }
             }

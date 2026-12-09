@@ -200,6 +200,7 @@ struct QuotaRow: View {
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text(quota.title).lineLimit(1).layoutPriority(1)
+                    .accessibilityHint(help)
                 if let used = analysis.used {
                     QuotaBar(used: used, mark: analysis.paceMark)
                         .frame(minWidth: 24).accessibilityHidden(true)
@@ -211,11 +212,10 @@ struct QuotaRow: View {
                     Text(Forecast.countdown(to: reset, now: now))
                         .font(.caption2).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                 }
-                if message?.compactWarning == nil && (message != nil || expiry != nil || analysis.useItOrLoseIt != nil) {
-                    let warning = expiry != nil
-                    Image(systemName: warning ? "exclamationmark.triangle" : "info.circle")
-                        .font(.caption2).foregroundStyle(warning ? Color.orange : Color.secondary)
-                        .accessibilityLabel(help)
+                if let expiry, message?.compactWarning == nil {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.caption2).foregroundStyle(.orange)
+                        .accessibilityLabel(expiry)
                 }
             }
             if let warning = message?.compactWarning {
