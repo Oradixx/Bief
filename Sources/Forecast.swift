@@ -148,7 +148,7 @@ func usageColor(_ used: Double) -> Color { used < 50 ? .green : used < 80 ? .ora
 struct QuotaBar: View {
     let used: Double  // de 0 à 100
     var mark: Double? = nil  // de 0 à 1
-    var height: CGFloat = 6
+    private let height: CGFloat = 6
 
     var body: some View {
         GeometryReader { proxy in
@@ -190,7 +190,7 @@ struct QuotaRow: View {
         return HStack(spacing: 6) {
             Text(quota.title).lineLimit(1).layoutPriority(1)
             if let used = analysis.used {
-                QuotaBar(used: used, mark: analysis.paceMark, height: 4)
+                QuotaBar(used: used, mark: analysis.paceMark)
                     .frame(minWidth: 24).accessibilityHidden(true)
             } else {
                 Spacer(minLength: 0)

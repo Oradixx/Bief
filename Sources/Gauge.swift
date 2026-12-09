@@ -1,5 +1,7 @@
 import SwiftUI
 
+private let gaugeStrokeWidth: CGFloat = 1.5
+
 struct QuotaArc: Shape {
     let percent: Int
     let weekly: Bool
@@ -10,19 +12,18 @@ struct QuotaArc: Shape {
         guard fraction > 0 else { return path }
         let center = CGPoint(x: rect.midX, y: 12.7)
         let radius = 11.5
-        let thickness = 1.5
         if !weekly {
             path.addArc(center: center, radius: radius, startAngle: .degrees(150),
                         endAngle: .degrees(150 + 240 * fraction), clockwise: false)
-            return path.strokedPath(StrokeStyle(lineWidth: thickness, lineCap: .round))
+            return path.strokedPath(StrokeStyle(lineWidth: gaugeStrokeWidth, lineCap: .round))
         }
 
         // Les secteurs fermés gardent des bords radiaux nets jusque dans l’image de 22 pt.
         let count = 7
         let gap = 10.0
         let sweep = (240.0 - Double(count - 1) * gap) / Double(count)
-        let outer = radius + thickness / 2
-        let inner = radius - thickness / 2
+        let outer = radius + gaugeStrokeWidth / 2
+        let inner = radius - gaugeStrokeWidth / 2
         for i in 0..<count {
             let fill = min(1, fraction * Double(count) - Double(i))
             guard fill > 0 else { break }
@@ -88,7 +89,7 @@ struct ProviderLogo: View {
 }
 
 // Les logos pleins un peu plus petits, les plus fins un peu plus grands : même poids visuel que l’étoile de Claude.
-let gaugeLogoScale: [Provider: CGFloat] = [.antigravity: 0.92, .copilot: 1.06, .mistral: 1.08, .kiro: 0.86]
+let gaugeLogoScale: [Provider: CGFloat] = [.copilot: 1.06, .mistral: 1.08, .kiro: 0.86]
 
 struct GaugeLogo: View {
     let provider: Provider
@@ -179,11 +180,11 @@ struct StatusGauge: View {
             case .ring:
                 HStack(spacing: 3) {
                     ZStack {
-                        Circle().strokeBorder(lineWidth: 1.5).opacity(0.25)
+                        Circle().strokeBorder(lineWidth: gaugeStrokeWidth).opacity(0.25)
                         if percent > 0 {
                             // Un espace d’au moins 2 pt distingue un quota presque épuisé d’un cercle plein.
                             let end = percent >= 100 ? 1 : min(CGFloat(percent) / 100, 0.96875)
-                            Circle().inset(by: 0.75).trim(from: 0, to: end).stroke(lineWidth: 1.5).rotationEffect(.degrees(-90))
+                            Circle().inset(by: gaugeStrokeWidth / 2).trim(from: 0, to: end).stroke(lineWidth: gaugeStrokeWidth).rotationEffect(.degrees(-90))
                         }
                         GaugeLogo(provider: provider, size: 11.5)
                     }
