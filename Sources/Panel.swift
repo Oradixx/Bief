@@ -174,9 +174,6 @@ struct QuotasPanel: View {
                 if accounts.primary == p {
                     Label("Principal", systemImage: "menubar.rectangle").font(.caption).foregroundStyle(.secondary)
                         .help("Fournisseur principal")
-                } else if !shared {
-                    Button("Définir principal") { accounts.select(p) }.controlSize(.small)
-                        .help("En faire le fournisseur principal, affiché dans la barre")
                 }
             }
             if !panel.compact || accounts.readings[p] == nil || !accounts.isReady(p) {
