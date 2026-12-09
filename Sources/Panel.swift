@@ -149,7 +149,8 @@ struct QuotasPanel: View {
         }
         ForEach(providers) { card($0) }
         ForEach(ExtensionSlots.panelCards.indices, id: \.self) {
-            ExtensionSlots.panelCards[$0](PanelCardContext(shared: shared, compact: panel.compact))
+            ExtensionSlots.panelCards[$0](PanelCardContext(shared: shared, compact: panel.compact,
+                                                          showMacStatus: panel.showMacStatus))
         }
         if shares.shown { SharesCard(model: shares, shared: shared, compact: panel.compact) }
     }

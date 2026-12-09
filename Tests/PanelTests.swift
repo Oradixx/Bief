@@ -237,6 +237,11 @@ enum PanelTests {
         _ = PanelPicture.image(of: own, appearance: NSAppearance(named: .aqua)!)
         expect(contexts.contains(PanelCardContext(shared: true)) && contexts.contains(PanelCardContext(shared: false)),
                "la carte reçoit le mode du rendu")
+        own.panel.showMacStatus = false
+        _ = PanelPicture.image(of: own, appearance: NSAppearance(named: .aqua)!)
+        expect(contexts.contains(PanelCardContext(shared: false, showMacStatus: false)),
+               "la carte reçoit le réglage de visibilité de l’état du Mac")
+        own.panel.showMacStatus = true
         ExtensionSlots.panelCards = [{ _ in amount }]
         let shown = PanelPicture.image(of: view, appearance: NSAppearance(named: .aqua)!)
         expect((shown?.size.height ?? 0) >= (hidden?.size.height ?? 0) + 70, "carte masquée dans l’image partagée")

@@ -40,6 +40,7 @@ struct PanelCardContext: Equatable {
     /// données personnelles, comme le font les cartes de l’application.
     let shared: Bool
     var compact = false
+    var showMacStatus = true
 }
 
 /// Volet ajouté à la fenêtre des réglages.
