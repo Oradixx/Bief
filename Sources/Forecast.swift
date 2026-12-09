@@ -180,6 +180,7 @@ struct QuotaBar: View {
 struct QuotaRow: View {
     let quota: Quota
     var compact = false
+    var showWarningIcon = true
 
     var body: some View {
         let now = Date()
@@ -212,20 +213,27 @@ struct QuotaRow: View {
                     Text(Forecast.countdown(to: reset, now: now))
                         .font(.caption2).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                 }
-                if let expiry, message?.compactWarning == nil {
+                if showWarningIcon, let expiry, message?.compactWarning == nil {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.caption2).foregroundStyle(.orange)
                         .accessibilityLabel(expiry)
                 }
             }
             if let warning = message?.compactWarning {
-                Label(warning, systemImage: "exclamationmark.triangle")
-                    .font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                warningText(warning)
             }
         }
         .font(.caption)
         .contentShape(Rectangle())
         .help(help)
+    }
+
+    private func warningText(_ message: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if showWarningIcon { Image(systemName: "exclamationmark.triangle").accessibilityHidden(true) }
+            Text(message).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption2).foregroundStyle(.orange)
     }
 
     @ViewBuilder private func amount(_ used: Double?) -> some View {
@@ -268,12 +276,10 @@ struct QuotaRow: View {
             .contentShape(Rectangle())
             .help(Forecast.help(analysis, message: message?.text))
             if let message, message.warn {
-                Label(message.text, systemImage: "exclamationmark.triangle")
-                    .font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                warningText(message.text)
             }
             if let expiry = Forecast.expiry(quota, now: now) {
-                Label(expiry, systemImage: "exclamationmark.triangle")
-                    .font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                warningText(expiry)
             }
             if let hint = analysis.useItOrLoseIt {
                 Text(hint).font(.caption2).foregroundStyle(.blue).fixedSize(horizontal: false, vertical: true)

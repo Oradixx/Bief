@@ -202,7 +202,9 @@ struct QuotasPanel: View {
                 Text(accounts.status(p)).foregroundStyle(.secondary).font(.caption)
             }
             if let sample {
-                ForEach(sample.value.limits) { QuotaRow(quota: $0, compact: panel.compact) }
+                ForEach(sample.value.limits) {
+                    QuotaRow(quota: $0, compact: panel.compact, showWarningIcon: panel.tab == .essential)
+                }
                 if sample.value.limits.isEmpty { Text("Ce client ne fournit aucun quota chiffré.").font(.caption) }
                 if !panel.compact {
                     Text("Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))")
@@ -258,7 +260,7 @@ struct UnusedCard: View {
                 // Des crédits qui expirent restent visibles, même inutilisés.
                 ForEach(sample?.value.limits ?? []) { quota in
                     if let expiry = Forecast.expiry(quota, now: now) {
-                        Label(expiry, systemImage: "exclamationmark.triangle")
+                        Text(expiry)
                             .font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
                 }
