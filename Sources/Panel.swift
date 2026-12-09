@@ -116,7 +116,9 @@ struct QuotasPanel: View {
                         .buttonStyle(.plain).foregroundStyle(.secondary)
                         .help("Copier une image du panneau").accessibilityLabel("Copier une image du panneau")
                 }
-                Button("Réglages…") { open(.display) }
+                Button { open(.display) } label: { Image(systemName: "gearshape") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .help("Réglages").accessibilityLabel("Réglages")
                 Menu {
                     Button("Actualiser les quotas", action: refresh)
                     Picker("Style de la barre", selection: $barStyle) {
