@@ -164,6 +164,12 @@ enum PanelTests {
                "sans relevé")
         expect(Accounts.age(12 * 60) == "il y a 12 min" && Accounts.age(3 * 86_400) == "il y a 3 j", "âges")
 
+        // Image partagée : la répartition Claude n’affiche pas son coût en dollars.
+        let priced = ModelShares(days: 7, list: [TokenCount(key: "claude/claude-opus-5-5", tokens: 100)], claudeCost: 8)
+        expect(SharesCard.showsCost(priced, shared: false), "coût montré dans le panneau")
+        expect(!SharesCard.showsCost(priced, shared: true), "coût absent de l’image partagée")
+        expect(!SharesCard.showsCost(nil, shared: false), "pas de répartition : pas de coût")
+
         // Image du panneau : sur un presse-papiers à part.
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

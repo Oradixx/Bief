@@ -309,6 +309,14 @@ final class SharesModel: ObservableObject {
 
 struct SharesCard: View {
     @ObservedObject var model: SharesModel
+    /// Rendu destiné à être partagé : sans montant.
+    var shared = false
+
+    /// Le coût au prix de l’API, ou `nil` : rien à montrer, ou image partagée (jamais de montant).
+    static func showsCost(_ shares: ModelShares?, shared: Bool) -> Bool {
+        guard !shared, let shares else { return false }
+        return shares.claudeCost > 0 || !shares.unpriced.isEmpty
+    }
 
     var body: some View {
         // Période changée : l’ancien résultat n’est pas montré sous le nouveau titre.
@@ -328,7 +336,7 @@ struct SharesCard: View {
                 Text(shares == nil ? "Calcul en cours…" : "Aucun token compté sur \(ShareFormat.days(model.days))")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if let shares, shares.claudeCost > 0 || !shares.unpriced.isEmpty {
+            if let shares, Self.showsCost(shares, shared: shared) {
                 Text("Claude au prix de l’API : ≈ \(ShareFormat.dollars(shares.claudeCost))")
                     .font(.caption).monospacedDigit()
                     .help("Estimation au prix public du \(ClaudePrices.date), lectures de cache comprises. Un abonnement ne "

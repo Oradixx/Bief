@@ -126,7 +126,7 @@ struct QuotasPanel: View {
         }
         ForEach(accounts.essential) { card($0) }
         ForEach(ExtensionSlots.panelCards.indices, id: \.self) { ExtensionSlots.panelCards[$0]() }
-        if shares.shown { SharesCard(model: shares) }
+        if shares.shown { SharesCard(model: shares, shared: shared) }
     }
 
     @ViewBuilder private var subscriptions: some View {
