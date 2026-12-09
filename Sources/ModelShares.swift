@@ -95,27 +95,49 @@ enum ClaudePrices {
 
 // MARK: - Lecture des journaux
 
+/// Où en est la lecture d’un journal : octets déjà traités, ligne géante en cours d’abandon, début du fichier lu.
+struct Cursor {
+    var offset: UInt64 = 0
+    var skipping = false  // le reste de la ligne en cours (trop longue) est ignoré jusqu’au prochain saut de ligne
+    var head = Data()  // premiers octets du fichier : un fichier remplacé n’a plus le même début
+    static let headSize = 256
+}
+
 /// Lecture d’un journal par blocs, ligne par ligne, sans jamais le charger en entier.
 enum LineReader {
-    /// Appelle `body` pour chaque ligne terminée de `handle` à partir de `offset` ; rend l’offset après la dernière
-    /// ligne terminée (une dernière ligne incomplète sera relue).
-    static func lines(of handle: FileHandle, from offset: UInt64, chunk: Int = 8 << 20, body: (Data) -> Void) -> UInt64 {
-        var offset = offset
-        try? handle.seek(toOffset: offset)
+    /// Appelle `body` pour chaque ligne terminée de `handle` à partir de `cursor`, qui avance. Une ligne de plus de
+    /// `maxLine` octets est ignorée, sans que la mémoire dépasse environ `maxLine + chunk` ; une dernière ligne
+    /// incomplète qui tient dans cette limite n’est pas consommée et sera relue. Rend le nombre d’octets lus.
+    @discardableResult
+    static func lines(of handle: FileHandle, cursor: inout Cursor, maxLine: Int = .max, chunk: Int = 8 << 20,
+                      body: (Data) -> Void) -> Int {
+        try? handle.seek(toOffset: cursor.offset)
         var carry = Data()
+        var read = 0
         var more = true
         while more {
             autoreleasepool {
                 guard let piece = try? handle.read(upToCount: chunk), !piece.isEmpty else { more = false; return }
+                read += piece.count
                 let data = carry + piece
-                guard let end = data.lastIndex(of: 0x0A) else { carry = data; return }
-                let complete = data[data.startIndex...end]
-                offset += UInt64(complete.count)
-                for line in complete.split(separator: 0x0A) { body(Data(line)) }
-                carry = Data(data[data.index(after: end)...])
+                var start = data.startIndex
+                while let newline = data[start...].firstIndex(of: 0x0A) {
+                    if cursor.skipping { cursor.skipping = false }
+                    else if newline > start, newline - start <= maxLine { body(Data(data[start..<newline])) }
+                    start = data.index(after: newline)
+                }
+                let tail = data.endIndex - start
+                cursor.offset += UInt64(start - data.startIndex)
+                if cursor.skipping || tail > maxLine {
+                    cursor.skipping = true
+                    cursor.offset += UInt64(tail)
+                    carry = Data()
+                } else {
+                    carry = Data(data[start...])
+                }
             }
         }
-        return offset
+        return read
     }
 }
 
@@ -126,11 +148,16 @@ final class TokenScanner: @unchecked Sendable {
     private let vibeRoot: URL
 
     private let lock = NSLock()  // protège tout ce qui suit
-    private var offsets: [String: UInt64] = [:]  // octets déjà lus par journal Claude
+    private var cursors: [String: Cursor] = [:]  // lecture des journaux Claude
     private var messages: [String: (model: String, date: Date, tokens: Int, cost: Double?)] = [:]  // par message.id
     private var streams: [String: TokenStream] = [:]  // cumuls Codex (un journal) et Vibe (une session) déjà lus
 
-    init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+    private let maxLine: Int  // une ligne plus longue est ignorée
+    private(set) var bytesRead = 0  // octets lus depuis la création, pour vérifier que seul l’ajout est relu
+    var trackedJournals: Int { lock.lock(); defer { lock.unlock() }; return cursors.count + streams.count }
+
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser, maxLine: Int = 16 << 20) {
+        self.maxLine = maxLine
         claudeRoot = home.appendingPathComponent(".claude/projects")
         codexRoots = [home.appendingPathComponent(".codex/sessions"), home.appendingPathComponent(".codex/archived_sessions")]
         vibeRoot = home.appendingPathComponent(".vibe/logs/session/unified")
@@ -177,6 +204,24 @@ final class TokenScanner: @unchecked Sendable {
         return all.compactMap { $0 as? URL }.filter { $0.pathExtension == "jsonl" }
     }
 
+    /// Lit ce qui a été ajouté à un journal depuis `cursor`. Fichier plus court que la lecture précédente, ou qui ne
+    /// commence plus pareil : c’est un autre fichier, `reset` efface ce qu’on en avait tiré et la lecture repart du début.
+    private func advance(_ url: URL, _ cursor: inout Cursor, reset: () -> Void, body: (Data) -> Void) {
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? UInt64,
+              size != cursor.offset || cursor.skipping, let handle = try? FileHandle(forReadingFrom: url) else { return }
+        defer { try? handle.close() }
+        if cursor.offset > 0 {
+            try? handle.seek(toOffset: 0)
+            if size < cursor.offset || (try? handle.read(upToCount: cursor.head.count)) != cursor.head {
+                reset()
+                cursor = Cursor()
+            }
+        }
+        bytesRead += LineReader.lines(of: handle, cursor: &cursor, maxLine: maxLine, body: body)
+        try? handle.seek(toOffset: 0)
+        cursor.head = (try? handle.read(upToCount: Cursor.headSize)) ?? Data()
+    }
+
     // Claude Code écrit une ligne par bloc de réponse : le même message.id revient, et il est recopié dans les sessions
     // reprises, d’où le dédoublonnage. Seuls les octets ajoutés depuis le passage précédent sont lus.
     private func scanClaude(since: Date) {
@@ -184,44 +229,31 @@ final class TokenScanner: @unchecked Sendable {
         precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let plain = ISO8601DateFormatter()
         let marker = Data(#""usage""#.utf8)
+        var live = Set<String>()
         for url in journals(under: claudeRoot) {
             autoreleasepool {
-                guard let date = modified(url), date >= since,
-                      let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? UInt64 else { return }
-                var offset = offsets[url.path] ?? 0
-                if size < offset { offset = 0 }  // fichier réécrit
-                guard size > offset, let handle = try? FileHandle(forReadingFrom: url) else { return }
-                defer { try? handle.close() }
-                try? handle.seek(toOffset: offset)
-                var carry = Data()
-                var more = true
-                while more {
-                    autoreleasepool {
-                        guard let piece = try? handle.read(upToCount: 8 << 20), !piece.isEmpty else { more = false; return }
-                        let data = carry + piece
-                        guard let end = data.lastIndex(of: 0x0A) else { carry = data; return }
-                        let chunk = data[data.startIndex...end]
-                        offset += UInt64(chunk.count)
-                        for line in chunk.split(separator: 0x0A) where line.range(of: marker) != nil {
-                            guard let object = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any],
-                                  object["type"] as? String == "assistant",
-                                  let message = object["message"] as? [String: Any],
-                                  let model = message["model"] as? String, model.hasPrefix("claude"),
-                                  let id = message["id"] as? String, let usage = message["usage"] as? [String: Any],
-                                  let stamp = object["timestamp"] as? String,
-                                  let date = precise.date(from: stamp) ?? plain.date(from: stamp), date >= since
-                            else { continue }
-                            guard ClaudePrices.isConsistent(usage) else { continue }  // relevé incohérent : écarté
-                            let tokens = TokenMath.sum(["input_tokens", "cache_creation_input_tokens", "output_tokens"]
-                                .map { TokenMath.value(usage[$0]) ?? 0 })
-                            messages[id] = (model, date, tokens, ClaudePrices.cost(model, usage))
-                        }
-                        carry = Data(data[data.index(after: end)...])
-                    }
+                guard let date = modified(url), date >= since else { return }
+                live.insert(url.path)
+                var cursor = cursors[url.path] ?? Cursor()
+                advance(url, &cursor, reset: {}) { line in  // un message relu garde son identifiant : rien à effacer
+                    guard line.range(of: marker) != nil,
+                          let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+                          object["type"] as? String == "assistant",
+                          let message = object["message"] as? [String: Any],
+                          let model = message["model"] as? String, model.hasPrefix("claude"),
+                          let id = message["id"] as? String, let usage = message["usage"] as? [String: Any],
+                          let stamp = object["timestamp"] as? String,
+                          let date = precise.date(from: stamp) ?? plain.date(from: stamp), date >= since,
+                          ClaudePrices.isConsistent(usage)  // relevé incohérent : écarté
+                    else { return }
+                    let tokens = TokenMath.sum(["input_tokens", "cache_creation_input_tokens", "output_tokens"]
+                        .map { TokenMath.value(usage[$0]) ?? 0 })
+                    messages[id] = (model, date, tokens, ClaudePrices.cost(model, usage))
                 }
-                offsets[url.path] = offset  // une dernière ligne incomplète sera relue
+                cursors[url.path] = cursor
             }
         }
+        cursors = cursors.filter { live.contains($0.key) }  // journaux disparus ou trop anciens
         messages = messages.filter { $0.value.date >= since }
     }
 
@@ -229,11 +261,13 @@ final class TokenScanner: @unchecked Sendable {
     // modèle actif à cet instant. Une période compte les différences qui y tombent, et une session qui a commencé avant
     // elle n’est pas comptée entière.
     private func scanCumulative(horizon: Date) {
+        var live = Set<String>()
         for url in codexRoots.flatMap({ journals(under: $0) }) where url.lastPathComponent.hasPrefix("rollout-") {
             autoreleasepool {
                 guard let date = modified(url), date >= horizon else { return }
-                update("codex:" + url.path, source: "codex", files: [url], stamp: stamp(of: [url]), horizon: horizon,
-                       defaultModel: nil, fallback: date, line: codexReading)
+                live.insert("codex:" + url.path)
+                update("codex:" + url.path, source: "codex", files: [url], horizon: horizon, defaultModel: nil,
+                       fallback: date, line: codexReading)
             }
         }
         let manager = FileManager.default
@@ -242,38 +276,36 @@ final class TokenScanner: @unchecked Sendable {
                 let directory = vibeRoot.appendingPathComponent(session)
                 let files = journals(under: directory.appendingPathComponent("journal")).sorted { $0.path < $1.path }
                 guard let date = files.compactMap(modified).max(), date >= horizon else { return }
+                live.insert("vibe:" + directory.path)
                 let meta = (try? Data(contentsOf: directory.appendingPathComponent("meta.json")))
                     .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
                 let model = (meta?["config"] as? [String: Any])?["active_model"] as? String
-                update("vibe:" + directory.path, source: "vibe", files: files, stamp: stamp(of: files), horizon: horizon,
+                update("vibe:" + directory.path, source: "vibe", files: files, horizon: horizon,
                        defaultModel: model.map(Self.vibeModel), fallback: date, line: vibeReading)
             }
         }
+        streams = streams.filter { live.contains($0.key) }  // journaux disparus ou trop anciens
+        for stream in streams.values { stream.events.removeAll { $0.date < horizon } }
     }
 
-    private func stamp(of files: [URL]) -> String {
-        files.map { url in
-            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-            let date = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-            return "\(date)/\(attributes?[.size] as? UInt64 ?? 0)"
-        }.joined(separator: ";")
-    }
-
-    private func update(_ id: String, source: String, files: [URL], stamp: String, horizon: Date, defaultModel: String?,
+    private func update(_ id: String, source: String, files: [URL], horizon: Date, defaultModel: String?,
                         fallback: Date, line: (Data, TokenStream, Date) -> CumulativeReading?) {
         let stream = streams[id] ?? TokenStream(source: source)
         streams[id] = stream
-        guard stream.stamp != stamp else { return }
-        stream.reset()
-        stream.stamp = stamp
         stream.defaultModel = defaultModel
-        for url in files {
-            guard let handle = try? FileHandle(forReadingFrom: url) else { continue }
-            defer { try? handle.close() }
-            _ = LineReader.lines(of: handle, from: 0) { data in
-                if let reading = line(data, stream, fallback) { stream.ingest(reading, horizon: horizon) }
+        repeat {
+            stream.restart = false
+            for url in files {
+                var cursor = stream.cursors[url.path] ?? Cursor()
+                advance(url, &cursor, reset: { stream.restart = true }) { data in
+                    if let reading = line(data, stream, fallback) { stream.ingest(reading, horizon: horizon) }
+                }
+                if stream.restart { break }
+                stream.cursors[url.path] = cursor
             }
-        }
+            // Un journal remplacé change tout le cumul de la session : elle est relue depuis le début.
+            if stream.restart { stream.reset() }
+        } while stream.restart
     }
 
     private static let stampFormatter: ISO8601DateFormatter = {
@@ -388,16 +420,17 @@ private final class TokenStream {
     }
 
     let source: String  // « codex » ou « vibe »
-    var stamp = ""  // taille et date des fichiers lus
+    var cursors: [String: Cursor] = [:]  // lecture de chacun de ses journaux
     var defaultModel: String?  // à défaut de modèle dans le journal
     var model: String?  // modèle actif à la ligne lue
     var last: Int?  // dernier cumul lu
     var events: [Event] = []
+    var restart = false  // un journal a été remplacé : tout relire
 
     init(source: String) { self.source = source }
 
     func reset() {
-        stamp = ""
+        cursors = [:]
         model = nil
         last = nil
         events = []

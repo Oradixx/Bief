@@ -46,6 +46,15 @@ enum ModelSharesTests {
         #"{"payload":{"session_api":{"agent_config":{"completion":{"context_window":262144,"model":"\#(model)","type":"mistral"}}}},"type":"projection_delta"}"#
     }
 
+    /// Ajoute du texte à un fichier et le date de l’instant de l’essai (un ajout réel daterait de maintenant).
+    static func append(_ text: String, to url: URL) throws {
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(text.utf8))
+        try handle.close()
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: url.path)
+    }
+
     static func lines(_ items: String...) -> String { items.joined(separator: "\n") + "\n" }
 
     /// Écrit un fichier daté de `daysAgo` jours avant l’instant de l’essai.
@@ -179,6 +188,69 @@ enum ModelSharesTests {
         try write(".codex/sessions/rollout-recul.jsonl",
                   lines(turn("modele-r", 0.95), count(0.85, input: 100), count(0.75, input: 40), count(0.65, input: 70)), in: periods)
         expect(period(1)["codex/modele-r"] == 130, "cumul qui recule : nouvelle base")
+
+        // Lecture incrémentale : seul ce qui est ajouté est relu, et un fichier remplacé repart du début.
+        let growth = FileManager.default.temporaryDirectory.appendingPathComponent("bief-croissance-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: growth) }
+        let bulk = (1...300).map { claude("g\($0)", "claude-opus-5-5", usage: #"{"input_tokens":10,"output_tokens":1}"#) }
+        let big = lines(turn("gpt-g", 0.5)) + (1...300).map { count(0.4 - Double($0) / 1000, input: $0 * 10) }.joined(separator: "\n") + "\n"
+        try write(".claude/projects/g/s.jsonl", bulk.joined(separator: "\n") + "\n", in: growth)
+        try write(".codex/sessions/rollout-g.jsonl", big, in: growth)
+        let grower = TokenScanner(home: growth)
+        _ = grower.shares(days: 7, now: now)
+        let firstRead = grower.bytesRead
+        expect(firstRead >= bulk.joined().utf8.count + big.utf8.count, "première lecture : tout")
+        expect(grower.shares(days: 7, now: now).total == 3300 + 3000, "totaux de la première lecture")
+        expect(grower.bytesRead == firstRead, "rien d’ajouté : rien de relu")
+        let added = claude("g301", "claude-opus-5-5", usage: #"{"input_tokens":10,"output_tokens":1}"#) + "\n"
+        let more = count(0.05, input: 4000) + "\n"
+        for (path, text) in [(".claude/projects/g/s.jsonl", added), (".codex/sessions/rollout-g.jsonl", more)] {
+            try append(text, to: growth.appendingPathComponent(path))
+        }
+        let grown = grower.shares(days: 7, now: now)
+        expect(grower.bytesRead == firstRead + added.utf8.count + more.utf8.count, "seul l’ajout est relu")
+        expect(grown.total == 3300 + 11 + 4000, "ajout compté : 11 tokens Claude, 1 000 de plus pour Codex")
+
+        // Fichier remplacé par un autre, plus long : l’ancien offset ne s’applique plus.
+        try write(".claude/projects/g/s.jsonl",
+                  (1...400).map { claude("n\($0)", "claude-sonnet-5-5", usage: #"{"input_tokens":7}"#) }.joined(separator: "\n") + "\n",
+                  in: growth)
+        let replaced = grower.shares(days: 7, now: now)
+        expect(replaced.list.first { $0.key == "claude/claude-sonnet-5-5" }?.tokens == 2800, "fichier remplacé relu du début")
+
+        // Fichiers disparus ou trop anciens : plus de suivi.
+        let tracked = grower.trackedJournals
+        try FileManager.default.removeItem(at: growth.appendingPathComponent(".codex/sessions/rollout-g.jsonl"))
+        try write(".claude/projects/g/s.jsonl", "", daysAgo: 60, in: growth)
+        _ = grower.shares(days: 7, now: now)
+        expect(tracked == 2 && grower.trackedJournals == 0, "journaux disparus ou anciens oubliés")
+
+        // Ligne géante : ignorée en entier, y compris son reste arrivé plus tard, sans garder tout en mémoire.
+        let giantHome = FileManager.default.temporaryDirectory.appendingPathComponent("bief-geant-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: giantHome) }
+        let giant = claude("geant", "claude-opus-5-5", usage: #"{"input_tokens":1000}"#)
+            .replacingOccurrences(of: "texte", with: String(repeating: "x", count: 100_000))
+        let giantScanner = TokenScanner(home: giantHome, maxLine: 4096)
+        let tiny = #"{"input_tokens":5}"#
+        try write(".claude/projects/p/s.jsonl", claude("a1", "claude-opus-5-5", usage: tiny) + "\n"
+                  + String(giant.prefix(60_000)), in: giantHome)  // ligne géante encore inachevée
+        expect(giantScanner.shares(days: 7, now: now).total == 5, "ligne géante inachevée : ignorée")
+        try append(String(giant.dropFirst(60_000)) + "\n" + claude("a2", "claude-opus-5-5", usage: tiny) + "\n",
+                   to: giantHome.appendingPathComponent(".claude/projects/p/s.jsonl"))
+        let afterGiant = giantScanner.shares(days: 7, now: now)
+        expect(afterGiant.total == 10 && afterGiant.list.count == 1, "ligne géante terminée ignorée, la suivante comptée")
+
+        // Le lecteur de lignes : mêmes lignes quelle que soit la taille des blocs, dernière ligne incomplète laissée.
+        let reader = giantHome.appendingPathComponent("lecteur.txt")
+        try "un\n\ndeux\ntrois sans fin".write(to: reader, atomically: true, encoding: .utf8)
+        for chunk in [1, 2, 3, 5, 100] {
+            let handle = try FileHandle(forReadingFrom: reader)
+            var cursor = Cursor()
+            var got: [String] = []
+            LineReader.lines(of: handle, cursor: &cursor, chunk: chunk) { got.append(String(decoding: $0, as: UTF8.self)) }
+            try handle.close()
+            expect(got == ["un", "deux"] && cursor.offset == 9, "lignes lues par blocs de \(chunk)")
+        }
 
         func name(_ key: String) -> String { ShareFormat.name(TokenCount(key: key, tokens: 1)) }
         expect(name("claude/claude-opus-5-5") == "Opus 5.5", "nom Claude")
