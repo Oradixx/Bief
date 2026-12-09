@@ -8,7 +8,7 @@ Free · ZIP that builds on your Mac · macOS 13 or later · or [install with Hom
 
 [Install](#install) · [Providers](#connect-a-provider) · [Privacy](#budget-and-privacy) · [Build](#build-and-test) · [License](#license-and-credits)
 
-Bief shows the quotas of your AI assistants in the macOS menu bar. Pick a main provider and the icon shows its most used limit. Seven segments mean a weekly quota. Other periods, including the five-hour window, use a continuous arc. You can switch the icon to a full ring with the period, or to the logo with the percentage, from the **⋯** menu of the panel (**Style de la barre**). Click the icon to see the exact period, the percentage and the next reset when the provider reports it.
+Bief shows the quotas of your AI assistants in the macOS menu bar. Pick a main provider and the icon shows its most used limit. You can show up to three gauges instead, or let **Automatique** pick the limits most at risk. Seven segments mean a weekly quota. Other periods, including the five-hour window, use a continuous arc. You can switch the icon to a full ring with the period, or to the logo with the percentage, from the **⋯** menu of the panel (**Style de la barre**). Click the icon to see the exact period, the percentage and the next reset when the provider reports it.
 
 The app’s interface is currently in French. This page quotes its buttons as they appear, followed by their meaning.
 
@@ -16,17 +16,17 @@ The app’s interface is currently in French. This page quotes its buttons as th
 
 ## What you get
 
-**In the panel.** The **Essentiel** tab shows your main provider first, then the other providers you checked, followed by the free memory of your Mac and a warning when it runs hot. The **Abonnements** (subscriptions) tab shows your budget, the remaining providers, and groups those still at 0%.
+**In the panel.** The **Essentiel** tab shows your main provider first, then the other providers you checked, followed by the free memory of your Mac and a warning when it runs hot. The **Abonnements** (subscriptions) tab shows your budget, the remaining providers, and groups those still at 0%. The top of the panel says how old the oldest reading on screen is. Kiro bonus credits that expire within three days are flagged. In **Réglages → Affichage** you can hide a card without ceasing to track it. **Copier une image du panneau** (in the **⋯** menu) copies the current tab without buttons or amounts; check it before sharing, as it shows your plans and usage.
 
 **Pace and forecasts.** When the length of a quota window is known, a mark on the bar shows where steady use would be by now. Hover for the gap in points and the projected level at the next reset. A warning appears when, at the current pace, you would reach the limit before the reset. A note reminds you of a window of more than a day that resets within 24 hours with more than half still unused. These are straight-line estimates, not promises.
 
-**Weekly history.** Under **Budget et historique**, weekly quotas show this week against the previous one and steady use, and the highest reading of each week Bief has kept (35 days).
+**Weekly history.** Under **Budget et historique**, weekly quotas show this week against the previous one and steady use, and the highest reading of each week Bief has kept (eight weeks).
 
 **Model breakdown (optional, off by default).** Turn on **Répartition des modèles** in **Réglages → Affichage** to see tokens per model over 1, 7 or 30 days, counted from the logs that Claude Code, Codex and Mistral Vibe write on your Mac, with an estimate of the Claude part at public API prices. Cache reads are not counted as tokens.
 
 **Plans and budget.** Enter what you really pay, with an optional renewal date and end of offer. Bief compares it with the public plans it ships for Claude, ChatGPT, GitHub Copilot, Kiro, Google AI and Mistral, including student offers if you ask for them, and you can add other subscriptions by name. Totals are kept per currency, without conversion. Prices carry the date they were checked and may be out of date.
 
-**Settings.** **Réglages…** opens one window for providers, display, the menu bar (the most used limit of your main provider, or of every followed provider) and subscriptions.
+**Settings.** **Réglages…** opens one window for providers, display, the menu bar and subscriptions. For the menu bar, tick up to three of: the most used limit of your main provider, the most used limit overall, or any specific limit. **Automatique** shows, on its own, the limits expected to reach at least 50% by their reset (or the single most at risk), leaving out those already used up.
 
 <a id="installer-bief"></a>
 
