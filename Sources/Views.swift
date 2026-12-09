@@ -13,7 +13,7 @@ struct ConnectionsView: View {
                     Label("Rechercher", systemImage: "arrow.clockwise")
                 }.help("Rechercher les clients installés et relire les quotas suivis")
             }
-            Text("Choisis les quotas à suivre dans la barre des menus. Bief utilise la session du client officiel pour chaque fournisseur activé.")
+            Text("Choisis les quotas à suivre dans la barre des menus. \(AppIdentity.name) utilise la session du client officiel pour chaque fournisseur activé.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             ScrollView {
@@ -133,7 +133,7 @@ struct QuotasPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Bief").font(.headline)
+                Text(AppIdentity.name).font(.headline)
                 Spacer()
                 Button("Fournisseurs…", action: configure)
                 Menu {
@@ -142,7 +142,7 @@ struct QuotasPanel: View {
                         ForEach(BarStyle.allCases) { Text($0.name).tag($0) }
                     }
                     Divider()
-                    Button("Quitter Bief") { NSApp.terminate(nil) }
+                    Button("Quitter \(AppIdentity.name)") { NSApp.terminate(nil) }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Actions")
             }

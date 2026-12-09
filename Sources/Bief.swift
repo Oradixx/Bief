@@ -52,8 +52,8 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.image = NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: nil)
             title = accounts.primary.map { "\($0.name) · \(accounts.status($0))" } ?? "Configurer les fournisseurs"
         }
-        button.toolTip = "Bief · \(title)"
-        button.setAccessibilityLabel("Bief")
+        button.toolTip = "\(AppIdentity.name) · \(title)"
+        button.setAccessibilityLabel(AppIdentity.name)
         button.setAccessibilityValue(title)
     }
 
@@ -73,7 +73,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self?.window?.close()
             })
             let w = NSWindow(contentViewController: NSHostingController(rootView: content))
-            w.title = "Fournisseurs · Bief"
+            w.title = "Fournisseurs · \(AppIdentity.name)"
             w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             let rows = accounts.clients.isEmpty ? Provider.allCases.count : accounts.clients.count
             w.setContentSize(NSSize(width: 540, height: min(540, 270 + CGFloat(rows) * 46)))

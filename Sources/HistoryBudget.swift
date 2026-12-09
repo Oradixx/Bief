@@ -51,8 +51,7 @@ final class UsageJournal: ObservableObject {
     private nonisolated static let maximumSamples = 12_000
 
     convenience init() {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        self.init(directory: support.appendingPathComponent("io.github.oradixx.M5Bar", isDirectory: true))
+        self.init(directory: AppIdentity.dataDirectory)
     }
 
     init(directory: URL) {

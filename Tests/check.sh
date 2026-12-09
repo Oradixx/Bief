@@ -10,5 +10,6 @@ build_test() {
     "$tmp/$name"
 }
 build_test providers Sources/Providers.swift Tests/ProvidersTests.swift
-build_test budget Sources/Providers.swift Sources/HistoryBudget.swift Tests/HistoryBudgetTests.swift
-build_test onboarding Sources/{Providers,HistoryBudget,Accounts}.swift Tests/Onboarding.swift
+build_test budget Sources/{AppIdentity,Providers,HistoryBudget}.swift Tests/HistoryBudgetTests.swift
+build_test onboarding Sources/{AppIdentity,Providers,HistoryBudget,Accounts}.swift Tests/Onboarding.swift
+build_test extensions Sources/{AppIdentity,Providers,HistoryBudget,Accounts}.swift Tests/ExtensionsTests.swift

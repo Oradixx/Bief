@@ -1,5 +1,5 @@
 // Tests synthétiques, sans XCTest. À compiler depuis la racine du dépôt :
-// swiftc -parse-as-library Sources/Providers.swift Sources/HistoryBudget.swift \
+// swiftc -parse-as-library Sources/{AppIdentity,Providers,HistoryBudget}.swift \
 //     Tests/HistoryBudgetTests.swift -o /tmp/history-budget-tests && /tmp/history-budget-tests
 
 import Foundation
