@@ -89,6 +89,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if panel.isShown { panel.performClose(nil); return }
         guard let button = item.button else { return }
         accounts.refreshDue()
+        ExtensionSlots.notifyPanelWillOpen()
         panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 

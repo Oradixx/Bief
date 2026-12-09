@@ -39,6 +39,11 @@ enum ExtensionSlots {
     /// Relue à chaque dessin de la barre ; `nil` : rien à afficher.
     static var barAccessory: (@MainActor () -> BarAccessory?)?
 
+    /// Appelés à chaque ouverture du panneau, dans leur ordre d’ajout : de quoi relire l’état d’une carte.
+    static var panelWillOpen: [@MainActor () -> Void] = []
+
+    static func notifyPanelWillOpen() { panelWillOpen.forEach { $0() } }
+
     nonisolated static let barNeedsUpdate = Notification.Name("barNeedsUpdate")
 
     /// À appeler quand l’élément de barre change, sans attendre le prochain relevé.

@@ -7,7 +7,8 @@ enum ExtensionsTests {
     static func main() async throws {
         identity()
         precondition(ExtensionSlots.panelCards.isEmpty && ExtensionSlots.settingsSections.isEmpty
-                     && ExtensionSlots.barAccessory == nil)
+                     && ExtensionSlots.barAccessory == nil && ExtensionSlots.panelWillOpen.isEmpty)
+        panelOpening()
         AppExtensions.register()  // sans fichier ajouté : ne fait rien
         precondition(Provider.allCases.count == BuiltinProvider.allCases.count)
         print("OK · identité par défaut, emplacements vides")
@@ -17,6 +18,16 @@ enum ExtensionsTests {
         print("OK · complément d’un fournisseur intégré : source seule, secours, fusion, sans complément inchangé")
         seal()  // en dernier : le registre est commun à tout le processus
         print("OK · registre scellé")
+    }
+
+    static func panelOpening() {
+        var calls: [Int] = []
+        ExtensionSlots.notifyPanelWillOpen()  // sans abonné
+        ExtensionSlots.panelWillOpen = [{ calls.append(1) }, { calls.append(2) }]
+        ExtensionSlots.notifyPanelWillOpen()
+        ExtensionSlots.notifyPanelWillOpen()
+        precondition(calls == [1, 2, 1, 2])
+        ExtensionSlots.panelWillOpen = []
     }
 
     static func seal() {

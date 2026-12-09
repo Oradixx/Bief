@@ -12,6 +12,7 @@ extension AppExtensions {
         ExtensionSlots.panelCards.append { AnyView(Text("Carte")) }
         ExtensionSlots.settingsSections.append { AnyView(Text("Section")) }
         ExtensionSlots.barAccessory = { BarAccessory(view: AnyView(Circle().frame(width: 6, height: 6))) }
+        ExtensionSlots.panelWillOpen.append {}
         ExtensionSlots.refreshBar()
         print("OK · crochet de démarrage")
         exit(0)
