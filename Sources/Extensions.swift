@@ -81,7 +81,7 @@ enum ExtensionSlots {
     static var willQuit: [@MainActor () -> Void] = []
 
     /// Action « Quitter » du panneau : les crochets, puis l’arrêt (`terminate`, remplaçable pour un essai).
-    static func quit(terminate: () -> Void = { NSApp.terminate(nil) }) {
+    static func quit(terminate: @MainActor () -> Void = { NSApp.terminate(nil) }) {
         willQuit.forEach { $0() }
         terminate()
     }
