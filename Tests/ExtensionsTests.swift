@@ -1,6 +1,6 @@
 // Identité et points d’extension, sans compte réel ni application lancée.
 
-import Foundation
+import AppKit
 
 @main @MainActor
 enum ExtensionsTests {
@@ -16,6 +16,8 @@ enum ExtensionsTests {
         print("OK · fournisseur déclaré : réglages, relevé, journal, relance, déconnexion, connexion, indisponibilité")
         try await supplement()
         print("OK · complément d’un fournisseur intégré : source seule, secours, fusion, sans complément inchangé")
+        try await stuckProbeAndLogo()
+        print("OK · sonde bloquée abandonnée, logo fabriqué une seule fois")
         seal()  // en dernier : le registre est commun à tout le processus
         print("OK · registre scellé")
     }
@@ -28,6 +30,41 @@ enum ExtensionsTests {
         ExtensionSlots.notifyPanelWillOpen()
         precondition(calls == [1, 2, 1, 2])
         ExtensionSlots.panelWillOpen = []
+    }
+
+    static func stuckProbeAndLogo() async throws {
+        let release = DispatchSemaphore(value: 0)
+        var made = 0
+        let image = NSImage(size: NSSize(width: 4, height: 4))
+        precondition(ProviderRegistry.register(ProviderDefinition(
+            id: "lent", name: "Lent", logo: .image { made += 1; return made == 1 ? nil : image },
+            refreshInterval: 0.2) { _ in
+                release.wait()
+                return .signedOut
+            }))
+        let slow = Provider(rawValue: "lent")!
+        precondition(slow.logo == nil && slow.logo === image && slow.logo === image && made == 2)
+
+        let suite = "Bief-lent-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: dir) }
+        let accounts = Accounts(defaults: defaults, journal: UsageJournal(directory: dir),
+                                locate: { p, _ in p.builtin == nil ? p.executable() : nil })
+        accounts.follow(slow)
+        accounts.refresh(slow)  // avant l’échéance : la sonde en cours est attendue
+        guard case .loading = accounts.states[slow] else { preconditionFailure("relevé en cours") }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        accounts.refreshDue()
+        guard case .failed("Lent n’a pas répondu à temps.") = accounts.states[slow] else {
+            preconditionFailure("sonde abandonnée")
+        }
+        release.signal()  // la réponse tardive ne change rien
+        try await Task.sleep(nanoseconds: 300_000_000)
+        guard case .failed = accounts.states[slow] else { preconditionFailure("réponse tardive ignorée") }
+        accounts.refresh(slow)
+        release.signal()
+        try await wait { if case .signedOut = accounts.states[slow] { true } else { false } }
     }
 
     static func seal() {

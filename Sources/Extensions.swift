@@ -44,10 +44,10 @@ enum ExtensionSlots {
 
     static func notifyPanelWillOpen() { panelWillOpen.forEach { $0() } }
 
-    nonisolated static let barNeedsUpdate = Notification.Name("barNeedsUpdate")
+    nonisolated static let barNeedsUpdate = Notification.Name("io.github.oradixx.bief.barNeedsUpdate")
 
-    /// À appeler quand l’élément de barre change, sans attendre le prochain relevé.
-    static func refreshBar() {
+    /// À appeler, depuis n’importe quel fil, quand l’élément de barre change, sans attendre le prochain relevé.
+    nonisolated static func refreshBar() {
         NotificationCenter.default.post(name: barNeedsUpdate, object: nil)
     }
 }

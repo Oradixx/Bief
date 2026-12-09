@@ -19,7 +19,7 @@ final class Accounts: ObservableObject {
     private let defaults: UserDefaults
     private var paths: [String: String]
     private var awaitingLogin: Set<Provider> = []
-    private var requests: [Provider: UUID] = [:]
+    private var requests: [Provider: (id: UUID, start: TimeInterval)] = [:]  // départ en temps de fonctionnement
     private var lastAttempt: [Provider: Date] = [:]
 
     init(defaults: UserDefaults = .standard, journal: UsageJournal? = nil,
@@ -107,18 +107,28 @@ final class Accounts: ObservableObject {
     }
 
     func refresh(_ p: Provider) {
-        guard enabled.contains(p), requests[p] == nil else { return }
+        guard enabled.contains(p) else { return }
+        if let pending = requests[p] {
+            // Sonde jamais revenue : abandonnée sans en relancer une aussitôt ; sa réponse tardive sera ignorée.
+            // Comme le délai des sondes, la durée ne compte pas la mise en veille du Mac.
+            if ProcessInfo.processInfo.systemUptime - pending.start >= p.refreshInterval {
+                requests[p] = nil
+                lastAttempt[p] = Date()
+                states[p] = .failed("\(p.name) n’a pas répondu à temps.")
+            }
+            return
+        }
         lastAttempt[p] = Date()
         guard let executable = clients[p] else {
             states[p] = .failed(p.builtin == nil ? p.unavailableStatus : "Client introuvable. Vérifie son installation.")
             return
         }
         let request = UUID()
-        requests[p] = request
+        requests[p] = (request, ProcessInfo.processInfo.systemUptime)
         states[p] = .loading
         Task {
             let result = await Task.detached(priority: .utility) { p.probe(at: executable) }.value
-            guard requests[p] == request else { return }
+            guard requests[p]?.id == request else { return }
             requests[p] = nil
             switch result {
             case .available(let reading):
@@ -182,7 +192,9 @@ final class Accounts: ObservableObject {
         do {
             // Terminal runs only the chosen executable and the provider’s fixed login arguments.
             func quote(_ word: String) -> String { "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-            let script = FileManager.default.temporaryDirectory.appendingPathComponent("\(AppIdentity.name)-\(UUID().uuidString).command")
+            // Le nom du bundle ne doit pas ouvrir un sous-dossier.
+            let prefix = AppIdentity.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            let script = FileManager.default.temporaryDirectory.appendingPathComponent("\(prefix)-\(UUID().uuidString).command")
             let path = login.deletingLastPathComponent().path + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
             let args = ([login.path] + Array(p.loginCommand.dropFirst())).map(quote).joined(separator: " ")
             let body = "#!/bin/sh\n/bin/rm -f -- \"$0\"\ncd \"$HOME\" || exit 1\nexport PATH=" + quote(path) + "\nexec " + args + "\n"

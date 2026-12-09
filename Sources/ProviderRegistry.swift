@@ -95,6 +95,9 @@ enum ProviderRegistry {
     }
 }
 
+// Une image déclarée est fabriquée une fois par fournisseur, et non à chaque dessin ; un `nil` sera redemandé.
+@MainActor private var imageLogos: [String: NSImage] = [:]
+
 struct Provider: Hashable, Identifiable, Sendable {
     let rawValue: String
     var id: String { rawValue }
@@ -191,7 +194,10 @@ struct Provider: Hashable, Identifiable, Sendable {
         var file = rawValue
         if case .added(let definition) = kind {
             switch definition.logo {
-            case .image(let make): return make()
+            case .image(let make):
+                let image = imageLogos[rawValue] ?? make()
+                imageLogos[rawValue] = image
+                return image
             case .svg(let name): file = name
             case nil: break
             }
