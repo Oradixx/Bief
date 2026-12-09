@@ -109,13 +109,13 @@ struct QuotasPanel: View {
             Spacer()
             if !shared {
                 if !panel.compact {
-                    Button(action: refresh) { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.plain).foregroundStyle(.secondary)
-                        .help("Actualiser les quotas").accessibilityLabel("Actualiser les quotas")
                     Button { DispatchQueue.main.async { copyPicture() } } label: { Image(systemName: "camera") }
                         .buttonStyle(.plain).foregroundStyle(.secondary)
                         .help("Copier une image du panneau").accessibilityLabel("Copier une image du panneau")
                 }
+                Button(action: refresh) { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .help("Actualiser les quotas").accessibilityLabel("Actualiser les quotas")
                 Button { open(.display) } label: { Image(systemName: "gearshape") }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                     .help("Réglages").accessibilityLabel("Réglages")
