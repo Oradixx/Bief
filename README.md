@@ -14,6 +14,20 @@ The app’s interface is currently in French. This page quotes its buttons as th
 
 <img src="docs/apercu-bief.png" alt="Bief gauge and panel with demo data: Claude at 24% of its five-hour window and 63% of its week." width="380">
 
+## What you get
+
+**In the panel.** The **Essentiel** tab shows your main provider first, then the other providers you checked, followed by the free memory of your Mac and a warning when it runs hot. The **Abonnements** (subscriptions) tab shows your budget, the remaining providers, and groups those still at 0%.
+
+**Pace and forecasts.** When the length of a quota window is known, a mark on the bar shows where steady use would be by now. Hover for the gap in points and the projected level at the next reset. A warning appears when, at the current pace, you would reach the limit before the reset. A note reminds you of a window of more than a day that resets within 24 hours with more than half still unused. These are straight-line estimates, not promises.
+
+**Weekly history.** Under **Budget et historique**, weekly quotas show this week against the previous one and steady use, and the highest reading of each week Bief has kept (35 days).
+
+**Model breakdown (optional, off by default).** Turn on **Répartition des modèles** in **Réglages → Affichage** to see tokens per model over 1, 7 or 30 days, counted from the logs that Claude Code, Codex and Mistral Vibe write on your Mac, with an estimate of the Claude part at public API prices. Cache reads are not counted as tokens.
+
+**Plans and budget.** Enter what you really pay, with an optional renewal date and end of offer. Bief compares it with the public plans it ships for Claude, ChatGPT, GitHub Copilot, Kiro, Google AI and Mistral, including student offers if you ask for them, and you can add other subscriptions by name. Totals are kept per currency, without conversion. Prices carry the date they were checked and may be out of date.
+
+**Settings.** **Réglages…** opens one window for providers, display, the menu bar (the most used limit of your main provider, or of every followed provider) and subscriptions.
+
 <a id="installer-bief"></a>
 
 ## Install
@@ -76,7 +90,14 @@ Each account must have access to the service concerned. Plan type and quotas dep
 
 ## Budget and privacy
 
-Expand the tracking section under a provider to see its history and enter the amount you pay. Numeric readings and the amounts you enter stay on your Mac. Neither the search nor the readings analyze your conversations or browser cookies. The clients you enable communicate with their own services. Bief has no account to create and no telemetry service.
+Expand **Budget et historique** under a provider to see its history; **Ajouter…** opens its subscription, where you enter what you pay. Numeric readings and what you enter stay on your Mac. Neither the search nor the quota readings look at your conversations or browser cookies. The clients you enable communicate with their own services. Bief has no account to create and no telemetry service.
+
+Two features go further, and you should know what they do:
+
+- **Model breakdown**, only if you turn it on: Bief reads the session logs in `~/.claude/projects`, `~/.codex` and `~/.vibe`. Those files also contain your conversations. Bief keeps only token counts and model names, in memory, and sends nothing.
+- **Price check**, only if you follow Kiro or GitHub Copilot or entered a payment for them: about once a week, Bief downloads the public pricing pages of that service (`kiro.dev`, `docs.github.com`), without account, cookie or redirect. Those servers see your IP address and the app’s name. Only the amounts and the check date are stored; if a page changes shape, the shipped prices stay.
+
+Everything Bief writes is in `~/Library/Application Support/io.github.oradixx.M5Bar/`: `usage-history.json`, `payments.json` and `plan-prices.json`.
 
 ## Build and test
 
@@ -88,7 +109,7 @@ bash scripts/build.sh "$PWD/dist/Bief.app"
 
 `bash scripts/package.sh dist` builds a local test DMG. The distribution command, `bash scripts/package.sh --release dist`, expects a **Developer ID Application** identity in `BIEF_SIGN_IDENTITY` and a notarytool profile name in `BIEF_NOTARY_PROFILE`. It signs the package, then submits it to Apple’s notary service. See [notarizing macOS software](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
 
-The provider, budget and first-launch checks use fake data:
+The checks use fake data and never touch the network:
 
 ~~~sh
 bash Tests/check.sh
