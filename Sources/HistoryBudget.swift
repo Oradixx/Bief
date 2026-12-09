@@ -152,7 +152,21 @@ final class UsageJournal: ObservableObject {
 
     // Séries d'un fournisseur, hebdomadaires d'abord, relevés dans l'ordre chronologique.
     func series(for provider: Provider) -> [(quota: String, samples: [Sample])] {
-        Dictionary(grouping: samples.filter { $0.provider == provider.rawValue }, by: \.quota)
+        Self.orderedSeries(samples.filter { $0.provider == provider.rawValue })
+    }
+
+    /// Le pic associé à chaque abonnement parmi les fournisseurs demandés, à la même date.
+    func subscriptionPeaks(for keys: Set<String>, now: Date) -> [String: Peak] {
+        guard !keys.isEmpty else { return [:] }
+        let byProvider = Dictionary(grouping: samples.filter { keys.contains($0.provider) }, by: \.provider)
+        return byProvider.compactMapValues { samples in
+            guard let series = Self.orderedSeries(samples).first, series.samples.last?.weekly == true else { return nil }
+            return Self.weeklyPeak(series.samples, now: now)
+        }
+    }
+
+    private static func orderedSeries(_ samples: [Sample]) -> [(quota: String, samples: [Sample])] {
+        Dictionary(grouping: samples, by: \.quota)
             .map { (quota: $0.key, samples: $0.value.sorted { $0.date < $1.date }) }
             .sorted {
                 let first = $0.samples.last?.weekly == true, second = $1.samples.last?.weekly == true
@@ -184,8 +198,11 @@ final class UsageJournal: ObservableObject {
 
     // Plus haut relevé des 4 dernières semaines closes.
     nonisolated static func weeklyPeak(_ series: [Sample], now: Date) -> Peak {
-        let recent = weekPeaks(series, now: now)
-            .filter { !$0.current && now.timeIntervalSince($0.end) < 28 * 86400 }
+        weeklyPeak(from: weekPeaks(series, now: now), now: now)
+    }
+
+    nonisolated static func weeklyPeak(from weeks: [WeekPeak], now: Date) -> Peak {
+        let recent = weeks.filter { !$0.current && now.timeIntervalSince($0.end) < 28 * 86400 }
             .prefix(Peak.weeks)
         let covered = recent.filter(\.covered).count
         return Peak(percent: covered >= Peak.required ? recent.map(\.peak).max() : nil, covered: covered)
@@ -337,7 +354,7 @@ struct HistoryDisclosure: View {
                         chart(item.samples, days: weekly ? UsageJournal.weeklyDays : 7, title: title)
                     } else {
                         WeekHistory(samples: item.samples, weeks: weeks, title: title)
-                        peak(UsageJournal.weeklyPeak(item.samples, now: now))
+                        peak(UsageJournal.weeklyPeak(from: weeks, now: now))
                     }
                 }
             }

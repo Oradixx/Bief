@@ -30,7 +30,10 @@ struct BudgetCard: View {
                 if payments.isEmpty {
                     Text("Aucun paiement confirmé").font(.caption).foregroundStyle(.secondary)
                 }
-                ForEach(budget.keys.filter { payments[$0] != nil }, id: \.self) { line($0, payments[$0]!) }
+                let keys = budget.keys.filter { payments[$0] != nil }
+                let paidProviders = Set(keys.filter { (payments[$0]?.amount ?? 0) > 0 && Provider(rawValue: $0) != nil })
+                let peaks = budget.journal.subscriptionPeaks(for: paidProviders, now: Date())
+                ForEach(keys, id: \.self) { line($0, payments[$0]!, peak: peaks[$0]) }
                 Divider()
                 Button { open(.overview) } label: {
                     HStack {
@@ -45,7 +48,7 @@ struct BudgetCard: View {
         }
     }
 
-    @ViewBuilder private func line(_ key: String, _ payment: UsageJournal.Payment) -> some View {
+    @ViewBuilder private func line(_ key: String, _ payment: UsageJournal.Payment, peak: UsageJournal.Peak?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Button { open(.subscription(key)) } label: {
                 HStack(spacing: 6) {
@@ -60,9 +63,8 @@ struct BudgetCard: View {
             .buttonStyle(.plain)
             .help(payment.plan ?? "")
             // Le pic des semaines closes, en regard de ce que coûte l'abonnement.
-            if payment.amount > 0, let provider = Provider(rawValue: key),
-               let series = budget.journal.series(for: provider).first, series.samples.last?.weekly == true {
-                Text(UsageJournal.weeklyPeak(series.samples, now: Date()).text)
+            if let peak {
+                Text(peak.text)
                     .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.leading, 20)
                     .help(UsageJournal.Peak.help)
