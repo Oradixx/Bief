@@ -45,6 +45,7 @@ final class Accounts: ObservableObject {
     }
 
     func choosePath(for p: Provider) {
+        guard p.builtin != nil else { return }
         let picker = NSOpenPanel()
         picker.message = "Choisis l’exécutable \(p.executableName) installé sur ton Mac."
         guard picker.runModal() == .OK, let url = picker.url else { return }
@@ -88,8 +89,7 @@ final class Accounts: ObservableObject {
     func refreshDue() {
         discover()
         for p in monitored {
-            let interval: TimeInterval = p == .antigravity ? 1800 : 300
-            if Date().timeIntervalSince(lastAttempt[p] ?? .distantPast) >= interval { refresh(p) }
+            if Date().timeIntervalSince(lastAttempt[p] ?? .distantPast) >= p.refreshInterval { refresh(p) }
         }
     }
 
@@ -97,7 +97,7 @@ final class Accounts: ObservableObject {
         guard enabled.contains(p), requests[p] == nil else { return }
         lastAttempt[p] = Date()
         guard let executable = clients[p] else {
-            states[p] = .failed("Client introuvable. Vérifie son installation.")
+            states[p] = .failed(p.builtin == nil ? p.unavailableStatus : "Client introuvable. Vérifie son installation.")
             return
         }
         let request = UUID()
@@ -123,9 +123,9 @@ final class Accounts: ObservableObject {
     }
 
     func status(_ p: Provider) -> String {
-        guard clients[p] != nil else { return "Client à installer" }
+        guard clients[p] != nil else { return p.unavailableStatus }
         switch states[p] ?? .idle {
-        case .idle: return "Client détecté"
+        case .idle: return p.builtin == nil ? "Source détectée" : "Client détecté"
         case .loading: return "Lecture du quota…"
         case .ready: return readings[p]?.value.plan ?? "Session reconnue"
         case .signedOut: return "Connexion requise"
@@ -149,6 +149,12 @@ final class Accounts: ObservableObject {
     }
 
     func connect(_ p: Provider) {
+        if p.builtin == nil {
+            guard p.canConnect else { return }
+            awaitingLogin.insert(p)
+            p.runConnect()
+            return
+        }
         guard let client = clients[p], let command = p.loginCommand.first else { return }
         let login = command == client.lastPathComponent ? client : client.deletingLastPathComponent().appendingPathComponent(command)
         guard FileManager.default.isExecutableFile(atPath: login.path) else {

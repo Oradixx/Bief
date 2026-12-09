@@ -44,11 +44,10 @@ struct ProviderLogo: View {
 
     var body: some View {
         Group {
-            if let url = Bundle.main.url(forResource: provider.rawValue, withExtension: "svg", subdirectory: "logos"),
-               let image = NSImage(contentsOf: url) {
+            if let image = provider.logo {
                 Image(nsImage: image).renderingMode(.template).resizable().aspectRatio(contentMode: .fit)
             } else {
-                Image(systemName: provider == .kiro ? "k.square" : "circle.dashed")
+                Image(systemName: provider.symbol)
                     .resizable().aspectRatio(contentMode: .fit)
             }
         }
@@ -63,9 +62,8 @@ struct ProviderLogo: View {
 
 @MainActor func inkLogo(_ provider: Provider) -> NSImage? {
     if let image = inkCache[provider] { return image }
-    let source = Bundle.main.url(forResource: provider.rawValue, withExtension: "svg", subdirectory: "logos")
-        .flatMap(NSImage.init(contentsOf:))
-        ?? NSImage(systemSymbolName: provider == .kiro ? "k.square" : "circle.dashed", accessibilityDescription: nil)?
+    let source = provider.logo
+        ?? NSImage(systemSymbolName: provider.symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 64, weight: .medium))
     guard let src = source, src.size.width > 0, src.size.height > 0 else { return nil }
     let k = 256 / max(src.size.width, src.size.height)
@@ -96,7 +94,7 @@ struct GaugeLogo: View {
     let provider: Provider
     var size: CGFloat = 14.5
     var body: some View {
-        let s = size * (gaugeLogoScale[provider] ?? 1)
+        let s = size * (gaugeLogoScale[provider] ?? provider.addedGaugeScale ?? 1)
         Group {
             if let image = inkLogo(provider) {
                 Image(nsImage: image).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit)

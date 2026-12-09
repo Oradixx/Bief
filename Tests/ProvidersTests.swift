@@ -1,6 +1,6 @@
 // Tests du moteur sur de faux clients écrits dans un dossier temporaire : aucun compte réel n'est interrogé.
 //
-//   swiftc -swift-version 6 -target arm64-apple-macos13.0 -parse-as-library Sources/Providers.swift \
+//   swiftc -swift-version 6 -target arm64-apple-macos13.0 -parse-as-library Sources/{Providers,ProviderRegistry}.swift \
 //     Tests/ProvidersTests.swift -o /tmp/providers-tests && /tmp/providers-tests
 
 import Foundation
@@ -64,7 +64,7 @@ struct ProvidersTests {
     static func contract() {
         for provider in Provider.allCases {
             check(provider.loginCommand.first == provider.executableName, "connexion \(provider.id)")
-            check(provider.installURL.scheme == "https", "adresse \(provider.id)")
+            check(provider.installURL?.scheme == "https", "adresse \(provider.id)")
         }
         let tool = client("claude", "exit 0")
         check(Provider.claude.executable(customPath: tool.path) == tool, "chemin choisi")

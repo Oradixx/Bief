@@ -73,15 +73,15 @@ struct ConnectionsView: View {
             }
             Spacer()
             if accounts.clients[p] == nil {
-                Link("Installer le client", destination: p.installURL)
+                if let url = p.installURL { Link("Installer le client", destination: url) }
             } else if !accounts.enabled.contains(p) {
                 Button("Suivre le quota") { accounts.follow(p) }
             } else {
                 switch accounts.states[p] ?? .idle {
                 case .signedOut:
-                    Button("Se connecter…") { accounts.connect(p) }
+                    if p.canConnect { Button("Se connecter…") { accounts.connect(p) } }
                 case .failed:
-                    Button("Se connecter…") { accounts.connect(p) }
+                    if p.canConnect { Button("Se connecter…") { accounts.connect(p) } }
                     Button { accounts.refresh(p) } label: { Image(systemName: "arrow.clockwise") }
                         .help("Réessayer le relevé").accessibilityLabel("Réessayer le relevé")
                 case .idle:
@@ -96,13 +96,13 @@ struct ConnectionsView: View {
             }
             Menu {
                 if accounts.clients[p] != nil {
-                    Button("Se connecter avec le client…") { accounts.connect(p) }
+                    if p.canConnect { Button("Se connecter avec le client…") { accounts.connect(p) } }
                     if accounts.enabled.contains(p) {
                         Button("Vérifier la connexion") { accounts.refresh(p) }
                         Button("Afficher dans la barre") { accounts.select(p) }
                     }
                 }
-                Button("Choisir l’exécutable…") { accounts.choosePath(for: p) }
+                if p.builtin != nil { Button("Choisir l’exécutable…") { accounts.choosePath(for: p) } }
                 if accounts.enabled.contains(p) {
                     Divider()
                     Button("Arrêter le suivi") { accounts.stop(p) }

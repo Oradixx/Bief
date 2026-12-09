@@ -9,7 +9,7 @@ build_test() {
     xcrun swiftc -swift-version 5 -parse-as-library "$@" -o "$tmp/$name"
     "$tmp/$name"
 }
-build_test providers Sources/Providers.swift Tests/ProvidersTests.swift
-build_test budget Sources/{AppIdentity,Providers,HistoryBudget}.swift Tests/HistoryBudgetTests.swift
-build_test onboarding Sources/{AppIdentity,Providers,HistoryBudget,Accounts}.swift Tests/Onboarding.swift
-build_test extensions Sources/{AppIdentity,Providers,HistoryBudget,Accounts}.swift Tests/ExtensionsTests.swift
+build_test providers Sources/{Providers,ProviderRegistry}.swift Tests/ProvidersTests.swift
+build_test budget Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget}.swift Tests/HistoryBudgetTests.swift
+build_test onboarding Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget,Accounts}.swift Tests/Onboarding.swift
+build_test extensions Sources/{AppIdentity,Providers,ProviderRegistry,HistoryBudget,Accounts}.swift Tests/ExtensionsTests.swift

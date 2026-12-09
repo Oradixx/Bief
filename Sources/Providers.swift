@@ -26,10 +26,9 @@ enum ProbeResult: Equatable, Sendable {
     case failed(String)
 }
 
-enum Provider: String, CaseIterable, Identifiable, Sendable {
+// Fournisseurs livrés avec l’application ; `Provider` (ProviderRegistry.swift) y ajoute les fournisseurs déclarés.
+enum BuiltinProvider: String, CaseIterable, Sendable {
     case claude, codex, copilot, kiro, antigravity, mistral
-
-    var id: String { rawValue }
 
     var name: String {
         switch self {
