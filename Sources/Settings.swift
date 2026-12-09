@@ -170,6 +170,9 @@ private struct DisplaySettings: View {
     @ObservedObject var panel: PanelModel
 
     var body: some View {
+        Card {
+            Toggle("Compact", isOn: $panel.compact).toggleStyle(.switch)
+        }
         Text("Onglet Essentiel").font(.headline)
         Card {
             if accounts.monitored.isEmpty {

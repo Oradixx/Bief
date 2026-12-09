@@ -39,6 +39,7 @@ struct PanelCardContext: Equatable {
     /// Image destinée à être partagée (« Copier une image du panneau ») : la carte se masque, ou cache ses montants et ses
     /// données personnelles, comme le font les cartes de l’application.
     let shared: Bool
+    var compact = false
 }
 
 /// Volet ajouté à la fenêtre des réglages.

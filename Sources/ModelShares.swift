@@ -524,6 +524,7 @@ struct SharesCard: View {
     @ObservedObject var model: SharesModel
     /// Rendu destiné à être partagé : sans montant.
     var shared = false
+    var compact = false
 
     /// Le coût au prix de l’API, ou `nil` : rien à montrer, ou image partagée (jamais de montant).
     static func showsCost(_ shares: ModelShares?, shared: Bool) -> Bool {
@@ -534,7 +535,7 @@ struct SharesCard: View {
     var body: some View {
         // Période changée : l’ancien résultat n’est pas montré sous le nouveau titre.
         let shares = model.shares.flatMap { $0.days == model.days ? $0 : nil }
-        Card {
+        Card(compact: compact) {
             HStack {
                 Label("Répartition · \(ShareFormat.days(model.days))", systemImage: "chart.pie").font(.headline)
                 Spacer(minLength: 4)
@@ -549,7 +550,7 @@ struct SharesCard: View {
                 Text(shares == nil ? "Calcul en cours…" : "Aucun token compté sur \(ShareFormat.days(model.days))")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if let shares, Self.showsCost(shares, shared: shared) {
+            if !compact, let shares, Self.showsCost(shares, shared: shared) {
                 Text("Claude au prix de l’API : ≈ \(ShareFormat.dollars(shares.claudeCost))")
                     .font(.caption).monospacedDigit()
                     .help("Estimation au prix public du \(ClaudePrices.date), lectures de cache comprises. Un abonnement ne "

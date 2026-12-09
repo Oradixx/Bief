@@ -113,6 +113,20 @@ enum Forecast {
         return "\(quota.title) expire \(when) : \(Int((100 - used).rounded())) % encore utilisables"
     }
 
+    static func countdown(to reset: Date, now: Date) -> String {
+        guard reset > now else { return "réinit." }
+        let minutes = Int(reset.timeIntervalSince(now) / 60)
+        let hours = minutes / 60
+        let days = hours / 24
+        if hours == 0 { return "\(minutes) min" }
+        if days == 0 {
+            let rest = minutes % 60
+            return rest == 0 ? "\(hours) h" : "\(hours) h \(String(format: "%02d", rest))"
+        }
+        let rest = hours % 24
+        return rest == 0 || days >= 7 ? "\(days) j" : "\(days) j \(rest) h"
+    }
+
     /// Texte de l’info-bulle d’un quota.
     static func help(_ analysis: Analysis, message: String?) -> String {
         var lines: [String] = []
@@ -134,6 +148,7 @@ func usageColor(_ used: Double) -> Color { used < 50 ? .green : used < 80 ? .ora
 struct QuotaBar: View {
     let used: Double  // de 0 à 100
     var mark: Double? = nil  // de 0 à 1
+    var height: CGFloat = 6
 
     var body: some View {
         GeometryReader { proxy in
@@ -143,35 +158,84 @@ struct QuotaBar: View {
                     Capsule().fill(usageColor(used)).frame(width: max(6, proxy.size.width * min(used, 100) / 100))
                 }
                 if let mark {
-                    RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.75)).frame(width: 2, height: 10)
+                    RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.75)).frame(width: 2, height: height + 4)
                         .offset(x: min(max(0, proxy.size.width * mark - 1), proxy.size.width - 2))
                 }
             }
         }
-        .frame(height: 6)
+        .frame(height: height)
     }
 }
 
 struct QuotaRow: View {
     let quota: Quota
+    var compact = false
 
     var body: some View {
         let now = Date()
         let analysis = Forecast.analyze(quota, now: now)
         let message = Forecast.message(analysis.projection, now: now)
-        let used = analysis.used
+        if compact {
+            compactRow(analysis, message: message, now: now)
+        } else {
+            detailedRow(analysis, message: message, now: now)
+        }
+    }
+
+    private func compactRow(_ analysis: Forecast.Analysis, message: (text: String, warn: Bool)?, now: Date) -> some View {
+        let expiry = Forecast.expiry(quota, now: now)
+        let forecast = Forecast.help(analysis, message: message?.text)
+        let help = [quota.title, quota.detail, resetText(now: now), forecast, expiry, analysis.useItOrLoseIt]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+        return HStack(spacing: 6) {
+            Text(quota.title).lineLimit(1).layoutPriority(1)
+            if let used = analysis.used {
+                QuotaBar(used: used, mark: analysis.paceMark, height: 4)
+                    .frame(minWidth: 24).accessibilityHidden(true)
+            } else {
+                Spacer(minLength: 0)
+            }
+            amount(analysis.used).fontWeight(.semibold).lineLimit(1).fixedSize()
+            if let reset = quota.reset {
+                Text(Forecast.countdown(to: reset, now: now))
+                    .font(.caption2).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+            }
+            if message != nil || expiry != nil || analysis.useItOrLoseIt != nil {
+                let warning = message?.warn == true || expiry != nil
+                Image(systemName: warning ? "exclamationmark.triangle" : "info.circle")
+                    .font(.caption2).foregroundStyle(warning ? Color.orange : Color.secondary)
+                    .accessibilityLabel(help)
+            }
+        }
+        .font(.caption)
+        .contentShape(Rectangle())
+        .help(help)
+    }
+
+    @ViewBuilder private func amount(_ used: Double?) -> some View {
+        if let value = quota.value {
+            Text(value).monospacedDigit()
+        } else if let used {
+            Text(used / 100, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+        }
+    }
+
+    private func resetText(now: Date) -> String? {
+        quota.reset.map { reset in
+            reset <= now ? "Renouvelé depuis le relevé"
+                : "Renouvellement \(reset.formatted(date: .abbreviated, time: .shortened))"
+        }
+    }
+
+    private func detailedRow(_ analysis: Forecast.Analysis, message: (text: String, warn: Bool)?, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(quota.title)
                     Spacer()
-                    if let value = quota.value {
-                        Text(value).monospacedDigit()
-                    } else if let used {
-                        Text(used / 100, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-                    }
+                    amount(analysis.used)
                 }
-                if let used {
+                if let used = analysis.used {
                     QuotaBar(used: used, mark: analysis.paceMark)
                         .accessibilityElement()
                         .accessibilityLabel(quota.title)
@@ -180,9 +244,8 @@ struct QuotaRow: View {
                 if let detail = quota.detail {
                     Text(detail).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                if let reset = quota.reset {
-                    Text(reset <= now ? "Renouvelé depuis le relevé"
-                         : "Renouvellement \(reset.formatted(date: .abbreviated, time: .shortened))")
+                if let text = resetText(now: now) {
+                    Text(text)
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }

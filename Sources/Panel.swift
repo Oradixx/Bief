@@ -8,10 +8,11 @@ enum PanelTab: Int, CaseIterable {
     var name: String { self == .essential ? "Essentiel" : "Abonnements" }
 }
 
-/// Réglages « tab » (onglet affiché) et « showMacStatus » (mémoire et température, affichées par défaut).
+/// Préférences d’affichage du panneau et état du Mac.
 @MainActor
 final class PanelModel: ObservableObject {
     @Published var tab: PanelTab { didSet { defaults.set(tab.rawValue, forKey: "tab") } }
+    @Published var compact: Bool { didSet { defaults.set(compact, forKey: "compactPanel") } }
     @Published var showMacStatus: Bool { didSet { defaults.set(showMacStatus, forKey: "showMacStatus") } }
     @Published private(set) var mac: MacStatus
     @Published var copied = false  // image du panneau copiée, signalée quelques secondes
@@ -25,6 +26,7 @@ final class PanelModel: ObservableObject {
         self.closedApps = closedApps()
         self.defaults = defaults
         tab = PanelTab(rawValue: defaults.integer(forKey: "tab")) ?? .essential
+        compact = defaults.bool(forKey: "compactPanel")
         showMacStatus = defaults.object(forKey: "showMacStatus") as? Bool ?? true
         self.mac = mac
     }
@@ -48,23 +50,25 @@ struct QuotasPanel: View {
     var shared = false
     var contentHeightLimit = PanelLayout.contentLimit(visibleHeight: 750)
 
+    private var spacing: CGFloat { panel.compact ? PanelLayout.compactSpacing : PanelLayout.spacing }
+
     var body: some View {
         let sections = accounts.sections
         let providers = panel.tab == .essential ? sections.essential : sections.others
         Group {
             if shared {
-                VStack(alignment: .leading, spacing: PanelLayout.spacing) {
+                VStack(alignment: .leading, spacing: spacing) {
                     heading(providers)
                     tabContent(providers)
                     if panel.tab == .essential && panel.showMacStatus { MacStatusLine(status: panel.mac) }
                 }
                 .padding(PanelLayout.padding)
             } else {
-                PanelLayout(heightLimit: contentHeightLimit) {
+                PanelLayout(heightLimit: contentHeightLimit, compact: panel.compact) {
                     heading(providers)
                     ScrollView { tabContent(providers) }
                     // L’alerte de chaleur ou de mémoire et les lanceurs restent visibles pendant le défilement.
-                    VStack(alignment: .leading, spacing: PanelLayout.spacing) {
+                    VStack(alignment: .leading, spacing: spacing) {
                         if panel.tab == .essential && panel.showMacStatus { MacStatusLine(status: panel.mac) }
                         if !panel.closedApps.isEmpty { LaunchersRow(apps: panel.closedApps, opened: panel.refresh) }
                     }
@@ -72,11 +76,11 @@ struct QuotasPanel: View {
                 .clipped()
             }
         }
-        .frame(width: PanelLayout.width)
+        .frame(width: panel.compact ? PanelLayout.compactWidth : PanelLayout.width)
     }
 
     private func heading(_ providers: [Provider]) -> some View {
-        VStack(alignment: .leading, spacing: PanelLayout.spacing) {
+        VStack(alignment: .leading, spacing: spacing) {
             header(providers)
             CapsulePicker(options: PanelTab.allCases.map { (value: $0, label: $0.name) }, selection: $panel.tab, wide: true)
         }
@@ -87,7 +91,7 @@ struct QuotasPanel: View {
             Text(AppIdentity.name).font(.headline)
             if panel.copied && !shared {
                 Label("Image copiée", systemImage: "checkmark").font(.caption).foregroundStyle(.green)
-            } else if let age = accounts.readingAge(of: providers, now: Date()) {
+            } else if !panel.compact, let age = accounts.readingAge(of: providers, now: Date()) {
                 Text(age.text).font(.caption).foregroundStyle(age.old ? Color.orange : Color.secondary).lineLimit(1)
             }
             Spacer()
@@ -98,6 +102,7 @@ struct QuotasPanel: View {
                     Picker("Style de la barre", selection: $barStyle) {
                         ForEach(BarStyle.allCases) { Text($0.name).tag($0) }
                     }
+                    Toggle("Compact", isOn: $panel.compact)
                     Button("Copier une image du panneau") { DispatchQueue.main.async { copyPicture() } }
                     Divider()
                     Button("Quitter \(AppIdentity.name)") { ExtensionSlots.quit() }
@@ -108,7 +113,7 @@ struct QuotasPanel: View {
     }
 
     private func tabContent(_ providers: [Provider]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: spacing) {
             switch panel.tab {
             case .essential: essential(providers)
             case .subscriptions: subscriptions(providers)
@@ -132,17 +137,17 @@ struct QuotasPanel: View {
         }
         ForEach(providers) { card($0) }
         ForEach(ExtensionSlots.panelCards.indices, id: \.self) {
-            ExtensionSlots.panelCards[$0](PanelCardContext(shared: shared))
+            ExtensionSlots.panelCards[$0](PanelCardContext(shared: shared, compact: panel.compact))
         }
-        if shares.shown { SharesCard(model: shares, shared: shared) }
+        if shares.shown { SharesCard(model: shares, shared: shared, compact: panel.compact) }
     }
 
     @ViewBuilder private func subscriptions(_ others: [Provider]) -> some View {
         let now = Date()
         let unused = others.filter { accounts.isUnused($0, now: now) }
-        if !shared { BudgetCard(budget: budget, open: open) }  // montants : jamais dans l’image partagée
+        if !shared && !panel.compact { BudgetCard(budget: budget, open: open) }  // montants : jamais dans l’image partagée
         ForEach(others.filter { !unused.contains($0) }) { card($0) }
-        if !unused.isEmpty { UnusedCard(providers: unused, accounts: accounts) }
+        if !unused.isEmpty { UnusedCard(providers: unused, accounts: accounts, compact: panel.compact) }
         if others.isEmpty {
             Text(accounts.monitored.isEmpty ? "Aucun fournisseur suivi."
                  : "Tous tes fournisseurs affichés sont dans Essentiel (Réglages → Affichage).")
@@ -151,7 +156,7 @@ struct QuotasPanel: View {
     }
 
     private func card(_ p: Provider) -> some View {
-        Card {
+        Card(compact: panel.compact) {
             HStack {
                 ProviderLogo(provider: p, size: 18)
                 Text(p.name).font(.headline)
@@ -164,18 +169,22 @@ struct QuotasPanel: View {
                         .help("En faire le fournisseur principal, affiché dans la barre")
                 }
             }
-            Text(accounts.status(p)).foregroundStyle(.secondary).font(.caption)
+            if !panel.compact || accounts.readings[p] == nil || !accounts.isReady(p) {
+                Text(accounts.status(p)).foregroundStyle(.secondary).font(.caption)
+            }
             if let sample = accounts.readings[p] {
-                ForEach(sample.value.limits) { QuotaRow(quota: $0) }
+                ForEach(sample.value.limits) { QuotaRow(quota: $0, compact: panel.compact) }
                 if sample.value.limits.isEmpty { Text("Ce client ne fournit aucun quota chiffré.").font(.caption) }
-                Text("Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption2).foregroundStyle(.secondary)
+                if !panel.compact {
+                    Text("Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
             }
             if !shared {
                 if case .signedOut = accounts.states[p], accounts.canConnect(p) {
                     Button("Se connecter…") { open(.providers) }
                 }
-                HistoryDisclosure(provider: p, budget: budget, open: open)
+                if !panel.compact { HistoryDisclosure(provider: p, budget: budget, open: open) }
             }
         }
     }
@@ -185,17 +194,18 @@ struct QuotasPanel: View {
 struct UnusedCard: View {
     let providers: [Provider]
     @ObservedObject var accounts: Accounts
+    var compact = false
 
     var body: some View {
         let now = Date()
-        Card {
+        Card(compact: compact) {
             Label("Inutilisés", systemImage: "moon.zzz").font(.headline)
             ForEach(providers) { p in
                 let sample = accounts.readings[p]
                 HStack(spacing: 7) {
                     ProviderLogo(provider: p, size: 14).foregroundStyle(.secondary)
                     Text(p.name).lineLimit(1)
-                    if let plan = sample?.value.plan { Text(plan).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                    if !compact, let plan = sample?.value.plan { Text(plan).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                     Spacer(minLength: 6)
                     Text("0 %").fontWeight(.semibold).monospacedDigit().foregroundStyle(usageColor(0))
                     if let reset = sample?.value.limits.compactMap(\.reset).filter({ $0 > now }).min() {

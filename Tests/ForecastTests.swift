@@ -150,6 +150,12 @@ enum ForecastTests {
         let halfway = date("2027-02-15T00:00:00Z")
         expect(Forecast.analyze(delayed, now: halfway, calendar: losAngeles).paceMark == 0.5, "repère du mois indépendant du fuseau")
 
+        let instant = Date(timeIntervalSince1970: 1_900_000_000)
+        for (minutes, expected) in [(0, "réinit."), (45, "45 min"), (247, "4 h 07"), (3_180, "2 j 5 h"), (10_140, "7 j")] {
+            expect(Forecast.countdown(to: instant.addingTimeInterval(Double(minutes * 60)), now: instant) == expected,
+                   "renouvellement compact : \(expected)")
+        }
+
         print(failures == 0 ? "Forecast : tous les tests passent" : "Forecast : \(failures) échec(s)")
         exit(failures == 0 ? 0 : 1)
     }

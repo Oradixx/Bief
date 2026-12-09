@@ -222,7 +222,7 @@ final class Accounts: ObservableObject {
         }
     }
 
-    private func isReady(_ p: Provider) -> Bool {
+    func isReady(_ p: Provider) -> Bool {
         if case .ready = states[p] { true } else { false }
     }
 

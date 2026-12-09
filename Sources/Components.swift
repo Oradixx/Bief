@@ -3,11 +3,13 @@
 import SwiftUI
 
 struct Card<Content: View>: View {
+    var compact = false
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) { content }
-            .padding(10)
+        VStack(alignment: .leading, spacing: compact ? 5 : 8) { content }
+            .padding(.horizontal, 10)
+            .padding(.vertical, compact ? 8 : 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 9).fill(Color.secondary.opacity(0.09)))
     }

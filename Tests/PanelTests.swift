@@ -257,6 +257,9 @@ enum PanelTests {
         expect(launcherModel.closedApps.isEmpty, "bouton retiré une fois l’application lancée")
 
         let panel = PanelModel(defaults: defaults)
+        expect(!panel.compact && defaults.object(forKey: "compactPanel") == nil, "affichage détaillé par défaut")
+        panel.compact = true
+        expect(PanelModel(defaults: defaults).compact, "choix Compact conservé")
         expect(panel.tab == .essential && panel.showMacStatus, "valeurs par défaut du panneau")
         panel.tab = .subscriptions
         panel.showMacStatus = false
