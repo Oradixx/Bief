@@ -123,9 +123,9 @@ final class Accounts: ObservableObject {
     }
 
     func status(_ p: Provider) -> String {
-        guard clients[p] != nil else { return p.unavailableStatus }
+        guard let client = clients[p] else { return p.unavailableStatus }
         switch states[p] ?? .idle {
-        case .idle: return p.builtin == nil ? "Source détectée" : "Client détecté"
+        case .idle: return p.builtin == nil || !p.isClient(client) ? "Source détectée" : "Client détecté"
         case .loading: return "Lecture du quota…"
         case .ready: return readings[p]?.value.plan ?? "Session reconnue"
         case .signedOut: return "Connexion requise"
@@ -148,6 +148,11 @@ final class Accounts: ObservableObject {
         for p in pending where enabled.contains(p) { refresh(p) }
     }
 
+    /// La connexion d’un fournisseur intégré passe par son client : la source d’un complément ne suffit pas.
+    func canConnect(_ p: Provider) -> Bool {
+        p.canConnect && clients[p].map(p.isClient) != false
+    }
+
     func connect(_ p: Provider) {
         if p.builtin == nil {
             guard p.canConnect else { return }
@@ -155,7 +160,7 @@ final class Accounts: ObservableObject {
             p.runConnect()
             return
         }
-        guard let client = clients[p], let command = p.loginCommand.first else { return }
+        guard let client = clients[p], p.isClient(client), let command = p.loginCommand.first else { return }
         let login = command == client.lastPathComponent ? client : client.deletingLastPathComponent().appendingPathComponent(command)
         guard FileManager.default.isExecutableFile(atPath: login.path) else {
             actionError = "Le client de connexion \(command) est introuvable à côté de \(client.lastPathComponent)."

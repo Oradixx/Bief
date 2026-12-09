@@ -13,6 +13,59 @@ enum ExtensionsTests {
         print("OK · identité par défaut, emplacements vides")
         try await registry()
         print("OK · fournisseur déclaré : réglages, relevé, journal, relance, déconnexion, connexion, indisponibilité")
+        try await supplement()
+        print("OK · complément d’un fournisseur intégré : source seule, secours, fusion, sans complément inchangé")
+    }
+
+    // Aucun client réel n’est lancé : un chemin choisi invalide vaut client absent, un script factice vaut client présent.
+    static func supplement() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Bief-complement-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        let suite = dir.lastPathComponent
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: dir) }
+        let gh = dir.appendingPathComponent("gh"), source = dir.appendingPathComponent("source")
+        let absent = dir.appendingPathComponent("absent/gh").path
+        let response = #"{"access_type_sku":"free","quota_snapshots":{"premium_interactions":{"unlimited":false,"entitlement":100,"quota_remaining":88}}}"#
+        try ("#!/bin/sh\necho '" + response + "'\n").write(to: gh, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: gh.path)
+
+        let copilot = Provider.copilot
+        precondition(copilot.executable(customPath: absent) == nil && copilot.isClient(source))
+        let extra = Quota(id: "extra", title: "Mois", used: 77, reset: nil, weekly: false)
+        let supplement = ProviderSupplement(locate: { source }, resolve: { official, found in
+            precondition(found == source)
+            guard case .available(let reading) = official else {
+                return .available(Reading(plan: official == nil ? "Secours sans client" : "Secours", limits: [extra]))
+            }
+            return .available(Reading(plan: reading.plan, limits: reading.limits + [extra]))
+        })
+        precondition(ProviderRegistry.supplement(.copilot, with: supplement))
+        precondition(Provider.allCases.filter { $0.rawValue == "copilot" }.count == 1)
+
+        precondition(copilot.executable(customPath: gh.path) == gh && copilot.isClient(gh))
+        precondition(copilot.executable(customPath: absent) == source && !copilot.isClient(source))
+        guard case .available(let merged) = copilot.probe(at: gh) else { preconditionFailure("fusion") }
+        precondition(merged.plan == "Free" && merged.limits.map(\.used) == [12, 77])
+        precondition(copilot.probe(at: gh, timeout: 20) == .available(merged))
+        guard case .available(let alone) = copilot.probe(at: source) else { preconditionFailure("source seule") }
+        precondition(alone.plan == "Secours sans client")
+        try "#!/bin/sh\nexit 1\n".write(to: gh, atomically: false, encoding: .utf8)
+        guard case .available(let fallback) = copilot.probe(at: gh) else { preconditionFailure("secours") }
+        precondition(fallback.plan == "Secours")
+
+        let accounts = Accounts(defaults: defaults, journal: UsageJournal(directory: dir),
+                                locate: { p, _ in p == .copilot ? p.executable(customPath: absent) : nil })
+        precondition(accounts.status(copilot) == "Source détectée" && !accounts.canConnect(copilot))
+        accounts.follow(copilot)
+        try await wait { accounts.readings[copilot] != nil }
+        precondition(accounts.currentQuota?.used == 77 && accounts.status(copilot) == "Secours sans client")
+        accounts.connect(copilot)  // sans client : ni Terminal ni erreur
+        precondition(accounts.actionError == nil)
+
+        // Un fournisseur sans complément ne change pas.
+        precondition(Provider.kiro.executable(customPath: absent) == nil && Provider.kiro.isClient(source))
+        precondition(Provider.kiro.probe(at: source) == BuiltinProvider.kiro.probe(at: source))
     }
 
     final class Fake: @unchecked Sendable {

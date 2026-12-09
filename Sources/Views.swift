@@ -83,9 +83,9 @@ struct ConnectionsView: View {
             } else {
                 switch accounts.states[p] ?? .idle {
                 case .signedOut:
-                    if p.canConnect { Button("Se connecter…") { accounts.connect(p) } }
+                    if accounts.canConnect(p) { Button("Se connecter…") { accounts.connect(p) } }
                 case .failed:
-                    if p.canConnect { Button("Se connecter…") { accounts.connect(p) } }
+                    if accounts.canConnect(p) { Button("Se connecter…") { accounts.connect(p) } }
                     Button { accounts.refresh(p) } label: { Image(systemName: "arrow.clockwise") }
                         .help("Réessayer le relevé").accessibilityLabel("Réessayer le relevé")
                 case .idle:
@@ -100,7 +100,7 @@ struct ConnectionsView: View {
             }
             Menu {
                 if accounts.clients[p] != nil {
-                    if p.canConnect { Button("Se connecter avec le client…") { accounts.connect(p) } }
+                    if accounts.canConnect(p) { Button("Se connecter avec le client…") { accounts.connect(p) } }
                     if accounts.enabled.contains(p) {
                         Button("Vérifier la connexion") { accounts.refresh(p) }
                         Button("Afficher dans la barre") { accounts.select(p) }
@@ -190,7 +190,7 @@ struct QuotasPanel: View {
                                     Text("Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))")
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }
-                                if case .signedOut = accounts.states[p], p.canConnect {
+                                if case .signedOut = accounts.states[p], accounts.canConnect(p) {
                                     Button("Se connecter…", action: configure)
                                 }
                                 HistoryBudget(provider: p, journal: accounts.journal)

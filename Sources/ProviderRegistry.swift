@@ -27,10 +27,20 @@ struct ProviderDefinition: Sendable {
     let probe: @Sendable (URL) -> ProbeResult
 }
 
+/// Complète un fournisseur intégré, sans le remplacer : autre source du quota, secours ou limites en plus.
+struct ProviderSupplement: Sendable {
+    /// Source disponible même sans client officiel ; `nil` : aucune. Même contrat que `ProviderDefinition.locate`.
+    var locate: @Sendable () -> URL? = { nil }
+    /// `official` : réponse du client officiel, `nil` s’il est absent. Typiquement : secours sur `.failed` ou `nil`,
+    /// fusion des limites sur `.available`. Mêmes règles que `ProviderDefinition.probe`.
+    let resolve: @Sendable (_ official: ProbeResult?, _ source: URL?) -> ProbeResult
+}
+
 enum ProviderRegistry {
     private final class Store: @unchecked Sendable {
         let lock = NSLock()
         var definitions: [ProviderDefinition] = []
+        var supplements: [BuiltinProvider: ProviderSupplement] = [:]
     }
 
     private static let store = Store()
@@ -51,6 +61,22 @@ enum ProviderRegistry {
         store.lock.lock()
         defer { store.lock.unlock() }
         return store.definitions
+    }
+
+    /// À appeler au démarrage. Un seul complément par fournisseur intégré : les suivants sont refusés.
+    @discardableResult
+    static func supplement(_ provider: BuiltinProvider, with supplement: ProviderSupplement) -> Bool {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        guard store.supplements[provider] == nil else { return false }
+        store.supplements[provider] = supplement
+        return true
+    }
+
+    static func supplement(for provider: BuiltinProvider) -> ProviderSupplement? {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        return store.supplements[provider]
     }
 }
 
@@ -159,16 +185,33 @@ struct Provider: Hashable, Identifiable, Sendable {
             .flatMap(NSImage.init(contentsOf:))
     }
 
+    /// Client officiel d’un fournisseur intégré, à défaut la source de son complément.
     func executable(customPath: String? = nil) -> URL? {
         switch kind {
-        case .builtin(let provider): provider.executable(customPath: customPath)
+        case .builtin(let provider):
+            provider.executable(customPath: customPath) ?? ProviderRegistry.supplement(for: provider)?.locate()
         case .added(let definition): definition.locate()
         }
     }
 
+    /// Faux seulement quand l’adresse d’un fournisseur intégré complété n’est pas son exécutable officiel : on ne la lance
+    /// pas et on n’y propose pas de connexion.
+    func isClient(_ url: URL) -> Bool {
+        guard let builtin, ProviderRegistry.supplement(for: builtin) != nil else { return true }
+        var directory: ObjCBool = false
+        return url.lastPathComponent == builtin.executableName
+            && FileManager.default.fileExists(atPath: url.path, isDirectory: &directory) && !directory.boolValue
+            && FileManager.default.isExecutableFile(atPath: url.path)
+    }
+
+    private func probe(_ provider: BuiltinProvider, at url: URL, official: () -> ProbeResult) -> ProbeResult {
+        guard let supplement = ProviderRegistry.supplement(for: provider) else { return official() }
+        return supplement.resolve(isClient(url) ? official() : nil, supplement.locate())
+    }
+
     func probe(at executable: URL) -> ProbeResult {
         switch kind {
-        case .builtin(let provider): provider.probe(at: executable)
+        case .builtin(let provider): probe(provider, at: executable) { provider.probe(at: executable) }
         case .added(let definition): definition.probe(executable)
         }
     }
@@ -176,7 +219,8 @@ struct Provider: Hashable, Identifiable, Sendable {
     /// Le délai ne vaut que pour les fournisseurs intégrés : une sonde déclarée borne elle-même sa durée.
     func probe(at executable: URL, timeout: TimeInterval) -> ProbeResult {
         switch kind {
-        case .builtin(let provider): provider.probe(at: executable, timeout: timeout)
+        case .builtin(let provider):
+            probe(provider, at: executable) { provider.probe(at: executable, timeout: timeout) }
         case .added(let definition): definition.probe(executable)
         }
     }
