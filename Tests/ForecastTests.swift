@@ -101,6 +101,33 @@ enum ForecastTests {
         expect(Forecast.useItOrLoseIt(week(30, left: 2 * day), now: now, calendar: calendar) == nil, "pas avant la dernière journée")
         expect(Forecast.useItOrLoseIt(hours(10, left: 3600), now: now, calendar: calendar) == nil, "jamais pour 5 heures")
 
+        // Mois d’un fournisseur en UTC : même durée quel que soit le fuseau du Mac, changements d’heure compris.
+        let utc = TimeZone(identifier: "UTC")
+        let months: [(reset: String, days: Int)] = [("2027-03-01T00:00:00Z", 28), ("2027-04-01T00:00:00Z", 31),
+                                                    ("2027-11-01T00:00:00Z", 31), ("2028-03-01T00:00:00Z", 29),
+                                                    ("2027-01-01T00:00:00Z", 31), ("2027-03-14T00:00:00Z", 28)]
+        for zone in ["UTC", "America/Los_Angeles", "Europe/Paris", "Pacific/Auckland", "Asia/Kolkata", "Pacific/Kiritimati",
+                     "America/St_Johns"] {
+            var local = Calendar(identifier: .gregorian)
+            local.timeZone = TimeZone(identifier: zone)!
+            for month in months {
+                let quota = Quota(id: "m", title: "Mois", used: 1, reset: date(month.reset), weekly: false, window: .month,
+                                  timeZone: utc)
+                let span = Forecast.period(quota, calendar: local)?.span
+                expect(span == Double(month.days) * day, "mois \(month.reset) vu depuis \(zone) : \(String(describing: span))")
+            }
+        }
+        var losAngeles = Calendar(identifier: .gregorian)
+        losAngeles.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        // Sans fuseau du fournisseur (une date sans heure lue sur le Mac), le mois se compte dans le fuseau du Mac.
+        let localReset = losAngeles.date(from: DateComponents(year: 2027, month: 3, day: 1))!
+        expect(Forecast.period(Quota(id: "m", title: "Mois", used: 1, reset: localReset, weekly: false, window: .month),
+                               calendar: losAngeles)?.span == 28 * day, "mois lu dans le fuseau du Mac")
+        let delayed = Quota(id: "m", title: "Mois", used: 14, reset: date("2027-03-01T00:00:00Z"), weekly: false, window: .month,
+                            timeZone: utc)
+        let halfway = date("2027-02-15T00:00:00Z")
+        expect(Forecast.paceMark(delayed, now: halfway, calendar: losAngeles) == 0.5, "repère du mois indépendant du fuseau")
+
         print(failures == 0 ? "Forecast : tous les tests passent" : "Forecast : \(failures) échec(s)")
         exit(failures == 0 ? 0 : 1)
     }

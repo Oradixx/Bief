@@ -22,6 +22,8 @@ struct Quota: Identifiable, Equatable, Sendable {
     var detail: String? = nil
     /// Jours restants au moment du relevé, pour des crédits qui expirent.
     var expiresIn: Int? = nil
+    /// Fuseau dans lequel le fournisseur compte ses mois (UTC pour une date donnée en UTC) ; `nil` : celui du Mac.
+    var timeZone: TimeZone? = nil
 }
 
 extension Quota {
@@ -290,7 +292,9 @@ func copilotReading(_ text: String) -> ProbeResult {
     let plan = sku.contains("educational") ? "Student" : sku.contains("free") ? "Free" : planName(object["copilot_plan"])
     let snapshots = object["quota_snapshots"] as? [String: Any]
     guard plan != nil || snapshots != nil else { return .failed("Format du quota Copilot non reconnu.") }
-    let reset = isoDate(object["quota_reset_date_utc"]) ?? dayDate(object["quota_reset_date"])
+    let utcReset = isoDate(object["quota_reset_date_utc"])
+    let reset = utcReset ?? dayDate(object["quota_reset_date"])
+    let zone = utcReset == nil ? nil : TimeZone(identifier: "UTC")  // un jour sans fuseau suit le Mac
     let titles = ["premium_interactions": "Requêtes premium · mois", "chat": "Chat · mois",
                   "completions": "Complétions · mois"]
     var limits: [Quota] = []
@@ -299,7 +303,7 @@ func copilotReading(_ text: String) -> ProbeResult {
               let total = number(quota["entitlement"]), total > 0,
               let left = number(quota["quota_remaining"]) ?? number(quota["remaining"]) else { continue }
         limits.append(Quota(id: id, title: titles[id] ?? "\(id) · mois", used: clamp((total - left) / total * 100),
-                            reset: reset, weekly: false, window: .month))
+                            reset: reset, weekly: false, window: .month, timeZone: zone))
     }
     return .available(Reading(plan: plan, limits: limits))
 }
@@ -436,8 +440,9 @@ func mistralReading(_ result: [String: Any]) -> ProbeResult {
     }
     var limits: [Quota] = []
     if let budget = account["budget"] as? [String: Any], let used = percent(budget["usagePercentage"]) {
-        limits.append(Quota(id: "monthly", title: "Mois", used: used, reset: isoDate(budget["resetAt"]), weekly: false,
-                            window: .month))
+        let reset = isoDate(budget["resetAt"])
+        limits.append(Quota(id: "monthly", title: "Mois", used: used, reset: reset, weekly: false, window: .month,
+                            timeZone: reset == nil ? nil : TimeZone(identifier: "UTC")))
     }
     return .available(Reading(plan: plan, limits: limits))
 }

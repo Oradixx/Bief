@@ -131,6 +131,10 @@ struct ProvidersTests {
         check(value?.plan == "Individual" && value?.limits.map(\.used) == [25], "Copilot")
         check(value?.limits.first?.reset != nil, "date Copilot")
         check(value?.limits.first?.window == .month, "mois Copilot")
+        check(value?.limits.first?.timeZone == nil, "date Copilot sans heure : fuseau du Mac")
+        let utcBody = #"{"copilot_plan":"individual","quota_reset_date_utc":"2030-02-01T00:00:00.000Z","quota_snapshots":{"premium_interactions":{"unlimited":false,"entitlement":300,"quota_remaining":225}}}"#
+        let utcValue = reading(Provider.copilot.probe(at: client("gh", "printf '%s' '\(utcBody)'"), timeout: 10))
+        check(utcValue?.limits.first?.timeZone == TimeZone(identifier: "UTC"), "mois Copilot compté en UTC")
         check(Provider.copilot.probe(at: client("gh", "echo 'please run: gh auth login' >&2; exit 4"), timeout: 10) == .signedOut,
               "Copilot déconnecté")
         check(failed(Provider.copilot.probe(at: client("gh", "echo 'error connecting' >&2; exit 1"), timeout: 10)),
@@ -199,6 +203,7 @@ struct ProvidersTests {
         let value = reading(Provider.mistral.probe(at: fake(open: open, account: ready), timeout: 10))
         check(value?.plan == "Pro" && value?.limits.map(\.used) == [33], "Vibe")
         check(value?.limits.first?.window == .month, "mois Vibe")
+        check(value?.limits.first?.timeZone == TimeZone(identifier: "UTC"), "mois Vibe compté en UTC")
         let refused = #"{"id":2,"error":{"code":"unauthorized","message":"clé absente"}}"#
         check(Provider.mistral.probe(at: fake(open: refused, account: ready), timeout: 10) == .signedOut, "Vibe sans clé")
         check(Provider.mistral.probe(at: fake(open: open, account: #"{"status":"missing_key"}"#), timeout: 10) == .signedOut,

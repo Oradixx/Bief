@@ -21,7 +21,10 @@ enum Forecast {
         switch quota.window {
         case .duration(let seconds): span = seconds
         case .month:
-            guard let start = calendar.date(byAdding: .month, value: -1, to: end) else { return nil }
+            // Le mois se compte dans le fuseau du fournisseur, non dans celui du Mac.
+            var provider = calendar
+            if let zone = quota.timeZone { provider.timeZone = zone }
+            guard let start = provider.date(byAdding: .month, value: -1, to: end) else { return nil }
             span = end.timeIntervalSince(start)
         case nil:
             guard quota.weekly else { return nil }
