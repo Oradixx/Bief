@@ -206,12 +206,18 @@ private struct BarSettings: View {
     @ObservedObject var accounts: Accounts
 
     var body: some View {
-        Text("Limite affichée").font(.headline)
+        Text("Limites affichées").font(.headline)
+        Text("Jusqu’à \(BarMetrics.maximum) jauges côte à côte. Le mode automatique montre les limites qui risquent de s’épuiser.")
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Card {
-            Picker("Limite affichée", selection: $accounts.barSource) {
-                ForEach(BarSource.allCases) { Text($0.name).tag($0) }
+            ForEach(accounts.barOptions, id: \.id) { option in
+                let on = accounts.barMetrics.contains(option.id)
+                Toggle(isOn: Binding(get: { on }, set: { if $0 != on { accounts.toggleBarMetric(option.id) } })) {
+                    Text(option.name).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.checkbox)
+                .disabled(!on && accounts.barMetrics.count >= BarMetrics.maximum && option.id != BarMetrics.automatic)
             }
-            .pickerStyle(.radioGroup).labelsHidden()
         }
         Text("Apparence").font(.headline)
         Card {
@@ -223,10 +229,14 @@ private struct BarSettings: View {
         }
     }
 
-    // Exemple fixe, rendu comme dans la barre : image modèle, teintée selon l'apparence.
+    // Les jauges actuelles, à défaut un exemple, rendus comme dans la barre : image modèle, teintée selon l'apparence.
     private var preview: NSImage? {
-        let quota = Quota(id: "apercu", title: "5 heures", used: 62, reset: nil, weekly: false)
-        let renderer = ImageRenderer(content: StatusGauge(provider: accounts.primary ?? .claude, quota: quota, style: barStyle))
+        var gauges = accounts.barGauges
+        if gauges.isEmpty {
+            gauges = [BarGauge(provider: accounts.primary ?? .claude,
+                               quota: Quota(id: "apercu", title: "5 heures", used: 62, reset: nil, weekly: false))]
+        }
+        let renderer = ImageRenderer(content: BarGauges(gauges: gauges, style: barStyle))
         renderer.scale = 2
         let image = renderer.nsImage
         image?.isTemplate = true

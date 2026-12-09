@@ -41,6 +41,24 @@ enum PanelTests {
         expect(!Essentials.isUnused(.claude, reading(0), now: now), "Claude garde sa carte")
         expect(!Essentials.isUnused(.kiro, Reading(plan: "Pro", limits: []), now: now), "sans limite chiffrée")
 
+        // Mode automatique : le risque est l’usage prévu au renouvellement.
+        func gauge(_ provider: Provider, _ id: String, _ used: Double, left: TimeInterval? = nil) -> BarGauge {
+            BarGauge(provider: provider, quota: Quota(id: id, title: id, used: used, reset: left.map(now.addingTimeInterval),
+                                                      weekly: false, window: left.map { _ in .duration(18_000) }))
+        }
+        func auto(_ candidates: [BarGauge]) -> [String] {
+            BarMetrics.pick(["auto"], from: candidates, primary: .claude, now: now).map(\.quota.id)
+        }
+        expect(BarMetrics.risk(gauge(.claude, "vite", 40, left: 14_400).quota, now: now) == 100, "40 % en 1 h : épuisé avant")
+        expect(auto([gauge(.claude, "haut", 60), gauge(.codex, "vite", 40, left: 14_400), gauge(.kiro, "bas", 10)])
+                   == ["vite", "haut"], "seuls les risques d’au moins 50 %, les plus forts d’abord")
+        expect(auto([gauge(.claude, "a", 10), gauge(.codex, "b", 30)]) == ["b"], "à défaut, la plus risquée")
+        expect(auto([gauge(.claude, "plein", 100), gauge(.codex, "b", 30)]) == ["b"], "limite épuisée écartée")
+        expect(auto((1...5).map { gauge(.claude, "q\($0)", 70) }) == ["q1", "q2", "q3"], "trois au plus, ordre stable")
+        expect(auto([]).isEmpty, "rien à montrer")
+        expect(BarMetrics.pick(["max", "claude/a", "codex/b"], from: [gauge(.claude, "a", 70), gauge(.codex, "b", 30)],
+                               primary: .claude, now: now).map(\.quota.id) == ["a", "b"], "une limite n’apparaît qu’une fois")
+
         let counter = Quota.counter(id: "requetes", title: "7 jours", value: "127 requêtes")
         expect(!Essentials.isUnused(.kiro, Reading(plan: nil, limits: [counter]), now: now), "compteurs seuls : pas inutilisé")
         expect(!Essentials.isUnused(.kiro, Reading(plan: nil, limits: reading(0).limits + [counter]), now: now),
@@ -61,13 +79,30 @@ enum PanelTests {
         let accounts = open()
         expect(accounts.checked == nil && accounts.essential == [.codex, .claude, .kiro] && accounts.others.isEmpty,
                "réglages existants : rien ne change")
-        expect(defaults.object(forKey: "essentials") == nil && defaults.object(forKey: "barSource") == nil,
+        expect(defaults.object(forKey: "essentials") == nil && defaults.object(forKey: "barMetrics") == nil,
                "aucune clé écrite sans geste")
         accounts.refreshDue()
         try await wait { accounts.readings.count == 3 }
-        expect(accounts.barGauge?.provider == .codex && accounts.currentQuota?.used == 25, "barre : le principal")
-        accounts.barSource = .highest
-        expect(accounts.barGauge?.provider == .claude && accounts.barGauge?.quota.used == 40, "barre : la plus chargée de tous")
+        expect(accounts.barMetrics == ["primary_max"] && accounts.barGauges.map(\.provider) == [.codex]
+                   && accounts.currentQuota?.used == 25, "barre par défaut : une jauge du principal")
+        defaults.set("highest", forKey: "barSource")
+        expect(BarMetrics.load(defaults) == ["max"], "ancien réglage repris")
+        accounts.toggleBarMetric("max")
+        accounts.toggleBarMetric("primary_max")
+        expect(accounts.barMetrics == ["max"] && accounts.barGauges.map(\.provider) == [.claude]
+                   && accounts.barGauges.first?.quota.used == 40, "barre : la plus chargée de tous")
+        expect(accounts.barOptions.map(\.id) == ["auto", "primary_max", "max", "codex/mois", "claude/mois", "kiro/mois"],
+               "choix proposés, principal d’abord")
+        accounts.toggleBarMetric("kiro/mois")
+        accounts.toggleBarMetric("disparu/mois")
+        accounts.toggleBarMetric("codex/mois")
+        expect(accounts.barMetrics == ["max", "kiro/mois", "disparu/mois"], "trois choix au plus")
+        expect(accounts.barGauges.map(\.id) == ["claude/mois", "kiro/mois"], "limite absente ignorée")
+        expect(accounts.barOptions.last?.name == "disparu/mois (absente)", "choix absent décochable")
+        accounts.toggleBarMetric("auto")
+        expect(accounts.barMetrics == ["auto"], "automatique exclusif")
+        accounts.toggleBarMetric("max")
+        expect(accounts.barMetrics == ["max"], "automatique retiré par un autre choix")
         expect(accounts.currentQuota?.used == 25, "quota du principal inchangé")
         expect(accounts.isUnused(.kiro, now: Date()) && !accounts.isUnused(.codex, now: Date()), "inutilisés")
 
@@ -77,7 +112,7 @@ enum PanelTests {
         expect(accounts.essential == [.claude, .codex, .kiro], "l’ancien principal reste dans Essentiel")
         accounts.setEssential(.codex, false)
         let reopened = open()
-        expect(reopened.essential == [.claude, .kiro] && reopened.others == [.codex] && reopened.barSource == .highest,
+        expect(reopened.essential == [.claude, .kiro] && reopened.others == [.codex] && reopened.barMetrics == ["max"],
                "préférences relues")
         defaults.set(["inconnu", "kiro"], forKey: "essentials")
         let other = open()
@@ -89,7 +124,7 @@ enum PanelTests {
                                probe: { _, _ in .available(Reading(plan: nil, limits: [counter])) })
         counted.refreshDue()
         try await wait { counted.readings.count == 3 }
-        expect(counted.barGauge == nil && counted.currentQuota == nil, "compteurs : aucune jauge")
+        expect(counted.barGauges.isEmpty && counted.currentQuota == nil, "compteurs : aucune jauge")
         expect(counted.journal.samples.isEmpty, "compteurs : rien au journal")
 
         let panel = PanelModel(defaults: defaults)

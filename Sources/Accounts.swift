@@ -5,18 +5,6 @@ enum AccountState {
     case idle, loading, ready, signedOut, failed(String)
 }
 
-/// Limite montrée dans la barre des menus (réglage « barSource »).
-enum BarSource: String, CaseIterable, Identifiable {
-    case primary, highest
-    var id: String { rawValue }
-    var name: String {
-        switch self {
-        case .primary: "Fournisseur principal · la plus chargée"
-        case .highest: "Tous les fournisseurs suivis · la plus chargée"
-        }
-    }
-}
-
 @MainActor
 final class Accounts: ObservableObject {
     @Published private(set) var clients: [Provider: URL] = [:]
@@ -25,7 +13,8 @@ final class Accounts: ObservableObject {
     @Published private(set) var states: [Provider: AccountState] = [:]
     @Published private(set) var readings: [Provider: (value: Reading, date: Date)] = [:]
     @Published var actionError: String?
-    @Published var barSource: BarSource { didSet { defaults.set(barSource.rawValue, forKey: "barSource") } }
+    /// Limites choisies pour la barre (voir `BarMetrics`).
+    @Published private(set) var barMetrics: [String]
     /// Identifiants cochés pour l’onglet Essentiel (réglage « essentials ») ; `nil` : jamais touché.
     @Published private(set) var checked: Set<String>?
     let journal: UsageJournal
@@ -45,7 +34,7 @@ final class Accounts: ObservableObject {
         self.locate = locate
         self.probe = probe
         self.defaults = defaults
-        barSource = BarSource(rawValue: defaults.string(forKey: "barSource") ?? "") ?? .primary
+        barMetrics = BarMetrics.load(defaults)
         checked = defaults.stringArray(forKey: "essentials").map(Set.init)
         enabled = Set((defaults.stringArray(forKey: "providers") ?? []).compactMap(Provider.init(rawValue:)))
         primary = defaults.string(forKey: "primary").flatMap(Provider.init(rawValue:))
@@ -194,21 +183,37 @@ final class Accounts: ObservableObject {
         }
     }
 
-    var currentQuota: Quota? { primary.flatMap(quota(of:)) }
-
-    /// Ce que montre la barre ; à égalité, le principal l’emporte.
-    var barGauge: (provider: Provider, quota: Quota)? {
-        let candidates = barSource == .primary ? primary.map { [$0] } ?? [] : monitored
-        return candidates.compactMap { p in quota(of: p).map { (provider: p, quota: $0) } }
-            .max { $0.quota.used ?? 0 < $1.quota.used ?? 0 }
+    func toggleBarMetric(_ id: String) {
+        barMetrics = BarMetrics.toggle(id, in: barMetrics)
+        defaults.set(barMetrics, forKey: "barMetrics")
     }
 
-    /// Limite la plus chargée d’un relevé récent.
-    private func quota(of p: Provider) -> Quota? {
-        guard clients[p] != nil, let sample = readings[p], Date().timeIntervalSince(sample.date) < 3600 else { return nil }
-        if case .failed = states[p] { return nil }
+    /// Limite la plus chargée du principal.
+    var currentQuota: Quota? { primary.flatMap { gaugeQuotas(of: $0).max { $0.used ?? 0 < $1.used ?? 0 } } }
+
+    /// Ce que montre la barre ; à égalité, le principal l’emporte.
+    var barGauges: [BarGauge] {
+        let candidates = monitored.flatMap { p in gaugeQuotas(of: p).map { BarGauge(provider: p, quota: $0) } }
+        return BarMetrics.pick(barMetrics, from: candidates, primary: primary, now: Date())
+    }
+
+    /// Limites en pourcentage d’un relevé récent.
+    private func gaugeQuotas(of p: Provider) -> [Quota] {
+        guard clients[p] != nil, let sample = readings[p], Date().timeIntervalSince(sample.date) < 3600 else { return [] }
+        if case .failed = states[p] { return [] }
         return sample.value.limits.filter { $0.used?.isFinite == true && ($0.reset ?? .distantFuture) > Date() }
-            .max(by: { $0.used ?? 0 < $1.used ?? 0 })
+    }
+
+    /// Choix du volet Barre de menus : les modes, chaque limite en pourcentage relevée, puis les choix devenus absents,
+    /// pour qu’ils restent décochables.
+    var barOptions: [(id: String, name: String)] {
+        let limits = monitored.flatMap { p in
+            (readings[p]?.value.limits ?? []).filter { $0.used != nil }
+                .map { (id: BarGauge(provider: p, quota: $0).id, name: "\(p.name) · \($0.title)") }
+        }
+        let options = BarMetrics.modes + limits
+        return options + barMetrics.filter { id in !options.contains { $0.id == id } }
+            .map { (id: $0, name: "\($0) (absente)") }
     }
 
     func returnedFromLogin() {

@@ -144,22 +144,44 @@ func shortPeriod(_ quota: Quota) -> String {
     return quota.weekly ? "sem." : ""
 }
 
+/// Jauges côte à côte, resserrées quand elles sont trois.
+struct BarGauges: View {
+    let gauges: [BarGauge]
+    var style: BarStyle = .arc
+    var body: some View {
+        HStack(spacing: gauges.count >= BarMetrics.maximum ? 3 : 7) {
+            ForEach(gauges) {
+                StatusGauge(provider: $0.provider, quota: $0.quota, style: style, labelled: gauges.count > 1)
+            }
+        }
+        .frame(height: 22)
+    }
+}
+
 struct StatusGauge: View {
     let provider: Provider
     let quota: Quota
     var style: BarStyle = .arc
+    /// Entre plusieurs jauges, l’arc précise aussi une période que son tracé ne dit pas (ni 5 heures ni semaine).
+    var labelled = false
     var body: some View {
         let percent = Int(min(100, max(0, quota.used ?? 0)).rounded())
         Group {
             switch style {
             case .arc:
-                ZStack {
-                    QuotaArc(percent: 100, weekly: quota.weekly).opacity(quota.weekly ? 0.40 : 0.26)
-                    QuotaArc(percent: percent, weekly: quota.weekly)
-                    // Encre centrée sur le centre de l’arc (13 ; 12,7).
-                    GaugeLogo(provider: provider).opacity(0.88).position(x: 13, y: 12.7)
+                HStack(spacing: 1.5) {
+                    ZStack {
+                        QuotaArc(percent: 100, weekly: quota.weekly).opacity(quota.weekly ? 0.40 : 0.26)
+                        QuotaArc(percent: percent, weekly: quota.weekly)
+                        // Encre centrée sur le centre de l’arc (13 ; 12,7).
+                        GaugeLogo(provider: provider).opacity(0.88).position(x: 13, y: 12.7)
+                    }
+                    .frame(width: 26, height: 22)
+                    let period = shortPeriod(quota)
+                    if labelled && !["", "5 h", "sem."].contains(period) {
+                        Text(period).font(.system(size: 10.5, weight: .medium)).lineLimit(1).fixedSize().offset(y: 2.5)
+                    }
                 }
-                .frame(width: 26, height: 22)
             case .ring:
                 HStack(spacing: 3) {
                     ZStack {

@@ -64,14 +64,17 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let button = item?.button else { return }
         var title: String
         let accessory = ExtensionSlots.barAccessory?()
-        if let (p, quota) = accounts.barGauge.map({ ($0.provider, $0.quota) }) {
-            let gauge = StatusGauge(provider: p, quota: quota, style: .current)
+        let gauges = accounts.barGauges
+        if !gauges.isEmpty {
+            let gauge = BarGauges(gauges: gauges, style: .current)
             if let accessory {
                 button.image = barImage(beside(gauge, accessory), for: button)
             } else {
                 button.image = barImage(gauge, for: button)
             }
-            title = "\(p.name) · \(quota.title) · \(((quota.used ?? 0) / 100).formatted(.percent.precision(.fractionLength(0)))) consommés"
+            title = gauges.map {
+                "\($0.provider.name) · \($0.quota.title) · \((($0.quota.used ?? 0) / 100).formatted(.percent.precision(.fractionLength(0)))) consommés"
+            }.joined(separator: "\n")
         } else {
             if let accessory {
                 button.image = barImage(beside(Image(systemName: "gauge.medium"), accessory), for: button)
