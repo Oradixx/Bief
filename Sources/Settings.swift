@@ -1,5 +1,6 @@
 // Fenêtre des réglages à volets : fournisseurs, affichage, barre des menus, volets des extensions, abonnements.
 
+import Combine
 import SwiftUI
 
 enum SettingsPane: Hashable {
@@ -250,7 +251,22 @@ private struct DisplaySettings: View {
     }
 }
 
+@MainActor
+private final class BarPreview: ObservableObject {
+    @Published private(set) var accessory = ExtensionSlots.barAccessory?()
+    private var observer: AnyCancellable?
+
+    init() {
+        let center = NotificationCenter.default
+        observer = center.publisher(for: UserDefaults.didChangeNotification)
+            .merge(with: center.publisher(for: ExtensionSlots.barNeedsUpdate))
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.accessory = ExtensionSlots.barAccessory?() }
+    }
+}
+
 private struct BarSettings: View {
+    @StateObject private var appearance = BarPreview()
     @AppStorage("barStyle") private var barStyle = BarStyle.arc
     @ObservedObject var accounts: Accounts
 
@@ -274,6 +290,7 @@ private struct BarSettings: View {
                 ForEach(BarStyle.allCases) { Text($0.name).tag($0) }
             }
             .pickerStyle(.segmented)
+            ForEach(ExtensionSlots.barSettings.indices, id: \.self) { ExtensionSlots.barSettings[$0]() }
             if let preview { Image(nsImage: preview).renderingMode(.template).accessibilityLabel("Aperçu de la barre") }
         }
     }
@@ -285,7 +302,11 @@ private struct BarSettings: View {
             gauges = [BarGauge(provider: accounts.primary ?? .claude,
                                quota: Quota(id: "apercu", title: "5 heures", used: 62, reset: nil, weekly: false, period: "5 h"))]
         }
-        let renderer = ImageRenderer(content: BarGauges(gauges: gauges, style: barStyle))
+        let accessory = appearance.accessory
+        let spacing: CGFloat = accessory?.leading == true ? (gauges.count >= BarMetrics.maximum ? 3 : 7) : 4
+        let renderer = ImageRenderer(content: BarLabel(accessory: accessory, spacing: spacing) {
+            BarGauges(gauges: gauges, style: barStyle)
+        })
         renderer.scale = 2
         let image = renderer.nsImage
         image?.isTemplate = true

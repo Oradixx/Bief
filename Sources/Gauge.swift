@@ -142,6 +142,22 @@ struct BarLogo: View {
     }
 }
 
+struct BarLabel<Content: View>: View {
+    let accessory: BarAccessory?
+    var spacing: CGFloat = 4
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: spacing) {
+            if let accessory, accessory.leading { accessory.view }
+            content
+            if let accessory, !accessory.leading { accessory.view }
+        }
+        .frame(height: 22)
+        .foregroundStyle(.black)
+    }
+}
+
 /// Jauges côte à côte, resserrées quand elles sont trois.
 struct BarGauges: View {
     let gauges: [BarGauge]

@@ -87,18 +87,18 @@ final class Bief: NSObject, NSApplicationDelegate {
         let accessory = ExtensionSlots.barAccessory?()
         let (gauges, fallback) = accounts.barPresentation
         if !gauges.isEmpty {
-            let gauge = BarGauges(gauges: gauges, style: .current)
-            if let accessory {
-                button.image = barImage(beside(gauge, accessory), for: button)
-            } else {
-                button.image = barImage(gauge, for: button)
-            }
+            let spacing: CGFloat = accessory?.leading == true ? (gauges.count >= BarMetrics.maximum ? 3 : 7) : 4
+            button.image = barImage(BarLabel(accessory: accessory, spacing: spacing) {
+                BarGauges(gauges: gauges, style: .current)
+            }, for: button)
             title = gauges.map(\.summary).joined(separator: "\n")
         } else {
             if let provider = fallback {
-                button.image = barImage(beside(BarLogo(provider: provider), accessory), for: button)
+                button.image = barImage(BarLabel(accessory: accessory, spacing: accessory?.leading == true ? 7 : 4) {
+                    BarLogo(provider: provider)
+                }, for: button)
             } else if let accessory {
-                button.image = barImage(beside(Image(systemName: "gauge.medium"), accessory), for: button)
+                button.image = barImage(BarLabel(accessory: accessory) { Image(systemName: "gauge.medium") }, for: button)
             } else {
                 button.image = NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: nil)
             }
@@ -108,15 +108,6 @@ final class Bief: NSObject, NSApplicationDelegate {
         button.toolTip = "\(AppIdentity.name) · \(title)"
         button.setAccessibilityLabel(AppIdentity.name)
         button.setAccessibilityValue(title)
-    }
-
-    private func beside(_ gauge: some View, _ accessory: BarAccessory?) -> some View {
-        HStack(spacing: 4) {
-            gauge
-            if let accessory { accessory.view }
-        }
-        .frame(height: 22)
-        .foregroundStyle(.black)
     }
 
     private func barImage(_ content: some View, for button: NSStatusBarButton) -> NSImage? {

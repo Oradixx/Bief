@@ -26,12 +26,13 @@ extension DefaultAppExtensions {
 /// confirme sa présence par une sortie à 0 avant tout accès aux données. S'il revient, le point d'entrée quitte en erreur.
 enum AppExtensions: DefaultAppExtensions {}
 
-/// Élément affiché à droite de la jauge, dans la barre des menus.
+/// Élément affiché à côté des jauges, dans la barre des menus.
 struct BarAccessory {
     /// L’image de la barre est monochrome (modèle macOS) : seules la forme et l’opacité comptent. Hauteur utile : 22 pt.
     let view: AnyView
     /// Ajoutée à l’info-bulle et à la valeur d’accessibilité.
     var description: String? = nil
+    var leading = false
 }
 
 /// Ce que le panneau dit à une carte ajoutée au moment de la dessiner.
@@ -78,6 +79,8 @@ enum ExtensionSlots {
     static var providerOrder: [Provider] = []
     /// Garder dans la barre un relevé encore exploitable après une heure ou un échec du client.
     static var keepsOldBarReadings = false
+    /// Réglages d’apparence ajoutés au volet Barre de menus.
+    static var barSettings: [@MainActor () -> AnyView] = []
     /// Relue à chaque dessin de la barre ; `nil` : rien à afficher.
     static var barAccessory: (@MainActor () -> BarAccessory?)?
 
