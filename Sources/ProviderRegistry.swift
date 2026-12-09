@@ -34,6 +34,10 @@ struct ProviderSupplement: Sendable {
     /// `official` : réponse du client officiel, `nil` s’il est absent. Typiquement : secours sur `.failed` ou `nil`,
     /// fusion des limites sur `.available`. Mêmes règles que `ProviderDefinition.probe`.
     let resolve: @Sendable (_ official: ProbeResult?, _ source: URL?) -> ProbeResult
+    /// Cadence de relecture du complément, en secondes, quand elle est plus rapide que celle du client officiel (un
+    /// fichier local, contre un client lancé à chaque fois) ; `nil` : celle du fournisseur. Plus courte, elle ne relance
+    /// pas le client : sa dernière réponse est rejouée à `resolve`, avec pour `Reading.observedAt` l’heure où il a répondu.
+    var refreshInterval: TimeInterval? = nil
 }
 
 enum ProviderRegistry {
@@ -41,6 +45,7 @@ enum ProviderRegistry {
         let lock = NSLock()
         var definitions: [ProviderDefinition] = []
         var supplements: [BuiltinProvider: ProviderSupplement] = [:]
+        var officials: [BuiltinProvider: (date: Date, result: ProbeResult)] = [:]
         var sealed = false
     }
 
@@ -92,6 +97,33 @@ enum ProviderRegistry {
         store.lock.lock()
         defer { store.lock.unlock() }
         return store.supplements[provider]
+    }
+
+    /// Réponse du client officiel, relue seulement si la précédente a plus de `maxAge` secondes ; sinon rejouée, datée de
+    /// sa lecture. Le client n’est jamais lancé sous le verrou.
+    static func official(_ provider: BuiltinProvider, maxAge: TimeInterval, now: Date = Date(),
+                         read: () -> ProbeResult) -> ProbeResult {
+        store.lock.lock()
+        let cached = store.officials[provider]
+        store.lock.unlock()
+        if let cached, now.timeIntervalSince(cached.date) >= 0, now.timeIntervalSince(cached.date) < maxAge {
+            guard case .available(let reading) = cached.result else { return cached.result }
+            return .available(Reading(plan: reading.plan, limits: reading.limits,
+                                      observedAt: reading.observedAt ?? cached.date))
+        }
+        let result = read()
+        store.lock.lock()
+        store.officials[provider] = (now, result)
+        store.lock.unlock()
+        return result
+    }
+
+    /// Une relecture demandée (bouton, retour de connexion) ne se contente pas de la réponse mémorisée du client.
+    static func forgetOfficial(_ provider: Provider) {
+        guard let builtin = provider.builtin else { return }
+        store.lock.lock()
+        store.officials[builtin] = nil
+        store.lock.unlock()
     }
 }
 
@@ -164,7 +196,14 @@ struct Provider: Hashable, Identifiable, Sendable {
         if case .added(let definition) = kind { definition.connect?() }
     }
 
+    /// Cadence de relecture : celle du complément quand il en demande une, sinon celle du client.
     var refreshInterval: TimeInterval {
+        builtin.flatMap { ProviderRegistry.supplement(for: $0)?.refreshInterval } ?? clientInterval
+    }
+
+    /// Cadence du client officiel (ou de la sonde d’un fournisseur déclaré) ; aussi le délai après lequel une lecture qui
+    /// ne revient pas est abandonnée.
+    var clientInterval: TimeInterval {
         switch kind {
         case .builtin(let provider): provider == .antigravity ? 1800 : 300
         case .added(let definition): definition.refreshInterval
@@ -227,7 +266,13 @@ struct Provider: Hashable, Identifiable, Sendable {
 
     private func probe(_ provider: BuiltinProvider, at url: URL, official: () -> ProbeResult) -> ProbeResult {
         guard let supplement = ProviderRegistry.supplement(for: provider) else { return official() }
-        return supplement.resolve(isClient(url) ? official() : nil, supplement.locate())
+        guard isClient(url) else { return supplement.resolve(nil, supplement.locate()) }
+        // Un complément relu plus vite que le client ne le relance pas à chaque fois.
+        if let faster = supplement.refreshInterval, faster < clientInterval {
+            return supplement.resolve(ProviderRegistry.official(provider, maxAge: clientInterval, read: official),
+                                      supplement.locate())
+        }
+        return supplement.resolve(official(), supplement.locate())
     }
 
     func probe(at executable: URL) -> ProbeResult {

@@ -43,6 +43,10 @@ enum QuotaWindow: Equatable, Sendable {
 struct Reading: Equatable, Sendable {
     let plan: String?
     let limits: [Quota]
+    /// Date à laquelle les valeurs ont été mesurées, quand la source la connaît et qu’elle diffère de l’instant de la
+    /// lecture (un fichier écrit plus tôt par un autre outil). `nil` : le relevé date de sa lecture. Une date future est
+    /// ramenée à l’instant présent.
+    var observedAt: Date? = nil
 
     /// « Expire dans N jours » est relatif au relevé : il devient une échéance absolue (moins d’un jour : 24 h), pour
     /// que la mention disparaisse une fois la date passée.
@@ -52,8 +56,11 @@ struct Reading: Equatable, Sendable {
             var quota = quota
             quota.expires = date.addingTimeInterval(Double(max(days, 1)) * 86400)
             return quota
-        })
+        }, observedAt: observedAt)
     }
+
+    /// Date du relevé : celle que la source donne, sans dépasser `now`, sinon `now`.
+    func date(readAt now: Date) -> Date { min(observedAt ?? now, now) }
 }
 
 enum ProbeResult: Equatable, Sendable {

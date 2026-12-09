@@ -16,6 +16,8 @@ enum ExtensionsTests {
         print("OK · fournisseur déclaré : réglages, relevé, journal, relance, déconnexion, connexion, indisponibilité")
         try await supplement()
         print("OK · complément d’un fournisseur intégré : source seule, secours, fusion, sans complément inchangé")
+        try await datedReadings()
+        print("OK · relevé daté (Reading.observedAt), cadence d’un complément, client relancé seulement à son rythme")
         try await stuckProbeAndLogo()
         print("OK · sonde bloquée abandonnée, logo fabriqué une seule fois")
         seal()  // en dernier : le registre est commun à tout le processus
@@ -65,6 +67,75 @@ enum ExtensionsTests {
         accounts.refresh(slow)
         release.signal()
         try await wait { if case .signedOut = accounts.states[slow] { true } else { false } }
+    }
+
+    // Sans date ni cadence, rien ne change ; avec elles, le relevé porte la date de la source et le client n'est pas relancé.
+    static func datedReadings() async throws {
+        let now = Date()
+        let plain = Reading(plan: "P", limits: [])
+        precondition(plain.observedAt == nil && plain == Reading(plan: "P", limits: [], observedAt: nil))
+        precondition(plain.date(readAt: now) == now)
+        let old = now.addingTimeInterval(-7200)
+        precondition(Reading(plan: nil, limits: [], observedAt: old).date(readAt: now) == old)
+        precondition(Reading(plan: nil, limits: [], observedAt: now.addingTimeInterval(500)).date(readAt: now) == now,
+                     "une date future est ramenée à maintenant")
+        precondition(Reading(plan: nil, limits: [], observedAt: old).dated(at: old).observedAt == old)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Bief-date-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        let suite = dir.lastPathComponent
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: dir) }
+        let tool = dir.appendingPathComponent("codex"), runs = dir.appendingPathComponent("runs")
+        try "#!/bin/sh\necho x >> '\(runs.path)'\nexit 1\n".write(to: tool, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+
+        final class Seen: @unchecked Sendable { var officials: [ProbeResult?] = [] }
+        let seen = Seen()
+        let limit = Quota(id: "five_hour", title: "5 heures", used: 33, reset: now.addingTimeInterval(3600), weekly: false)
+        let supplement = ProviderSupplement(locate: { tool }, resolve: { official, _ in
+            seen.officials.append(official)
+            return .available(Reading(plan: "Daté", limits: [limit], observedAt: old))
+        }, refreshInterval: 5)
+        precondition(ProviderRegistry.supplement(.codex, with: supplement))
+        let codex = Provider.codex
+        precondition(codex.refreshInterval == 5 && codex.clientInterval == 300
+                     && Provider.claude.refreshInterval == 300 && Accounts.heartbeat(for: [.claude]) == 60
+                     && Accounts.heartbeat(for: [.claude, codex]) == 5 && Accounts.heartbeat(for: []) == 60)
+
+        // Le client officiel ne tourne qu'une fois dans sa cadence ; le complément, lui, est relu à chaque fois.
+        for _ in 0..<3 { _ = codex.probe(at: tool) }
+        precondition(((try? String(contentsOf: runs, encoding: .utf8)) ?? "").split(separator: "\n").count == 1
+                     && seen.officials.count == 3, "client relancé seulement à son rythme")
+        ProviderRegistry.forgetOfficial(codex)
+        _ = codex.probe(at: tool)
+        precondition(((try? String(contentsOf: runs, encoding: .utf8)) ?? "").split(separator: "\n").count == 2,
+                     "relecture demandée : client relancé")
+        // Réponse rejouée : datée de sa lecture, jamais de maintenant.
+        let first = Date(timeIntervalSince1970: 1_000_000)
+        var reads = 0
+        let read = { reads += 1; return ProbeResult.available(Reading(plan: "C", limits: [])) }
+        precondition(ProviderRegistry.official(.kiro, maxAge: 300, now: first, read: read)
+                     == .available(Reading(plan: "C", limits: [])) && reads == 1)
+        precondition(ProviderRegistry.official(.kiro, maxAge: 300, now: first.addingTimeInterval(200), read: read)
+                     == .available(Reading(plan: "C", limits: [], observedAt: first)) && reads == 1)
+        precondition(ProviderRegistry.official(.kiro, maxAge: 300, now: first.addingTimeInterval(300), read: read)
+                     == .available(Reading(plan: "C", limits: [])) && reads == 2)
+        ProviderRegistry.forgetOfficial(.kiro)
+        precondition(ProviderRegistry.official(.kiro, maxAge: 300, now: first.addingTimeInterval(10), read: read)
+                     == .available(Reading(plan: "C", limits: [])) && reads == 3, "relecture demandée")
+        ProviderRegistry.forgetOfficial(.kiro)
+
+        // Date du relevé, âge en tête de panneau et journal d'usage : ceux de la source.
+        let accounts = Accounts(defaults: defaults, journal: UsageJournal(directory: dir),
+                                locate: { p, _ in p == .codex ? tool : nil })
+        accounts.follow(codex)
+        try await wait { accounts.readings[codex] != nil }
+        precondition(accounts.readings[codex]?.date == old && accounts.readings[codex]?.value.observedAt == old)
+        precondition(accounts.readingAge(of: [codex], now: now)?.text == "Relevé il y a 2 h 00"
+                     && accounts.readingAge(of: [codex], now: now)?.old == true)
+        precondition(accounts.journal.samples.contains { $0.provider == "codex" && $0.date == old && $0.used == 33 })
+        precondition(accounts.barGauges.isEmpty, "un relevé de plus d’une heure ne dessine pas la barre")
     }
 
     static func seal() {

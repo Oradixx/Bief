@@ -17,6 +17,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var observer: AnyCancellable?
     private var styleObserver: AnyCancellable?
     private var timer: Timer?
+    private var fastTimer: Timer?
 
     static func main() {
         let app = NSApplication.shared
@@ -51,6 +52,13 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if accounts.enabled.isEmpty && !UserDefaults.standard.bool(forKey: "welcomed") { showSettings(.providers) }
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.accounts.refreshDue(); self?.refreshPlans(); self?.updateIcon() }
+        }
+        // Un complément relu plus vite que chaque minute : seules les relectures échues partent, le reste attend.
+        let beat = Accounts.heartbeat()
+        if beat < 60 {
+            fastTimer = Timer.scheduledTimer(withTimeInterval: beat, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.accounts.refreshDue() }
+            }
         }
     }
 

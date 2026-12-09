@@ -102,7 +102,7 @@ final class Accounts: ObservableObject {
     func discover() {
         var found: [Provider: URL] = [:]
         for p in Provider.allCases { found[p] = locate(p, paths[p.rawValue]) }
-        clients = found
+        if found != clients { clients = found }
     }
 
     func choosePath(for p: Provider) {
@@ -153,19 +153,31 @@ final class Accounts: ObservableObject {
         defaults.set(p?.rawValue, forKey: "primary")
     }
 
+    /// Battement de l’application : une minute, plus court seulement si un complément se relit plus vite (au plus 1 s).
+    static func heartbeat(for providers: [Provider] = Provider.allCases) -> TimeInterval {
+        min(60, max(1, providers.map(\.refreshInterval).min() ?? 60))
+    }
+
     func refreshDue() {
         discover()
         for p in monitored {
-            if Date().timeIntervalSince(lastAttempt[p] ?? .distantPast) >= p.refreshInterval { refresh(p) }
+            if Date().timeIntervalSince(lastAttempt[p] ?? .distantPast) >= p.refreshInterval { start(p) }
         }
     }
 
+    /// Relecture demandée : le client officiel est relancé, même si un complément rapide rejouerait sa dernière réponse.
     func refresh(_ p: Provider) {
+        guard enabled.contains(p) else { return }
+        if requests[p] == nil { ProviderRegistry.forgetOfficial(p) }
+        start(p)
+    }
+
+    private func start(_ p: Provider) {
         guard enabled.contains(p) else { return }
         if let pending = requests[p] {
             // Sonde jamais revenue : abandonnée sans en relancer une aussitôt ; sa réponse tardive sera ignorée.
             // Comme le délai des sondes, la durée ne compte pas la mise en veille du Mac.
-            if ProcessInfo.processInfo.systemUptime - pending.start >= p.refreshInterval {
+            if ProcessInfo.processInfo.systemUptime - pending.start >= p.clientInterval {
                 requests[p] = nil
                 lastAttempt[p] = Date()
                 states[p] = .failed("\(p.name) n’a pas répondu à temps.")
@@ -186,7 +198,7 @@ final class Accounts: ObservableObject {
             requests[p] = nil
             switch result {
             case .available(let value):
-                let date = Date()
+                let date = value.date(readAt: Date())
                 let reading = value.dated(at: date)
                 readings[p] = (reading, date)
                 states[p] = .ready
