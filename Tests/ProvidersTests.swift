@@ -142,6 +142,7 @@ struct ProvidersTests {
         let body = #"{"copilot_plan":"individual","quota_reset_date":"2030-02-01","quota_snapshots":{"chat":{"unlimited":true},"premium_interactions":{"unlimited":false,"entitlement":300,"quota_remaining":225}}}"#
         let value = reading(Provider.copilot.probe(at: client("gh", "printf '%s' '\(body)'"), timeout: 10))
         check(value?.plan == "Individual" && value?.limits.map(\.used) == [25], "Copilot")
+        check(value?.limits.first?.detail == "225 / 300 crédits restants", "crédits restants Copilot")
         check(value?.limits.first?.reset != nil, "date Copilot")
         check(value?.limits.first?.window == .month, "mois Copilot")
         check(value?.limits.first?.timeZone == nil, "date Copilot sans heure : fuseau du Mac")
@@ -171,6 +172,7 @@ struct ProvidersTests {
         let usage = #"\033[1mEstimated Usage | resets on 2030-02-01 | KIRO FREE\033[0m\nessai: 25/100 credits used, expires in 3 days\nCredits (5.00 of 50 covered in plan), 10.0%\n"#
         let value = reading(Provider.kiro.probe(at: fake(usage: usage), timeout: 10))
         check(value?.plan == "Kiro Free" && value?.limits.map(\.used) == [25, 10], "Kiro")
+        check(value?.limits.map(\.detail) == ["75 / 100 crédits restants", "45 / 50 crédits restants"], "crédits restants Kiro")
         check(value?.limits.last?.reset != nil, "date Kiro")
         check(value?.limits.map(\.window) == [nil, .month], "bonus Kiro sans fenêtre, crédits au mois")
         check(value?.limits.map(\.id) == ["bonus.essai", "plan"], "identifiants Kiro stables")

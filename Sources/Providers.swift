@@ -335,7 +335,8 @@ func copilotReading(_ text: String) -> ProbeResult {
               let total = number(quota["entitlement"]), total > 0,
               let left = number(quota["quota_remaining"]) ?? number(quota["remaining"]) else { continue }
         limits.append(Quota(id: id, title: titles[id] ?? "\(id) · mois", used: clamp((total - left) / total * 100),
-                            reset: reset, weekly: false, window: .month, timeZone: zone))
+                            reset: reset, weekly: false, window: .month,
+                            detail: creditsLeft(used: total - left, of: total), timeZone: zone))
     }
     return .available(Reading(plan: plan, limits: limits))
 }
@@ -374,11 +375,12 @@ func kiroReading(_ text: String) -> ProbeResult {
             var id = "bonus." + slug(found[0])
             while limits.contains(where: { $0.id == id }) { id += "+" }
             limits.append(Quota(id: id, title: "Bonus \(found[0])", used: clamp(used / total * 100),
-                                reset: nil, weekly: false, expiresIn: Int(found[3])))
+                                reset: nil, weekly: false, detail: creditsLeft(used: used, of: total),
+                                expiresIn: Int(found[3])))
         } else if let found = groups(line, #"^Credits \(([\d.]+) of ([\d.]+) covered in plan\)"#),
                   let used = Double(found[0]), let total = Double(found[1]), total > 0 {
             limits.append(Quota(id: "plan", title: "Crédits · mois", used: clamp(used / total * 100), reset: reset,
-                                weekly: false, window: .month))
+                                weekly: false, window: .month, detail: creditsLeft(used: used, of: total)))
         }
     }
     if plan == nil, limits.isEmpty { return .failed("Format du quota Kiro non reconnu.") }
@@ -745,6 +747,11 @@ private func isExecutableFile(_ path: String) -> Bool {
 }
 
 // MARK: - Lecture des valeurs
+
+/// « 859 / 1000 crédits restants » : ce que les clients comptent en crédits ou en requêtes, en plus du pourcentage.
+private func creditsLeft(used: Double, of total: Double) -> String {
+    "\(Int(max(0, total - used).rounded())) / \(Int(total.rounded())) crédits restants"
+}
 
 private func jsonObject(_ text: String) -> [String: Any]? {
     (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
