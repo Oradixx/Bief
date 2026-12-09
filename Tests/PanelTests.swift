@@ -170,6 +170,15 @@ enum PanelTests {
                "pourcentage de la barre plafonné à 99 tant que la limite n'est pas atteinte")
         expect(ImageRenderer(content: BarLogo(provider: .claude)).nsImage?.size.height == 22, "logo seul dessiné")
 
+        func inkHeight(mark: Double?, column: Int) -> Int {
+            let renderer = ImageRenderer(content: QuotaBar(used: 50, mark: mark).frame(width: 80).padding(4))
+            guard let image = renderer.cgImage else { return 0 }
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            return (0..<bitmap.pixelsHigh).count { (bitmap.colorAt(x: column, y: $0)?.alphaComponent ?? 0) > 0.1 }
+        }
+        expect(inkHeight(mark: nil, column: 25) == 6 && inkHeight(mark: 0.5, column: 25) == 6
+                   && inkHeight(mark: 0.5, column: 44) == 10, "le repère dépasse sans épaissir la piste")
+
         // Cartes masquées : le suivi continue, le principal reste en tête d’Essentiel.
         defaults.removeObject(forKey: "essentials")
         defaults.set(["autre-edition"], forKey: "hiddenProviders")

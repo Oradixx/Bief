@@ -165,8 +165,11 @@ struct QuotaBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.secondary.opacity(0.2))
                 if used >= 0.5 {
-                    Capsule().fill(usageColor(used)).frame(width: max(6, proxy.size.width * min(used, 100) / 100))
+                    Capsule().fill(usageColor(used)).frame(width: max(height, proxy.size.width * min(used, 100) / 100))
                 }
+            }
+            .frame(height: height)
+            .overlay(alignment: .leading) {
                 if let mark {
                     RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.75)).frame(width: 2, height: height + 4)
                         .offset(x: min(max(0, proxy.size.width * mark - 1), proxy.size.width - 2))
