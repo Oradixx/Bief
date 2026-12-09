@@ -14,7 +14,6 @@ final class PanelModel: ObservableObject {
     @Published var tab: PanelTab { didSet { defaults.set(tab.rawValue, forKey: "tab") } }
     @Published var showMacStatus: Bool { didSet { defaults.set(showMacStatus, forKey: "showMacStatus") } }
     @Published private(set) var mac: MacStatus
-    @Published var contentHeight: CGFloat = 210
     @Published var copied = false  // image du panneau copiée, signalée quelques secondes
     @Published private(set) var closedApps: [ClosedApp]
     private let findClosedApps: @MainActor () -> [ClosedApp]
@@ -36,11 +35,6 @@ final class PanelModel: ObservableObject {
     }
 }
 
-private struct PanelContentHeight: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
-
 struct QuotasPanel: View {
     @AppStorage("barStyle") private var barStyle = BarStyle.arc
     @ObservedObject var accounts: Accounts
@@ -50,29 +44,38 @@ struct QuotasPanel: View {
     let open: (SettingsPane) -> Void
     /// Rendu destiné à être partagé : tout le contenu, sans boutons ni montants.
     var shared = false
+    var contentHeightLimit = PanelLayout.contentLimit(visibleHeight: 750)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        Group {
+            if shared {
+                VStack(alignment: .leading, spacing: PanelLayout.spacing) {
+                    heading
+                    tabContent
+                    if panel.tab == .essential && panel.showMacStatus { MacStatusLine(status: panel.mac) }
+                }
+                .padding(PanelLayout.padding)
+            } else {
+                PanelLayout(heightLimit: contentHeightLimit) {
+                    heading
+                    ScrollView { tabContent }
+                    // L’alerte de chaleur ou de mémoire et les lanceurs restent visibles pendant le défilement.
+                    VStack(alignment: .leading, spacing: PanelLayout.spacing) {
+                        if panel.tab == .essential && panel.showMacStatus { MacStatusLine(status: panel.mac) }
+                        if !panel.closedApps.isEmpty { LaunchersRow(apps: panel.closedApps, opened: panel.refresh) }
+                    }
+                }
+                .clipped()
+            }
+        }
+        .frame(width: PanelLayout.width)
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: PanelLayout.spacing) {
             header
             CapsulePicker(options: PanelTab.allCases.map { (value: $0, label: $0.name) }, selection: $panel.tab, wide: true)
-            if shared {
-                tabContent
-            } else {
-                ScrollView {
-                    tabContent.background(GeometryReader { proxy in
-                        Color.clear.preference(key: PanelContentHeight.self, value: proxy.size.height)
-                    })
-                }
-                .frame(height: min(panel.contentHeight, min(600, (NSScreen.main?.visibleFrame.height ?? 750) - 150)))
-                .onPreferenceChange(PanelContentHeight.self) { height in
-                    if height > 0 && abs(panel.contentHeight - height) >= 0.5 { panel.contentHeight = ceil(height) }
-                }
-            }
-            // Hors du défilement : une alerte de chaleur ou de mémoire reste visible.
-            if panel.tab == .essential && panel.showMacStatus { MacStatusLine(status: panel.mac) }
-            if !shared && !panel.closedApps.isEmpty { LaunchersRow(apps: panel.closedApps, opened: panel.refresh) }
         }
-        .padding(14).frame(width: 360)
     }
 
     private var header: some View {

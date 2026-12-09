@@ -10,6 +10,7 @@ build_test() {
     "$tmp/$name"
 }
 build_test providers Sources/{Providers,ProviderRegistry}.swift Tests/ProvidersTests.swift
+build_test panel-height Sources/PanelLayout.swift Tests/PanelHeightTests.swift
 # Toutes les sources sauf le point d'entrée de l'application.
 library=()
 for file in Sources/*.swift; do

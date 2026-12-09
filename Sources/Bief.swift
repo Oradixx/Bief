@@ -13,6 +13,13 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let settings = SettingsModel()
     private var item: NSStatusItem!
     private let panel = NSPopover()
+    private lazy var panelHost: NSHostingController<QuotasPanel> = {
+        let host = NSHostingController(rootView: QuotasPanel(
+            accounts: accounts, shares: shares, budget: budget, panel: panelModel,
+            open: { [weak self] in self?.showSettings($0) }))
+        host.sizingOptions.insert(.preferredContentSize)
+        return host
+    }()
     private var window: NSWindow?
     private var observer: AnyCancellable?
     private var styleObserver: AnyCancellable?
@@ -43,9 +50,7 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         item.button?.target = self
         item.button?.action = #selector(togglePanel)
         panel.behavior = .transient
-        panel.contentViewController = NSHostingController(rootView: QuotasPanel(
-            accounts: accounts, shares: shares, budget: budget, panel: panelModel,
-            open: { [weak self] in self?.showSettings($0) }))
+        panel.contentViewController = panelHost
         observer = accounts.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.updateIcon() }
         styleObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .merge(with: NotificationCenter.default.publisher(for: ExtensionSlots.barNeedsUpdate))
@@ -122,13 +127,22 @@ final class Bief: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func togglePanel() {
         if panel.isShown { panel.performClose(nil); return }
-        guard let button = item.button else { return }
+        guard let button = item.button, let screen = button.window?.screen else { return }
         accounts.refreshDue()
         shares.refresh()
         plans.reload()
         panelModel.refresh()
         ExtensionSlots.notifyPanelWillOpen()
+        panelHost.rootView.contentHeightLimit = PanelLayout.contentLimit(visibleHeight: screen.visibleFrame.height)
+        // AppKit choisit l’ancrage dès show(), à partir de la taille initiale du popover.
+        panelHost.view.layoutSubtreeIfNeeded()
+        panel.contentSize = panelHost.view.fittingSize
         panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        guard panel.isShown, let screen = item.button?.window?.screen else { return }
+        panelHost.rootView.contentHeightLimit = PanelLayout.contentLimit(visibleHeight: screen.visibleFrame.height)
     }
 
     private func showSettings(_ pane: SettingsPane) {
