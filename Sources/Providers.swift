@@ -307,7 +307,7 @@ func codexReading(_ result: [String: Any], plan knownPlan: String?) -> ProbeResu
             limits.append(Quota(id: bucket.prefix + key, title: bucket.name.map { "\($0) · \(span)" } ?? span, used: used,
                                 reset: epochDate(window["resetsAt"]), weekly: minutes == 10_080,
                                 window: minutes > 0 ? .duration(Double(minutes) * 60) : nil,
-                                period: bucket.name.flatMap(quotaPeriod(in:)) ?? period))
+                                period: period ?? bucket.name.flatMap(quotaPeriod(in:))))
         }
     }
     // Solde de crédits achetés en plus du forfait : un compteur, sans plafond ni échéance connus.
@@ -407,7 +407,7 @@ func kiroReading(_ text: String) -> ProbeResult {
             // Identifiant tiré du nom : l'historique ne change pas de série quand un autre bonus expire.
             var id = "bonus." + slug(found[0])
             while limits.contains(where: { $0.id == id }) { id += "+" }
-            let segments = (" " + found[0]).components(separatedBy: " · ").dropFirst()
+            let segments = found[0].components(separatedBy: " · ").dropFirst()
             let period = segments.lazy.compactMap(quotaPeriod(in:)).first
             limits.append(Quota(id: id, title: "Bonus \(found[0])", used: Values.clamp(used / total * 100),
                                 reset: nil, weekly: false, period: period,
@@ -461,7 +461,7 @@ func antigravityReading(_ text: String) -> ProbeResult {
         limits.append(Quota(id: slug(group) + "." + slug(window), title: "\(group) · \(window)", used: Values.clamp(100 - left),
                             reset: fields.count > 3 ? Values.isoDate(fields[3]) : nil, weekly: weekly,
                             window: weekly ? .duration(7 * 86400) : short ? .duration(5 * 3600) : nil,
-                            period: quotaPeriod(in: group) ?? (weekly ? "sem." : short ? "5 h" : quotaPeriod(in: label))))
+                            period: weekly ? "sem." : short ? "5 h" : quotaPeriod(in: label)))
     }
     if limits.isEmpty { return .failed("Format du quota Antigravity non reconnu.") }
     return .available(Reading(plan: nil, limits: limits))

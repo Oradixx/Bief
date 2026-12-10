@@ -55,7 +55,7 @@ enum Forecast {
         var useItOrLoseIt: String?
     }
 
-    static func analyze(_ quota: Quota, now: Date, calendar: Calendar = .current, compact: Bool = false) -> Analysis {
+    static func analyze(_ quota: Quota, now: Date, calendar: Calendar = .current) -> Analysis {
         var analysis = Analysis(used: used(quota, now: now))
         guard let period = period(quota, calendar: calendar), period.end > now, let used = quota.used else {
             return analysis
@@ -66,8 +66,7 @@ enum Forecast {
             analysis.projection = Projection(used: used, rate: used / elapsed, left: left)
         }
         if used < 100, elapsed > max(60, period.span / 100) {
-            let weeklyReference = compact && quota.id == "seven_day"
-            let mark = weeklyReference ? min(98, 14 * elapsed / 86400) / 100 : elapsed / period.span
+            let mark = elapsed / period.span
             analysis.paceMark = mark
             if period.span > 86400 || elapsed >= min(1800, period.span / 10) {
                 analysis.pace = used - 100 * mark
@@ -139,14 +138,13 @@ enum Forecast {
     }
 
     /// Texte de l’info-bulle d’un quota.
-    static func help(_ analysis: Analysis, message: String?, weeklyReference: Bool = false) -> String {
+    static func help(_ analysis: Analysis, message: String?) -> String {
         var lines: [String] = []
         if let pace = analysis.pace {
             lines.append("Rythme : \(pace >= 0 ? "+" : "−")\(Int(abs(pace).rounded())) points par rapport à un usage régulier")
         }
         if analysis.paceMark != nil {
-            lines.append(weeklyReference ? "Trait : rythme de 14 % par jour"
-                         : "Trait : où en serait un usage régulier qui atteindrait 100 % au renouvellement")
+            lines.append("Trait : où en serait un usage régulier qui atteindrait 100 % au renouvellement")
         }
         if let message { lines.append(message) }
         return lines.joined(separator: "\n")
@@ -218,7 +216,7 @@ struct QuotaRow: View {
 
     var body: some View {
         let now = Date()
-        let analysis = Forecast.analyze(quota, now: now, compact: compact)
+        let analysis = Forecast.analyze(quota, now: now)
         let message = Forecast.message(analysis.projection, now: now)
         if compact {
             compactRow(analysis, message: message, now: now)
@@ -229,7 +227,7 @@ struct QuotaRow: View {
 
     private func compactRow(_ analysis: Forecast.Analysis, message: Forecast.Message?, now: Date) -> some View {
         let expiry = Forecast.expiry(quota, now: now)
-        let forecast = Forecast.help(analysis, message: message?.text, weeklyReference: quota.id == "seven_day")
+        let forecast = Forecast.help(analysis, message: message?.text)
         let help = [quota.title, quota.detail, resetText(now: now), forecast, expiry, analysis.useItOrLoseIt]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
         return VStack(alignment: .leading, spacing: 4) {

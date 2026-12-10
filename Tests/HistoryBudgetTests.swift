@@ -170,6 +170,18 @@ enum HistoryBudgetTests {
         journal.setPayment(nil, for: .kiro)
         expect(UsageJournal(directory: directory).payment(for: .kiro) == nil, "paiement effacé")
 
+        let multiJournal = UsageJournal(directory: directory.appendingPathComponent("multi-pics", isDirectory: true))
+        for ago in [1.0, 8.0, 15.0] {
+            let r = now.addingTimeInterval(-ago * day)
+            let sampleDate = r.addingTimeInterval(-3600)
+            multiJournal.record(reading(35 + ago, reset: r), for: .claude, at: sampleDate)
+            multiJournal.record(reading(20 + ago, reset: r), for: .codex, at: sampleDate)
+        }
+        let multiPeaks = multiJournal.subscriptionPeaks(for: ["claude", "codex"], now: now)
+        expect(multiPeaks["claude"] == Peak(percent: 50, covered: 3)
+               && multiPeaks["codex"] == Peak(percent: 35, covered: 3),
+               "pics hebdomadaires calculés pour tout fournisseur payant (Claude et Codex)")
+
         try Data("pas du JSON".utf8).write(to: file)
         expect(UsageJournal(directory: directory).samples.isEmpty, "fichier corrompu : journal vide")
         expect(FileManager.default.fileExists(atPath: file.appendingPathExtension("unreadable").path),

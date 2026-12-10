@@ -176,7 +176,13 @@ struct QuotasPanel: View {
             if panel.copied && !shared {
                 Label("Image copiée", systemImage: "checkmark").font(.caption).foregroundStyle(.green)
             } else if !panel.compact {
-                readingAge(providers, now: Date())
+                if shared {
+                    readingAge(providers, now: Date())
+                } else {
+                    TimelineView(.everyMinute) { context in
+                        readingAge(providers, now: context.date)
+                    }
+                }
             }
             Spacer()
             if !shared {
@@ -331,9 +337,7 @@ struct QuotasPanel: View {
 
 private extension Provider {
     var compactName: String {
-        name.replacingOccurrences(of: " (gratuits)", with: "")
-            .replacingOccurrences(of: " (Gemini)", with: "")
-            .replacingOccurrences(of: "GitHub Copilot", with: "Copilot")
+        name.replacingOccurrences(of: "GitHub Copilot", with: "Copilot")
     }
 
     func compactBadge(in reading: Reading?) -> String? {

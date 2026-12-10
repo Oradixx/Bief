@@ -236,6 +236,16 @@ enum CatalogTests {
         model.choose(base["claude"]!.offers.first { $0.id == "pro" }!, for: "claude")
         expect(model.draft.value == nil && model.draft.currency == "EUR",
                "offre en USD : montant laissé vide, devise inchangée")
+        model.choose(base["claude"]!.offers.first { $0.id == "free" }!, for: "claude")
+        expect(model.draft.value == 0 && model.draft.currency == "EUR",
+               "offre gratuite : zéro prérempli dans la devise choisie")
+        model.choose(base["claude"]!.offers.first { $0.id == "pro" }!, for: "claude")
+        expect(model.draft.value == nil && model.draft.currency == "EUR",
+               "passage d’une offre gratuite à une offre USD : zéro retiré")
+        model.suggest(20, "USD")
+        model.choose(base["claude"]!.offers.first { $0.id == "max" }!, for: "claude")
+        expect(model.draft.value == 100 && model.draft.currency == "USD",
+               "changement de forfait après suggestion catalogue : montant mis à jour")
         model.preferredCurrency = "USD"
         model.startEditing("kiro")
         expect(model.draft.plan == "Kiro Pro" && model.draft.amount == "18" && model.draft.currency == "CHF", "reprise")

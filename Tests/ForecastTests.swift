@@ -123,9 +123,7 @@ enum ForecastTests {
 
         let weekly = Quota(id: "seven_day", title: "Semaine", used: 65, reset: half.reset, weekly: true)
         expect(Forecast.analyze(weekly, now: now, calendar: calendar).paceMark == 0.5,
-               "repère standard : 100 % à la fin de la fenêtre")
-        expect(Forecast.analyze(weekly, now: now, calendar: calendar, compact: true).paceMark == 0.49,
-               "repère compact de la semaine : 14 % par jour")
+               "repère uniforme : 100 % à la fin de la fenêtre")
         let monthly = Quota(id: "month", title: "Forfait Kiro Pro · mois", used: 25, reset: nil, weekly: false)
         expect(monthly.compactLabel.title == "Mois" && monthly.compactLabel.badge == "Pro", "forfait et période")
         let group = Quota(id: "gemini.weekly", title: "Gemini · semaine", used: 25, reset: nil, weekly: true)

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-enum AccountState {
+enum AccountState: Equatable {
     case idle, loading, ready, signedOut, failed(String)
 }
 
@@ -53,14 +53,14 @@ final class Accounts: ObservableObject {
         defaults.set(Provider.allCases.filter(enabled.contains).map(\.rawValue) + unknown, forKey: "providers")
     }
 
-    private var providerOrder: [Provider] {
+    var orderedProviders: [Provider] {
         let first = ExtensionSlots.providerOrder
         return first + Provider.allCases.filter { !first.contains($0) }
     }
 
     /// Premier fournisseur suivi dont la carte est affichée, à défaut le premier suivi.
     private var fallBackChoice: Provider? {
-        let followed = providerOrder.filter(enabled.contains)
+        let followed = orderedProviders.filter(enabled.contains)
         return followed.first { !hidden.contains($0.rawValue) } ?? followed.first
     }
 
@@ -71,7 +71,7 @@ final class Accounts: ObservableObject {
     }
 
     var monitored: [Provider] {
-        providerOrder.filter(enabled.contains).sorted { $0 == primary && $1 != primary }
+        orderedProviders.filter(enabled.contains).sorted { $0 == primary && $1 != primary }
     }
 
     /// Fournisseurs suivis dont la carte et les jauges sont affichées.
@@ -164,10 +164,10 @@ final class Accounts: ObservableObject {
         min(60, max(1, providers.map(\.refreshInterval).min() ?? 60))
     }
 
-    func refreshDue() {
-        discover()
+    func refreshDue(discovering: Bool = true) {
+        if discovering { discover() }
         for p in monitored {
-            // Un fournisseur relu souvent reste « prêt » pendant la relecture : pas de clignotement toutes les quelques secondes.
+            // Un fournisseur relu souvent reste sans clignotement pendant la relecture.
             if Date().timeIntervalSince(lastAttempt[p] ?? .distantPast) >= p.refreshInterval {
                 start(p, quiet: p.refreshInterval < p.clientInterval)
             }
@@ -179,6 +179,13 @@ final class Accounts: ObservableObject {
         guard enabled.contains(p) else { return }
         if requests[p] == nil { ProviderRegistry.forgetOfficial(p) }
         start(p)
+    }
+
+    private func isIdle(_ p: Provider) -> Bool {
+        switch states[p] {
+        case nil, .idle: true
+        default: false
+        }
     }
 
     private func start(_ p: Provider, quiet: Bool = false) {
@@ -200,7 +207,7 @@ final class Accounts: ObservableObject {
         }
         let request = UUID()
         requests[p] = (request, ProcessInfo.processInfo.systemUptime)
-        if !quiet || !isReady(p) { states[p] = .loading }
+        if !quiet || isIdle(p) { states[p] = .loading }
         Task { [probe] in
             let result = await Task.detached(priority: .utility) { probe(p, executable) }.value
             guard requests[p]?.id == request else { return }
@@ -208,15 +215,15 @@ final class Accounts: ObservableObject {
             switch result {
             case .available(let value):
                 saveReading(value, for: p)
-                if !isReady(p) { states[p] = .ready }
+                if states[p] != .ready { states[p] = .ready }
             case .signedOut:
-                readings[p] = nil
-                states[p] = .signedOut
+                if readings[p] != nil { readings[p] = nil }
+                if states[p] != .signedOut { states[p] = .signedOut }
             case .signedOutKeepingReading(let fallback):
                 if let fallback { saveReading(fallback, for: p) }
-                states[p] = .signedOut
+                if states[p] != .signedOut { states[p] = .signedOut }
             case .failed(let reason):
-                states[p] = .failed(reason)
+                if states[p] != .failed(reason) { states[p] = .failed(reason) }
             }
         }
     }

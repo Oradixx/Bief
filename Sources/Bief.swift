@@ -70,7 +70,7 @@ final class Bief: NSObject, NSApplicationDelegate {
         let beat = Accounts.heartbeat()
         if beat < 60 {
             fastTimer = Timer.scheduledTimer(withTimeInterval: beat, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.accounts.refreshDue() }
+                Task { @MainActor in self?.accounts.refreshDue(discovering: false) }
             }
         }
     }

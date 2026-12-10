@@ -217,7 +217,7 @@ private struct DisplaySettings: View {
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Card {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
-                    ForEach(Provider.allCases.filter(accounts.enabled.contains)) { p in
+                    ForEach(accounts.orderedProviders.filter(accounts.enabled.contains)) { p in
                         Toggle(isOn: Binding(get: { !accounts.isHidden(p) }, set: { accounts.setHidden(p, !$0) })) {
                             HStack(spacing: 6) {
                                 ProviderLogo(provider: p, size: 14).foregroundStyle(panel.logoContrast.foreground)
@@ -236,7 +236,7 @@ private struct DisplaySettings: View {
             Toggle(isOn: $shares.shown) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Répartition des modèles")
-                    Text("Compte les tokens dans les journaux locaux de Claude Code, Codex et Mistral Vibe.")
+                    Text("Compte les tokens dans les journaux locaux de \(Self.frenchList(["Claude Code", "Codex", "Mistral Vibe"] + ExtensionSlots.tokenSources.map(\.name))).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -255,6 +255,11 @@ private struct DisplaySettings: View {
             }
         }
         Card { LibraryLinks() }
+    }
+
+    private static func frenchList(_ items: [String]) -> String {
+        guard items.count > 1 else { return items.first ?? "" }
+        return items.dropLast().joined(separator: ", ") + " et " + items.last!
     }
 }
 

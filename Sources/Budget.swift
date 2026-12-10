@@ -124,7 +124,7 @@ final class BudgetModel: ObservableObject {
     /// Devise des nouveaux paiements ; les paiements enregistrés ne sont pas convertis.
     @Published var preferredCurrency: String { didSet { defaults.set(preferredCurrency, forKey: "preferredCurrency") } }
     @Published var cardExpanded = false
-    @Published var compactPeakExpanded = false
+    @Published var expandedCompactPeaks: Set<String> = []
     @Published var draft = PaymentDraft()
     @Published var customName = ""
     @Published private(set) var editing: String?  // clé en cours de saisie ; « + » : nouvel abonnement
@@ -190,14 +190,23 @@ final class BudgetModel: ObservableObject {
 
     func cancel() { editing = nil }
 
-    /// Choisir un forfait du catalogue remplit le montant vide, ou celui qui venait déjà du catalogue, mais seulement
-    /// si l’offre est dans la devise choisie.
+    /// Choisir un forfait du catalogue remplit le montant vide ou issu du catalogue s’il est gratuit, dans la devise choisie
+    /// ou celle déjà affichée.
     func choose(_ offer: PlanOffer, for key: String) {
         let previous = self.offer(key, named: draft.plan)
-        let fromCatalog = previous?.price == draft.value && previous?.currency == draft.currency && !draft.annual
+        let fromCatalog = previous != nil && previous?.price == draft.value && !draft.annual
+            && (previous?.currency == draft.currency || previous?.price == 0)
         draft.plan = offer.name
-        if offer.currency == preferredCurrency, draft.value == nil || fromCatalog {
+        guard draft.value == nil || fromCatalog else { return }
+        if offer.price == 0 {
+            draft.amount = Budget.number(0)
+            draft.annual = false
+        } else if offer.currency == preferredCurrency || (fromCatalog && offer.currency == draft.currency) {
             suggest(offer.price, offer.currency)
+        } else if fromCatalog {
+            draft.amount = ""
+            draft.currency = preferredCurrency
+            draft.annual = false
         }
     }
 

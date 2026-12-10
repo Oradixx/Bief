@@ -190,8 +190,11 @@ enum ExtensionsTests {
         let replies = Replies()
         let other = UserDefaults(suiteName: suite + "-bis")!
         defer { other.removePersistentDomain(forName: suite + "-bis") }
+        final class Counter: @unchecked Sendable { var count = 0 }
+        let locateCounter = Counter()
         let ordered = Accounts(defaults: other, journal: UsageJournal(directory: dir.appendingPathComponent("bis")),
-                               locate: { p, _ in p == .codex ? tool : nil }, probe: { _, _ in replies.pop() })
+                               locate: { p, _ in locateCounter.count += 1; return p == .codex ? tool : nil },
+                               probe: { _, _ in replies.pop() })
         func reply(_ age: TimeInterval, _ used: Double) -> ProbeResult {
             .available(Reading(plan: "Daté", limits: [Quota(id: "five_hour", title: "5 heures", used: used, reset: nil, weekly: false)],
                                observedAt: now.addingTimeInterval(-age)))
@@ -206,6 +209,28 @@ enum ExtensionsTests {
             precondition(ordered.readings[codex]?.value.limits.first?.used == expected, "relevé \(age) s : \(expected)")
         }
         precondition(ordered.readings[codex]?.date == now.addingTimeInterval(-50))
+
+        // Relecture silencieuse sans discover ni clignotement sur état déconnecté ou en échec.
+        let beforeRefresh = locateCounter.count
+        replies.next = [.signedOutKeepingReading(nil)]
+        ordered.refresh(codex)
+        try await wait { ordered.states[codex] == .signedOut }
+        try await Task.sleep(nanoseconds: 350_000_000)
+        replies.next = [.failed("hors ligne")]
+        ordered.refreshDue(discovering: false)
+        precondition(locateCounter.count == beforeRefresh, "refreshDue(discovering: false) ne relance pas discover")
+        precondition(ordered.states[codex] == .signedOut, "relecture silencieuse depuis signedOut sans clignotement")
+        try await wait { ordered.states[codex] == .failed("hors ligne") }
+        try await Task.sleep(nanoseconds: 350_000_000)
+        replies.next = [.signedOutKeepingReading(nil)]
+        ordered.refreshDue(discovering: false)
+        precondition(ordered.states[codex] == .failed("hors ligne"), "relecture silencieuse depuis failed sans clignotement")
+        try await wait { ordered.states[codex] == .signedOut }
+
+        ExtensionSlots.providerOrder = [.kiro, .claude]
+        precondition(ordered.orderedProviders.prefix(2) == [.kiro, .claude] && ordered.orderedProviders.contains(.codex),
+                     "orderedProviders suit ExtensionSlots.providerOrder")
+        ExtensionSlots.providerOrder = []
     }
 
     static func seal() {

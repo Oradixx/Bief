@@ -23,8 +23,8 @@ struct ConnectionsView: View {
                         Text("Installe le client de ton fournisseur, puis clique sur Rechercher. Si tu l’as déjà installé ailleurs, utilise « Choisir l’exécutable… » dans son menu.")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(Provider.allCases.filter { accounts.clients[$0] != nil || accounts.enabled.contains($0) }) { row($0) }
-                    let others = Provider.allCases.filter { accounts.clients[$0] == nil && !accounts.enabled.contains($0) }
+                    ForEach(accounts.orderedProviders.filter { accounts.clients[$0] != nil || accounts.enabled.contains($0) }) { row($0) }
+                    let others = accounts.orderedProviders.filter { accounts.clients[$0] == nil && !accounts.enabled.contains($0) }
                     if !others.isEmpty {
                         if accounts.clients.isEmpty { ForEach(others) { row($0) } }
                         else {
