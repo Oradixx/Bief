@@ -319,6 +319,7 @@ final class TokenScanner: @unchecked Sendable {
         for session in readFile(source: "Mistral Vibe", { try manager.contentsOfDirectory(atPath: vibeRoot.path) }) ?? [] {
             autoreleasepool {
                 let directory = vibeRoot.appendingPathComponent(session)
+                guard attributes(of: directory, source: "Mistral Vibe")?[.type] as? FileAttributeType == .typeDirectory else { return }
                 let files = journals(under: directory.appendingPathComponent("journal"), source: "Mistral Vibe").sorted { $0.path < $1.path }
                 guard let date = files.compactMap({ modified($0, source: "Mistral Vibe") }).max(), date >= horizon else { return }
                 live.insert("vibe:" + directory.path)

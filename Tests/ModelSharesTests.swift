@@ -116,9 +116,11 @@ enum ModelSharesTests {
         try write(".vibe/logs/session/unified/s2/journal/000.jsonl", lines(vibe(0.5, input: 50)))
         try write(".vibe/logs/session/unified/s2/meta.json", #"{"config":{"active_model":"devstral"}}"#)
         try write(".vibe/logs/session/unified/vide/meta.json", "{}")
+        try write(".vibe/logs/session/unified/.vibe-meta-01.lock", "")
 
         shares = scanner.shares(days: 7, now: now)
         func tokens(_ key: String) -> Int? { shares.list.first { $0.key == key }?.tokens }
+        expect(shares.sources(with: .unreadable).isEmpty, "fichiers verrous Vibe ignorés sans signaler la source illisible")
         expect(tokens("codex/gpt-exemple") == 1300, "Codex : cumul de chaque session récente")
         expect(tokens("vibe/mistral-medium-latest") == 418, "Vibe : cumul moins ce qui précède la période, modèle du journal")
         expect(tokens("vibe/devstral") == 50, "Vibe : modèle de meta.json à défaut de modèle dans le journal")
