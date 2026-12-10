@@ -198,6 +198,9 @@ struct ProvidersTests {
         check(value?.limits.map(\.period) == ["sem.", "5 h"], "libellés de barre · titres Antigravity")
         check(value?.limits.map(\.weekly) == [true, false], "semaine Antigravity")
         check(value?.limits.map(\.window) == [.duration(604_800), .duration(18_000)], "durées Antigravity")
+        let ordered = reading(Provider.antigravity.probe(at: fake(usage: #"printf 'Gemini Models\tWeekly Remaining\t80 %%\t2030-01-07T00:00:00Z\nGemini Models\tFive Hour Remaining\t90 %%\nClaude and GPT models\tWeekly Remaining\t70 %%\nClaude and GPT models\tFive Hour Remaining\t55%%\n'"#), timeout: 10))
+        check(ordered?.limits.map(\.id) == ["gemini.5-heures", "gemini.semaine", "claude-et-gpt.5-heures", "claude-et-gpt.semaine"],
+              "Antigravity : 5 heures avant semaine dans chaque groupe")
         let out = fake(usage: "echo 'Error: Please sign in to view account usage.' >&2; exit 1")
         check(Provider.antigravity.probe(at: out, timeout: 10) == .signedOut, "Antigravity déconnecté")
         check(failed(Provider.antigravity.probe(at: fake(usage: "exit 1"), timeout: 10)), "Antigravity en panne")

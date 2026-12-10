@@ -445,7 +445,8 @@ private func probeAntigravity(_ session: Session) throws -> ProbeResult {
 
 // Une ligne par fenêtre : « groupe ⇥ fenêtre Remaining ⇥ N % ⇥ date ISO ».
 func antigravityReading(_ text: String) -> ProbeResult {
-    var limits: [Quota] = []
+    var entries: [(group: Int, rank: Int, index: Int, quota: Quota)] = []
+    var groups: [String: Int] = [:]
     for line in stripANSI(text).split(whereSeparator: \.isNewline) {
         let fields = line.replacingOccurrences(of: #"\s{2,}"#, with: "\t", options: .regularExpression)
             .split(separator: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -458,12 +459,17 @@ func antigravityReading(_ text: String) -> ProbeResult {
         let weekly = lower.contains("week")
         let short = lower.contains("five") || lower.contains("5")
         let window = weekly ? "semaine" : short ? "5 heures" : label
-        limits.append(Quota(id: slug(group) + "." + slug(window), title: "\(group) · \(window)", used: Values.clamp(100 - left),
-                            reset: fields.count > 3 ? Values.isoDate(fields[3]) : nil, weekly: weekly,
-                            window: weekly ? .duration(7 * 86400) : short ? .duration(5 * 3600) : nil,
-                            period: weekly ? "sem." : short ? "5 h" : quotaPeriod(in: label)))
+        let groupIndex = groups[group] ?? { let next = groups.count; groups[group] = next; return next }()
+        let rank = short ? 0 : weekly ? 1 : 2
+        let quota = Quota(id: slug(group) + "." + slug(window), title: "\(group) · \(window)", used: Values.clamp(100 - left),
+                          reset: fields.count > 3 ? Values.isoDate(fields[3]) : nil, weekly: weekly,
+                          window: weekly ? .duration(7 * 86400) : short ? .duration(5 * 3600) : nil,
+                          period: weekly ? "sem." : short ? "5 h" : quotaPeriod(in: label))
+        entries.append((groupIndex, rank, entries.count, quota))
     }
-    if limits.isEmpty { return .failed("Format du quota Antigravity non reconnu.") }
+    if entries.isEmpty { return .failed("Format du quota Antigravity non reconnu.") }
+    // Fenêtre courte (5 heures) avant la semaine dans chaque groupe, comme Claude et Codex.
+    let limits = entries.sorted { ($0.group, $0.rank, $0.index) < ($1.group, $1.rank, $1.index) }.map(\.quota)
     return .available(Reading(plan: nil, limits: limits))
 }
 
