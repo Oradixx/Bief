@@ -12,21 +12,25 @@ Bief shows the quotas of your AI assistants in the macOS menu bar. Pick a main p
 
 The app’s interface is currently in French. This page quotes its buttons as they appear, followed by their meaning.
 
-<img src="docs/apercu-bief.png" alt="Bief gauge and panel with demo data: Claude at 24% of its five-hour window and 63% of its week." width="380">
+<img src="docs/apercu-bief.png" alt="Bief gauge and panel with demo data: Claude Pro at 24% of its five-hour window and 63% of its week, Codex Plus at 18%, Ollama local model status, and a seven-day model token breakdown." width="380">
 
 ## What you get
 
-**In the panel.** The **Essentiel** tab shows your main provider first, then the other providers you checked, followed by the free memory of your Mac and a warning when it runs hot. The **Abonnements** (subscriptions) tab shows your budget, the remaining providers, and groups those still at 0%. The top of the panel says how old the oldest reading on screen is. Kiro bonus credits that expire within three days are flagged. In **Réglages → Affichage** you can hide a card without ceasing to track it. **Copier une image du panneau** (in the **⋯** menu) copies the current tab without buttons or amounts (cards added by an extension stay visible); check it before sharing, as it shows your plans and usage.
+**In the panel.** The **Essentiel** tab shows your main provider first (or all cards in your chosen order / sorted by highest usage), your checked providers with their subscription plan badge next to their name, optional **Modèles locaux** status, and your Mac’s free memory with a warning when it runs hot. The **Abonnements** (subscriptions) tab shows your budget, the remaining providers, and groups those still at 0%. A **Compact** mode (`320 pt`), configurable **Lanceurs rapides** at the bottom for installed AI apps that are closed, and **Copier une image du panneau** (without buttons, amounts or local servers; check before sharing) are built in.
+
+**Refresh cadence.** Background checks default to every 15 minutes (pick **5 min**, **15 min**, **30 min**, **1 h** or **Manuel** in **Réglages → Affichage**), and opening the panel triggers an automatic refresh with a one-minute debounce.
 
 **Pace and forecasts.** When the length of a quota window is known, a mark on the bar shows where steady use would be by now. Hover for the gap in points and the projected level at the next reset. A warning appears when, at the current pace, you would reach the limit before the reset. A note reminds you of a window of more than a day that resets within 24 hours with more than half still unused. These are straight-line estimates, not promises.
 
 **Weekly history.** Under **Budget et historique**, weekly quotas show this week against the previous one and steady use, and the highest reading of each week Bief has kept (eight weeks).
 
-**Model breakdown (optional, off by default).** Turn on **Répartition des modèles** in **Réglages → Affichage** to see tokens per model over 1, 7 or 30 days, counted from the logs that Claude Code, Codex and Mistral Vibe write on your Mac, with an estimate of the Claude part at public API prices. Cache reads are not counted as tokens. Codex and Vibe sessions are counted event by event, each difference going to the model active at that moment, so a session that started before the period only counts what happened inside it. Vibe logs the model once, when the session starts: if you switch model mid-session, the whole session stays with the first one.
+**Local models (optional).** Add local Ollama (`/api/ps`) or OpenAI-compatible (`/v1/models`) servers in **Réglages → Modèles locaux** (one-click presets for Ollama, LM Studio and `llama-server`, or a custom URL) to track loaded models and Mac memory/thermal pressure in **Essentiel**.
+
+**Model breakdown (optional, off by default).** Turn on **Répartition des modèles** in **Réglages → Affichage** to see tokens per model over 1, 7 or 30 rolling days, counted from local logs and SQLite history written by **Claude Code**, **Codex**, **Mistral Vibe**, **Antigravity** and **OpenCode**, with an estimate of the Claude part at public API prices. Cache reads are excluded. Codex and Vibe sessions are counted event by event, each difference going to the model active at that moment, so a session that started before the period only counts what happened inside it. Vibe logs the model once when the session starts.
 
 **Plans and budget.** Enter what you really pay, with an optional renewal date and end of offer. Bief compares it with the public plans it ships for Claude, ChatGPT, GitHub Copilot, Kiro, Google AI and Mistral, including student offers if you ask for them, and you can add other subscriptions by name. Totals are kept per currency, without conversion. Prices carry the date they were checked and may be out of date.
 
-**Settings.** **Réglages…** opens one window for providers, display, the menu bar and subscriptions. For the menu bar, tick up to three of: the most used limit of your main provider, the most used limit overall, or any specific limit. **Automatique** shows, on its own, the limits expected to reach at least 50% by their reset (or the single most at risk), leaving out those already used up.
+**Settings.** **Réglages…** opens one window for providers, display (cadence, card order/visibility, launchers), the menu bar, local models and subscriptions. For the menu bar, tick up to three of: the most used limit of your main provider, the most used limit overall, or any specific limit. **Automatique** shows, on its own, the limits expected to reach at least 50% by their reset (or the single most at risk), leaving out those already used up.
 
 <a id="installer-bief"></a>
 
@@ -36,7 +40,7 @@ Choose one of the two methods below. Both are free and compile the same app on y
 
 ### From the Finder
 
-**[Download Bief 0.2.2 for macOS (ZIP to build)][archive-macos]**
+**[Download Bief 0.3.0 for macOS (ZIP to build)][archive-macos]**
 
 1. Unzip the archive and open **Install.command**. If Apple’s tools are missing, accept their installation (**Install.command** asks in French; press **Return** to say yes), then run **Install.command** again. Apple may ask for an administrator account.
 2. The script installs **Bief.app** in your personal Applications folder and opens it.
@@ -83,6 +87,9 @@ The same window links to [AI Library](https://oradixx.github.io/AI-library/) and
 | Kiro | [Kiro CLI](https://kiro.dev/cli/) 3.4 or later |
 | Antigravity | [Antigravity CLI](https://antigravity.google/product/antigravity-cli) 1.5.22 or later |
 | Mistral Vibe | [Vibe](https://docs.mistral.ai/vibe/code/cli) and its app-server |
+| OpenCode | [OpenCode](https://opencode.ai/) (`opencode stats`) |
+
+You can also click **Ajouter…** in **Tes fournisseurs** to track custom providers from a local JSON quota file or an executable script, using the built-in schema reference and **Tester** button.
 
 The initial search only checks which clients are present. **Suivre le quota** then allows Bief to query the client you chose. If you need to sign in, **Se connecter…** (sign in) starts the official flow in Terminal. An existing session is used when it is still valid. For a client installed in an unusual location, pick **Choisir l’exécutable…** (choose the executable) from its menu.
 
@@ -94,10 +101,11 @@ Expand **Budget et historique** under a provider to see its history; **Ajouter�
 
 Two features go further, and you should know what they do:
 
-- **Model breakdown**, only if you turn it on: Bief reads the session logs in `~/.claude/projects`, `~/.codex` and `~/.vibe`. Those files also contain your conversations. Bief keeps only token counts and model names, in memory, and sends nothing.
+- **Model breakdown**, only if you turn it on: Bief reads local session logs and conversation databases in `~/.claude/projects`, `~/.codex`, `~/.vibe`, `~/.gemini/antigravity*/conversations` and `~/.local/share/opencode/opencode.db`. Those files also contain your conversations. Bief keeps only token counts and model names in memory, and sends nothing.
+- **Local models**, only if you configure servers: Bief sends read-only `GET` requests (`/api/ps`, `/v1/models`, without cookies or redirects) only to the local server endpoints you explicitly add.
 - **Price check**, off by default: turn on **Vérifier les prix en ligne** in **Réglages → Abonnements et budget**, and, only if you follow Kiro or GitHub Copilot or entered a payment for them, about once a week Bief downloads the public pricing pages of that service (`kiro.dev`, `docs.github.com`), without account, cookie or redirect. Those servers see your IP address and the fixed name `Bief`. While it is off, no request is made and the prices shipped with the app are used. A downloaded amount is kept only if it stays between half and three times the shipped price of the same plan. Only the amounts and the check date are stored; if a page changes shape, the shipped prices stay.
 
-Everything Bief writes is in `~/Library/Application Support/io.github.oradixx.M5Bar/`: `usage-history.json`, `payments.json` and `plan-prices.json`.
+Everything Bief writes is in `~/Library/Application Support/io.github.oradixx.M5Bar/`: `usage-history.json`, `payments.json`, `plan-prices.json` and `custom-providers.json`.
 
 ## Build and test
 
@@ -125,4 +133,4 @@ Bief’s code is available under the [MIT License](LICENSE), including the code 
 
 Provider icons come from [OpenUsage](https://github.com/robinebers/openusage) and the [Mistral Vibe repository](https://github.com/mistralai/mistral-vibe). See [icon sources and notices](Notices/README.md). Bief is an independent app, not affiliated with or endorsed by these projects or providers. Names and logos belong to their owners.
 
-[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.2.2/Bief-0.2.2-installation.zip
+[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.3.0/Bief-0.3.0-installation.zip
