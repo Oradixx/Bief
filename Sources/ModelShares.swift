@@ -2,6 +2,7 @@
 // écrivent sur ce Mac. Ces journaux contiennent aussi les conversations : seuls les compteurs de tokens et le nom du modèle
 // en sont retenus, en mémoire seulement. Rien n’est écrit ni envoyé. Lectures de cache exclues des tokens.
 
+import AppKit
 import SwiftUI
 
 struct TokenCount: Sendable {
@@ -501,13 +502,24 @@ enum ShareFormat {
         return family.capitalized + (words.count > 1 ? " " + words.dropFirst().joined(separator: ".") : "")
     }
 
-    /// Couleur par famille, stable d’un relevé à l’autre ; les inconnus suivent leur rang.
+    private static func adaptive(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1)
+        })
+    }
+
+    /// Couleur par famille, stable d’un relevé à l’autre et contrastée dans les deux apparences ; les inconnus suivent leur rang.
     static func color(_ count: TokenCount, rank: Int) -> Color {
         if let color = count.color { return color }
         let families: [(String, Color)] = [
-            ("opus", Color(red: 0.85, green: 0.45, blue: 0.32)), ("sonnet", Color(red: 0.95, green: 0.64, blue: 0.38)),
-            ("haiku", Color(red: 0.86, green: 0.78, blue: 0.60)), ("fable", Color(red: 0.86, green: 0.45, blue: 0.62)),
-            ("mistral", Color(red: 0.88, green: 0.28, blue: 0.22)), ("codex/", Color(white: 0.62)),
+            ("opus", adaptive(light: (0.76, 0.34, 0.22), dark: (0.88, 0.48, 0.35))),
+            ("sonnet", adaptive(light: (0.78, 0.45, 0.12), dark: (0.95, 0.65, 0.36))),
+            ("haiku", adaptive(light: (0.62, 0.51, 0.22), dark: (0.86, 0.77, 0.54))),
+            ("fable", adaptive(light: (0.74, 0.28, 0.48), dark: (0.88, 0.48, 0.65))),
+            ("mistral", adaptive(light: (0.80, 0.22, 0.17), dark: (0.92, 0.35, 0.29))),
+            ("codex/", adaptive(light: (0.36, 0.42, 0.50), dark: (0.58, 0.65, 0.74))),
+            ("gemini", adaptive(light: (0.18, 0.45, 0.84), dark: (0.42, 0.68, 1.00))),
         ]
         return families.first { count.key.lowercased().contains($0.0) }?.1
             ?? [Color.indigo, .mint, .brown, .cyan, .pink][rank % 5]
@@ -570,10 +582,14 @@ final class SharesModel: ObservableObject {
 
     static var effectiveTokenSources: [TokenSource] {
         let extra = ExtensionSlots.tokenSources
-        if extra.contains(where: { $0.name.caseInsensitiveCompare("OpenCode") == .orderedSame }) {
-            return extra
+        var builtIn: [TokenSource] = []
+        if !extra.contains(where: { $0.name.caseInsensitiveCompare("Antigravity") == .orderedSame }) {
+            builtIn.append(AntigravityShares.tokenSource)
         }
-        return [OpenCodeProvider.tokenSource] + extra
+        if !extra.contains(where: { $0.name.caseInsensitiveCompare("OpenCode") == .orderedSame }) {
+            builtIn.append(OpenCodeProvider.tokenSource)
+        }
+        return builtIn + extra
     }
 
     /// Au plus une lecture par minute pour une même période.
@@ -672,17 +688,20 @@ private struct Pie: View {
                     let end = i + 1 < slices.count ? starts[i + 1] : 1
                     Ring(start: starts[i], end: slices.count > 1 ? max(starts[i], end - 0.004) : end).fill(slices[i].color)
                         .help("\(slices[i].name) : \(Values.tokens(slices[i].tokens)) tokens")
+                        .accessibilityHidden(true)
                 }
                 VStack(spacing: 0) {
                     Text(Values.tokens(total)).font(.caption.weight(.semibold)).monospacedDigit()
                     Text("tokens").font(.caption2).foregroundStyle(.secondary)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Total : \(Values.tokens(total)) tokens")
             }
             .frame(width: 86, height: 86)
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(slices.indices, id: \.self) { i in
                     HStack(spacing: 6) {
-                        Circle().fill(slices[i].color).frame(width: 7, height: 7)
+                        Circle().fill(slices[i].color).frame(width: 7, height: 7).accessibilityHidden(true)
                         Text(slices[i].name).lineLimit(1)
                         Spacer(minLength: 4)
                         Text(ShareFormat.percent(percentages[i], of: 100)).monospacedDigit().foregroundStyle(.secondary)
@@ -690,6 +709,7 @@ private struct Pie: View {
                     .font(.caption)
                     .help("\(slices[i].name) : \(Values.tokens(slices[i].tokens)) tokens")
                     .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(slices[i].name), \(ShareFormat.percent(percentages[i], of: 100)), \(Values.tokens(slices[i].tokens)) tokens")
                 }
             }
         }

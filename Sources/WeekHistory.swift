@@ -16,18 +16,30 @@ struct WeekHistory: View {
                           shift: comparison.shift)
                     .accessibilityElement()
                     .accessibilityLabel("Tendance de la semaine, \(title)")
+                    .accessibilityValue(Self.trendSummary(current: comparison.current, previous: comparison.previous))
             }
             ForEach(weeks) { week in
                 HStack(spacing: 8) {
                     Text(week.current ? "en cours" : "au " + Values.dayAndMonth(week.end.addingTimeInterval(-1)))
-                        .monospacedDigit().foregroundStyle(.secondary).frame(width: 68, alignment: .leading)
+                        .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 68, alignment: .leading)
                     QuotaBar(used: week.peak)
-                    Text("\(Int(week.peak.rounded())) %").monospacedDigit().frame(width: 40, alignment: .trailing)
+                    Text("\(Int(week.peak.rounded())) %").monospacedDigit()
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 40, alignment: .trailing)
                 }
                 .accessibilityElement(children: .combine)
             }
         }
         .help("Plus haut relevé de chaque semaine. Une semaine sans relevé à sa fin peut avoir fini plus haut.")
+    }
+
+    private static func trendSummary(current: [UsageJournal.Sample], previous: [UsageJournal.Sample]) -> String {
+        var parts: [String] = []
+        if let last = current.last { parts.append("cette semaine : \(Int(last.used.rounded())) %") }
+        if let prev = previous.last { parts.append("semaine précédente : \(Int(prev.used.rounded())) %") }
+        return parts.joined(separator: ", ")
     }
 }
 

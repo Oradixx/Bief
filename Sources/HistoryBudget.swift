@@ -71,9 +71,13 @@ final class UsageJournal: ObservableObject {
     }
 
     private var weeksByProvider: [String: [String: CachedWeeks]] = [:]
+    private var seriesByProvider: [String: [(quota: String, samples: [Sample])]] = [:]
 
     @Published private(set) var samples: [Sample] = [] {
-        didSet { weeksByProvider.removeAll() }
+        didSet {
+            weeksByProvider.removeAll()
+            seriesByProvider.removeAll()
+        }
     }
     @Published private(set) var payments: [String: Payment] = [:]
     @Published private var titles: [String: String] = [:]  // libellés courants, jamais écrits sur le disque
@@ -159,18 +163,24 @@ final class UsageJournal: ObservableObject {
 
     func title(of quota: String, for provider: Provider) -> String? { titles[provider.rawValue + "/" + quota] }
 
+    private func series(forKey key: String) -> [(quota: String, samples: [Sample])] {
+        if let cached = seriesByProvider[key] { return cached }
+        let built = Self.orderedSeries(samples.filter { $0.provider == key })
+        seriesByProvider[key] = built
+        return built
+    }
+
     // Séries d'un fournisseur, hebdomadaires d'abord, relevés dans l'ordre chronologique.
     func series(for provider: Provider) -> [(quota: String, samples: [Sample])] {
-        Self.orderedSeries(samples.filter { $0.provider == provider.rawValue })
+        series(forKey: provider.rawValue)
     }
 
     /// Le pic associé à chaque abonnement parmi les fournisseurs demandés, à la même date.
     func subscriptionPeaks(for keys: Set<String>, now: Date) -> [String: Peak] {
         guard !keys.isEmpty else { return [:] }
-        let byProvider = Dictionary(grouping: samples.filter { keys.contains($0.provider) }, by: \.provider)
         var peaks: [String: Peak] = [:]
-        for (provider, samples) in byProvider {
-            guard let series = Self.orderedSeries(samples).first, series.samples.last?.weekly == true else { continue }
+        for provider in keys {
+            guard let series = series(forKey: provider).first, series.samples.last?.weekly == true else { continue }
             let recent = series.samples.filter { now.timeIntervalSince($0.date) < Self.weeklyDays * 86400 }
             let weeks = weeks(for: provider, quota: series.quota, recent: recent, now: now)
             peaks[provider] = Self.weeklyPeak(from: weeks, now: now)
@@ -382,7 +392,7 @@ struct TrendDisclosure: View {
                         HStack(spacing: 4) {
                             Text("Tendance et historique")
                             Image(systemName: disclosure.expanded ? "chevron.down" : "chevron.right")
-                                .font(.system(size: 8, weight: .semibold)).accessibilityHidden(true)
+                                .font(.caption2.weight(.semibold)).imageScale(.small).accessibilityHidden(true)
                             Spacer(minLength: 0)
                         }
                         .contentShape(Rectangle())

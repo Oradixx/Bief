@@ -80,9 +80,19 @@ struct ProviderLogo: View {
     src.draw(in: NSRect(x: 0, y: 0, width: w, height: h))
     NSGraphicsContext.restoreGraphicsState()
     var minX = w, minY = h, maxX = -1, maxY = -1
-    for y in 0..<h { for x in 0..<w where rep.colorAt(x: x, y: y)?.alphaComponent ?? 0 > 0.05 {
-        minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
-    } }
+    if let data = rep.bitmapData {
+        let bytesPerRow = rep.bytesPerRow
+        let bytesPerPixel = rep.bitsPerPixel / 8
+        if bytesPerPixel >= 4 {
+            let alphaOffset = rep.bitmapFormat.contains(.alphaFirst) ? 0 : 3
+            for y in 0..<h {
+                let row = y * bytesPerRow
+                for x in 0..<w where data[row + x * bytesPerPixel + alphaOffset] > 12 {
+                    minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+                }
+            }
+        }
+    }
     guard maxX >= minX, let cg = rep.cgImage?.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1))
     else { return nil }
     let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))

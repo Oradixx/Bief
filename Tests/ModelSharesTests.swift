@@ -339,7 +339,84 @@ enum ModelSharesTests {
         expect(fallbackReading.counts.first?.tokens == 42 && fallbackReading.issues == [.approximate],
                "OpenCode : repli approché sur schéma inconnu")
 
-        // Pas de doublon quand une extension fournit déjà OpenCode.
+        // Antigravity SQLite + protobuf sur fenêtre glissante, exclusion du cache et nettoyage du nom de modèle.
+        let agyMissing = AntigravityShares.rollingTokens(
+            since: now.addingTimeInterval(-86400), days: 1,
+            directories: [dbDir.appendingPathComponent("agy-absent")]
+        )
+        expect(agyMissing.counts.isEmpty && agyMissing.issues.isEmpty, "dossier Antigravity absent : sans anomalie")
+        expect(AntigravityShares.cleanModelName("Gemini 4 Hydrogen (High)") == "Gemini 4 Hydrogen", "nettoyage suffixe effort")
+
+        func pbVarint(_ value: UInt64) -> [UInt8] {
+            var v = value
+            var out: [UInt8] = []
+            repeat {
+                var byte = UInt8(v & 0x7f)
+                v >>= 7
+                if v != 0 { byte |= 0x80 }
+                out.append(byte)
+            } while v != 0
+            return out
+        }
+        func pbBytes(_ field: Int, _ payload: [UInt8]) -> [UInt8] {
+            pbVarint(UInt64((field << 3) | 2)) + pbVarint(UInt64(payload.count)) + payload
+        }
+        func pbInt(_ field: Int, _ value: UInt64) -> [UInt8] {
+            pbVarint(UInt64((field << 3) | 0)) + pbVarint(value)
+        }
+        func insertBlob(_ database: OpaquePointer?, _ sql: String, idx: Int, blob: [UInt8]) {
+            var stmt: OpaquePointer?
+            expect(sqlite3_prepare_v2(database, sql, -1, &stmt, nil) == SQLITE_OK, "préparation blob")
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int(stmt, 1, Int32(idx))
+            _ = blob.withUnsafeBytes { ptr in
+                sqlite3_bind_blob(stmt, 2, ptr.baseAddress, Int32(blob.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            }
+            expect(sqlite3_step(stmt) == SQLITE_DONE, "insertion blob")
+        }
+
+        let agyDir = dbDir.appendingPathComponent("agy-conv")
+        try FileManager.default.createDirectory(at: agyDir, withIntermediateDirectories: true)
+        let agyDBURL = agyDir.appendingPathComponent("conv-1.db")
+        var agyDB: OpaquePointer?
+        expect(sqlite3_open(agyDBURL.path, &agyDB) == SQLITE_OK, "création base Antigravity")
+        expect(sqlite3_exec(agyDB, "CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB); CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB);", nil, nil, nil) == SQLITE_OK,
+               "schéma Antigravity")
+        insertBlob(agyDB, "INSERT INTO gen_metadata VALUES (?, ?);", idx: 0,
+                   blob: pbBytes(1, pbInt(3, 1525) + pbBytes(21, Array("Gemini 4 Hydrogen (High)".utf8))))
+        insertBlob(agyDB, "INSERT INTO gen_metadata VALUES (?, ?);", idx: 1,
+                   blob: pbBytes(1, pbBytes(4, pbInt(1, 1526)) + pbBytes(21, Array("Gemini 4 Hydrogen (Low)".utf8))))
+        insertBlob(agyDB, "INSERT INTO gen_metadata VALUES (?, ?);", idx: 2,
+                   blob: pbBytes(1, pbInt(3, 1318) + pbBytes(19, Array("gemini-3.8-flash-n".utf8))))
+
+        let secAgo = { (hours: Double) -> UInt64 in
+            UInt64(now.addingTimeInterval(-hours * 3600).timeIntervalSince1970)
+        }
+        insertBlob(agyDB, "INSERT INTO steps VALUES (?, ?);", idx: 0,
+                   blob: pbBytes(1, pbInt(1, secAgo(3)))
+                       + pbBytes(9, pbInt(1, 1525) + pbInt(2, 100) + pbInt(3, 50) + pbInt(5, 9000)))
+        insertBlob(agyDB, "INSERT INTO steps VALUES (?, ?);", idx: 1,
+                   blob: pbBytes(1, pbInt(1, secAgo(2)))
+                       + pbBytes(9, pbInt(1, 1526) + pbInt(2, 30) + pbInt(3, 20)))
+        insertBlob(agyDB, "INSERT INTO steps VALUES (?, ?);", idx: 2,
+                   blob: pbBytes(1, pbInt(1, secAgo(48)))
+                       + pbBytes(9, pbInt(1, 1318) + pbInt(2, 400) + pbInt(3, 100)))
+        sqlite3_close(agyDB)
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: agyDBURL.path)
+
+        let agyDay = AntigravityShares.rollingTokens(since: now.addingTimeInterval(-86400), days: 1, directories: [agyDir])
+        expect(agyDay.counts.count == 1
+                && agyDay.counts.first?.key == "antigravity/gemini-4-hydrogen"
+                && agyDay.counts.first?.name == "Gemini 4 Hydrogen"
+                && agyDay.counts.first?.tokens == 200
+                && agyDay.issues.isEmpty,
+               "Antigravity 24 h glissantes : agrégation sans suffixe, cache exclu")
+        let agyWeek = AntigravityShares.rollingTokens(since: now.addingTimeInterval(-7 * 86400), days: 7, directories: [agyDir])
+        let agyWeekMap = Dictionary(uniqueKeysWithValues: agyWeek.counts.map { ($0.key, $0.tokens) })
+        expect(agyWeekMap == ["antigravity/gemini-4-hydrogen": 200, "antigravity/gemini-3.8-flash-n": 500],
+               "Antigravity 7 jours : étapes de la semaine comptées")
+
+        // Pas de doublon quand une extension fournit déjà OpenCode ou Antigravity.
         await MainActor.run { checkEffectiveTokenSources() }
 
         print(failures == 0 ? "ModelShares : tous les tests passent" : "ModelShares : \(failures) échec(s)")
@@ -348,9 +425,14 @@ enum ModelSharesTests {
 
     @MainActor
     static func checkEffectiveTokenSources() {
-        expect(SharesModel.effectiveTokenSources.map(\.name) == ["OpenCode"], "source OpenCode intégrée par défaut")
+        expect(SharesModel.effectiveTokenSources.map(\.name) == ["Antigravity", "OpenCode"],
+               "sources Antigravity et OpenCode intégrées par défaut")
         ExtensionSlots.tokenSources = [TokenSource(name: "OpenCode") { _, _ in TokenSourceReading() }]
-        expect(SharesModel.effectiveTokenSources.count == 1, "OpenCode non dupliqué si fourni par une extension")
+        expect(SharesModel.effectiveTokenSources.map(\.name) == ["Antigravity", "OpenCode"],
+               "OpenCode non dupliqué si fourni par une extension")
+        ExtensionSlots.tokenSources = [TokenSource(name: "Antigravity") { _, _ in TokenSourceReading() }]
+        expect(SharesModel.effectiveTokenSources.map(\.name) == ["OpenCode", "Antigravity"],
+               "Antigravity non dupliqué si fourni par une extension")
         ExtensionSlots.tokenSources = []
     }
 }

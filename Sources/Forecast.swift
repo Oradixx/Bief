@@ -156,6 +156,7 @@ func usageColor(_ used: Double) -> Color { used < 50 ? .green : used < 80 ? .ora
 
 // Barre de consommation avec son repère de rythme. En dessous de 0,5 %, affiché « 0 % », aucun remplissage.
 struct QuotaBar: View {
+    @Environment(\.colorSchemeContrast) private var contrast
     let used: Double  // de 0 à 100
     var mark: Double? = nil  // de 0 à 1
     var compact = false
@@ -165,7 +166,7 @@ struct QuotaBar: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.secondary.opacity(0.2))
+                Capsule().fill(Color.secondary.opacity(contrast == .increased ? 0.34 : 0.2))
                 if used >= 0.5 {
                     let color = usageColor(used)
                     Group {
@@ -179,6 +180,11 @@ struct QuotaBar: View {
                 }
             }
             .frame(height: height)
+            .overlay {
+                if contrast == .increased {
+                    Capsule().strokeBorder(Color.primary.opacity(0.35), lineWidth: 0.5)
+                }
+            }
             .overlay(alignment: .leading) {
                 if let mark {
                     RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.75)).frame(width: 2, height: 10)
@@ -227,27 +233,35 @@ struct QuotaRow: View {
 
     private func compactRow(_ analysis: Forecast.Analysis, message: Forecast.Message?, now: Date) -> some View {
         let expiry = Forecast.expiry(quota, now: now)
+        let reset = resetText(now: now)
         let forecast = Forecast.help(analysis, message: message?.text)
-        let help = [quota.title, quota.detail, resetText(now: now), forecast, expiry, analysis.useItOrLoseIt]
+        let help = [quota.title, quota.detail, reset, forecast, expiry, analysis.useItOrLoseIt]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+        let valueDescription = quota.value ?? analysis.used.map { "\(Int($0.rounded())) % consommés" }
+        let accessibleValue = [valueDescription, quota.detail, reset]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text(compactTitle ?? quota.compactLabel.title).lineLimit(1)
-                    .frame(width: analysis.used == nil ? nil : 78, alignment: .leading)
-                    .accessibilityHint(help)
+                    .frame(minWidth: analysis.used == nil ? nil : 64,
+                           idealWidth: analysis.used == nil ? nil : 78,
+                           maxWidth: analysis.used == nil ? nil : 92, alignment: .leading)
                 if let used = analysis.used {
                     QuotaBar(used: used, mark: analysis.paceMark, compact: true)
-                        .frame(width: 82).accessibilityHidden(true)
+                        .frame(minWidth: 48, maxWidth: .infinity).accessibilityHidden(true)
                     if quota.value != nil, quota.reset == nil {
                         amount(used).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
-                            .frame(width: 96, alignment: .trailing)
+                            .fixedSize(horizontal: true, vertical: false).layoutPriority(1)
+                            .frame(minWidth: 50, alignment: .trailing)
                     } else {
                         amount(used).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
                             .foregroundStyle(quota.value == nil ? usageColor(used) : Color.primary)
-                            .frame(width: 38, alignment: .trailing)
+                            .fixedSize(horizontal: true, vertical: false).layoutPriority(1)
+                            .frame(minWidth: 36, alignment: .trailing)
                         Text(quota.reset.map { Forecast.countdown(to: $0, now: now) } ?? "")
                             .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                            .lineLimit(1).frame(width: 50, alignment: .trailing)
+                            .lineLimit(1).fixedSize(horizontal: true, vertical: false).layoutPriority(1)
+                            .frame(minWidth: 44, alignment: .trailing)
                     }
                 } else {
                     Spacer(minLength: 6)
@@ -255,6 +269,10 @@ struct QuotaRow: View {
                 }
             }
             .font(.callout)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(quota.title)
+            .accessibilityValue(accessibleValue)
+            .accessibilityHint(forecast)
             if let warning = message?.compactWarning {
                 warningText(warning)
             }
@@ -273,6 +291,8 @@ struct QuotaRow: View {
             Text(message).fixedSize(horizontal: false, vertical: true)
         }
         .font(.caption2).foregroundStyle(.orange)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(showWarningIcon ? message : "Avertissement : \(message)")
     }
 
     @ViewBuilder private func amount(_ used: Double?) -> some View {
@@ -295,7 +315,8 @@ struct QuotaRow: View {
     }
 
     private func detailedRow(_ analysis: Forecast.Analysis, message: Forecast.Message?, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let forecastHelp = Forecast.help(analysis, message: message?.text)
+        return VStack(alignment: .leading, spacing: 4) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(quota.title)
@@ -307,6 +328,7 @@ struct QuotaRow: View {
                         .accessibilityElement()
                         .accessibilityLabel(quota.title)
                         .accessibilityValue("\(Int(used.rounded())) % consommés")
+                        .accessibilityHint(forecastHelp)
                 }
                 if let detail = quota.detail {
                     Text(detail).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -317,7 +339,7 @@ struct QuotaRow: View {
                 }
             }
             .contentShape(Rectangle())
-            .help(Forecast.help(analysis, message: message?.text))
+            .help(forecastHelp)
             if let message, message.warn {
                 warningText(message.text)
             }

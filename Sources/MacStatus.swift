@@ -25,6 +25,10 @@ struct MacStatus: Equatable {
 
     static func pressureColor(_ pressure: Int) -> Color { pressure >= 4 ? .red : pressure >= 2 ? .orange : .secondary }
 
+    static func pressureLabel(_ pressure: Int) -> String? {
+        pressure >= 4 ? "critique" : pressure >= 2 ? "élevée" : nil
+    }
+
     /// `nil` quand tout va bien.
     static func thermalWarning(_ state: ProcessInfo.ThermalState) -> (text: String, color: Color)? {
         switch state {
@@ -40,8 +44,11 @@ struct MacStatusLine: View {
     let status: MacStatus
 
     var body: some View {
+        let pressure = MacStatus.pressureLabel(status.pressure)
+        let memoryText = pressure.map { "\(MacStatus.gigabytes(status.free)) de mémoire libre · pression \($0)" }
+            ?? "\(MacStatus.gigabytes(status.free)) de mémoire libre"
         HStack(spacing: 10) {
-            Label("\(MacStatus.gigabytes(status.free)) de mémoire libre", systemImage: "memorychip")
+            Label(memoryText, systemImage: "memorychip")
                 .foregroundStyle(MacStatus.pressureColor(status.pressure))
                 .help("Mémoire libre selon macOS. Orange ou rouge : pression mémoire élevée ou critique.")
             Spacer(minLength: 4)

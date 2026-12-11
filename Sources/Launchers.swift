@@ -114,18 +114,32 @@ struct ClosedApp: Identifiable, Equatable {
     }
 }
 
+@MainActor
+enum LauncherIcons {
+    private static var cache: [String: NSImage] = [:]
+
+    static func icon(for url: URL) -> NSImage {
+        let path = url.path
+        if let cached = cache[path] { return cached }
+        let image = NSWorkspace.shared.icon(forFile: path)
+        cache[path] = image
+        return image
+    }
+}
+
 struct LaunchersRow: View {
     let apps: [ClosedApp]
+    var compact = false
     let opened: @MainActor () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Text("Ouvrir").font(.caption).foregroundStyle(.secondary).fixedSize()
-            if apps.count > 5 {
+            if apps.count > (compact ? 3 : 5) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     icons
                 }
-                .frame(height: 20)
+                .frame(height: 24)
             } else {
                 icons
             }
@@ -133,14 +147,18 @@ struct LaunchersRow: View {
     }
 
     private var icons: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 4) {
             ForEach(apps) { app in
                 Button {
                     NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) { _, _ in
                         Task { @MainActor in opened() }
                     }
                 } label: {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable().frame(width: 18, height: 18)
+                    Image(nsImage: LauncherIcons.icon(for: app.url))
+                        .resizable()
+                        .frame(width: 18, height: 18)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help("Ouvrir \(app.name)").accessibilityLabel("Ouvrir \(app.name)")
             }

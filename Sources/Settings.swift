@@ -31,52 +31,54 @@ struct SettingsView: View {
         .frame(minWidth: 710, minHeight: 450)
     }
 
+    private var sidebarSelection: Binding<SettingsPane?> {
+        Binding(
+            get: { settings.pane },
+            set: { if let pane = $0 { settings.pane = pane } }
+        )
+    }
+
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 3) {
-                    link(.providers, "Fournisseurs") { Image(systemName: "person.crop.circle") }
-                    link(.display, "Affichage") { Image(systemName: "rectangle.grid.2x2") }
-                    link(.bar, "Barre de menus") { Image(systemName: "menubar.rectangle") }
+        VStack(alignment: .leading, spacing: 0) {
+            List(selection: sidebarSelection) {
+                Section {
+                    sidebarRow(.providers, "Fournisseurs") { Image(systemName: "person.crop.circle") }
+                    sidebarRow(.display, "Affichage") { Image(systemName: "rectangle.grid.2x2") }
+                    sidebarRow(.bar, "Barre de menus") { Image(systemName: "menubar.rectangle") }
                     if ExtensionSlots.usesBuiltinLocalModels {
-                        link(.localModels, "Modèles locaux") { Image(systemName: "cpu") }
+                        sidebarRow(.localModels, "Modèles locaux") { Image(systemName: "cpu") }
                     }
                     ForEach(ExtensionSlots.settingsSections.indices, id: \.self) { index in
                         let section = ExtensionSlots.settingsSections[index]
-                        link(.added(index), section.title) { Image(systemName: section.symbol) }
+                        sidebarRow(.added(index), section.title) { Image(systemName: section.symbol) }
                     }
-                    Divider().padding(.vertical, 7)
-                    Text("Abonnements").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 8)
-                    link(.overview, "Vue d’ensemble") { Image(systemName: "wallet.pass") }
+                }
+                Section("Abonnements") {
+                    sidebarRow(.overview, "Vue d’ensemble") { Image(systemName: "wallet.pass") }
                     ForEach(budget.keys, id: \.self) { key in
-                        link(.subscription(key), budget.name(of: key)) { SubscriptionIcon(key: key) }
+                        sidebarRow(.subscription(key), budget.name(of: key)) { SubscriptionIcon(key: key) }
                     }
                 }
             }
+            .listStyle(.sidebar)
             Divider()
             Button {
                 if budget.editing != BudgetModel.new { budget.startEditing(BudgetModel.new) }
                 settings.pane = .newSubscription
             } label: { Label("Autre abonnement…", systemImage: "plus") }
-            .buttonStyle(.plain).padding(8)
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 8)
         }
-        .padding(12).frame(width: 190)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .frame(width: 200)
     }
 
-    private func link(_ pane: SettingsPane, _ name: String, @ViewBuilder icon: () -> some View) -> some View {
-        Button { settings.pane = pane } label: {
-            HStack(spacing: 8) {
-                icon().frame(width: 16)
-                Text(name).lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 6).fill(settings.pane == pane ? Color.accentColor.opacity(0.18) : Color.clear))
-            .contentShape(Rectangle())
+    private func sidebarRow(_ pane: SettingsPane, _ name: String, @ViewBuilder icon: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            icon().frame(width: 16).accessibilityHidden(true)
+            Text(name).lineLimit(1)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(settings.pane == pane ? .isSelected : [])
+        .tag(pane)
     }
 
     @ViewBuilder private var content: some View {
@@ -163,14 +165,16 @@ struct SettingsView: View {
                 HStack(spacing: 10) {
                     SubscriptionIcon(key: key)
                     VStack(alignment: .leading) {
-                        Text(budget.name(of: key)).fontWeight(.medium)
-                        if let plan = payment.plan { Text(plan).font(.caption).foregroundStyle(.secondary) }
+                        HStack(spacing: 6) {
+                            Text(budget.name(of: key)).fontWeight(.medium)
+                            if let plan = payment.plan, !plan.isEmpty { PlanBadge(text: plan) }
+                        }
                         if payment.isOfferOver() { Text("Offre terminée · prix à revoir").font(.caption).foregroundStyle(.orange) }
                         if let date = payment.due { Text("Échéance · " + Budget.date(date)).font(.caption) }
                     }
                     Spacer()
                     Text(Budget.price(payment.amount, payment.currency) + (payment.annual ? "/an" : "/mois")).monospacedDigit()
-                    Image(systemName: "chevron.right").font(.caption)
+                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }
@@ -179,11 +183,17 @@ struct SettingsView: View {
     }
 }
 
+@MainActor
+private final class DropTargetState: ObservableObject {
+    @Published var targetedID: String?
+}
+
 private struct DisplaySettings: View {
     @ObservedObject var accounts: Accounts
     @ObservedObject var shares: SharesModel
     @ObservedObject var panel: PanelModel
     @ObservedObject private var localModels = LocalModelsStore.shared
+    @StateObject private var dropTarget = DropTargetState()
 
     var body: some View {
         Card {
@@ -244,6 +254,7 @@ private struct DisplaySettings: View {
                     let list = accounts.monitored
                     VStack(spacing: 4) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { index, p in
+                            let targeted = dropTarget.targetedID == p.rawValue
                             HStack(spacing: 8) {
                                 Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
                                 ProviderLogo(provider: p, size: 14).foregroundStyle(panel.logoContrast.foreground)
@@ -256,13 +267,13 @@ private struct DisplaySettings: View {
                                 }
                                 Spacer(minLength: 4)
                                 Button { accounts.moveProvider(p, offset: -1) } label: {
-                                    Image(systemName: "chevron.up")
+                                    Image(systemName: "chevron.up").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
                                 .disabled(index == 0)
                                 .accessibilityLabel("Monter \(p.name)")
                                 Button { accounts.moveProvider(p, offset: 1) } label: {
-                                    Image(systemName: "chevron.down")
+                                    Image(systemName: "chevron.down").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
                                 .disabled(index == list.count - 1)
@@ -270,13 +281,25 @@ private struct DisplaySettings: View {
                             }
                             .padding(.vertical, 3)
                             .padding(.horizontal, 6)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.06)))
+                            .background(RoundedRectangle(cornerRadius: 6).fill(targeted ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.06)))
+                            .overlay(alignment: .top) {
+                                if targeted {
+                                    RoundedRectangle(cornerRadius: 1).fill(Color.accentColor).frame(height: 2).padding(.horizontal, 4)
+                                }
+                            }
                             .contentShape(Rectangle())
                             .draggable(p.rawValue)
                             .dropDestination(for: String.self) { items, _ in
+                                dropTarget.targetedID = nil
                                 guard let dragged = items.first else { return false }
                                 accounts.moveProvider(id: dragged, before: p.rawValue)
                                 return true
+                            } isTargeted: { isOver in
+                                if isOver {
+                                    dropTarget.targetedID = p.rawValue
+                                } else if dropTarget.targetedID == p.rawValue {
+                                    dropTarget.targetedID = nil
+                                }
                             }
                         }
                     }
@@ -351,8 +374,8 @@ private struct DisplaySettings: View {
                         Toggle(isOn: Binding(get: { panel.isLauncherEnabled(item.option.id) },
                                              set: { panel.setLauncherEnabled(item.option.id, $0) })) {
                             HStack(spacing: 6) {
-                                Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
-                                    .resizable().frame(width: 14, height: 14)
+                                Image(nsImage: LauncherIcons.icon(for: item.url))
+                                    .resizable().frame(width: 14, height: 14).accessibilityHidden(true)
                                 Text(item.option.name).lineLimit(1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -373,15 +396,44 @@ private struct DisplaySettings: View {
 
 @MainActor
 private final class BarPreview: ObservableObject {
-    @Published private(set) var accessory = ExtensionSlots.barAccessory?()
+    private struct CacheKey: Equatable {
+        let gauges: [BarGauge]
+        let style: BarStyle
+        let hasAccessory: Bool
+        let accessoryDescription: String?
+        let accessoryLeading: Bool?
+        let version: UInt64
+    }
+
+    @Published private(set) var version: UInt64 = 0
     private var observer: AnyCancellable?
+    private var lastKey: CacheKey?
+    private var cachedImage: NSImage?
 
     init() {
-        let center = NotificationCenter.default
-        observer = center.publisher(for: UserDefaults.didChangeNotification)
-            .merge(with: center.publisher(for: ExtensionSlots.barNeedsUpdate))
+        observer = NotificationCenter.default.publisher(for: ExtensionSlots.barNeedsUpdate)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.accessory = ExtensionSlots.barAccessory?() }
+            .sink { [weak self] _ in self?.version &+= 1 }
+    }
+
+    func image(gauges: [BarGauge], style: BarStyle) -> NSImage? {
+        let accessory = ExtensionSlots.barAccessory?()
+        let key = CacheKey(
+            gauges: gauges, style: style, hasAccessory: accessory != nil,
+            accessoryDescription: accessory?.description, accessoryLeading: accessory?.leading,
+            version: version
+        )
+        if key == lastKey { return cachedImage }
+        let spacing: CGFloat = accessory?.leading == true ? (gauges.count >= BarMetrics.maximum ? 3 : 7) : 4
+        let renderer = ImageRenderer(content: BarLabel(accessory: accessory, spacing: spacing) {
+            BarGauges(gauges: gauges, style: style)
+        })
+        renderer.scale = 2
+        let image = renderer.nsImage
+        image?.isTemplate = true
+        lastKey = key
+        cachedImage = image
+        return image
     }
 }
 
@@ -422,14 +474,6 @@ private struct BarSettings: View {
             gauges = [BarGauge(provider: accounts.primary ?? .claude,
                                quota: Quota(id: "apercu", title: "5 heures", used: 62, reset: nil, weekly: false, period: "5 h"))]
         }
-        let accessory = appearance.accessory
-        let spacing: CGFloat = accessory?.leading == true ? (gauges.count >= BarMetrics.maximum ? 3 : 7) : 4
-        let renderer = ImageRenderer(content: BarLabel(accessory: accessory, spacing: spacing) {
-            BarGauges(gauges: gauges, style: barStyle)
-        })
-        renderer.scale = 2
-        let image = renderer.nsImage
-        image?.isTemplate = true
-        return image
+        return appearance.image(gauges: gauges, style: barStyle)
     }
 }

@@ -7,6 +7,7 @@ private final class ConnectionsSheetState: ObservableObject {
 }
 
 struct ConnectionsView: View {
+    @AppStorage("welcomed") private var welcomed = false
     @ObservedObject var accounts: Accounts
     let finish: () -> Void
     @ObservedObject private var customStore = CustomProviderStore.shared
@@ -53,12 +54,14 @@ struct ConnectionsView: View {
             if let error = accounts.actionError {
                 Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
-            HStack {
-                Text("Une fois cette fenêtre fermée, clique sur l’icône dans la barre des menus.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button(accounts.enabled.isEmpty ? "Plus tard" : "Terminer", action: finish)
-                    .keyboardShortcut(.defaultAction)
+            if !welcomed {
+                HStack {
+                    Text("Une fois cette fenêtre fermée, clique sur l’icône dans la barre des menus.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(accounts.enabled.isEmpty ? "Plus tard" : "Terminer", action: finish)
+                        .keyboardShortcut(.defaultAction)
+                }
             }
         }
         .padding(20)
@@ -79,11 +82,18 @@ struct ConnectionsView: View {
     }
 
     private func row(_ p: Provider) -> some View {
-        HStack(spacing: 10) {
+        let reading = accounts.readings[p]?.value
+        let badge = p.planBadge(in: reading)
+        return HStack(spacing: 10) {
             ProviderLogo(provider: p, size: 22)
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.name).font(.headline)
-                Text(accounts.status(p)).foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Text(p.name).font(.headline)
+                    if let badge { PlanBadge(text: badge) }
+                }
+                if !(accounts.isReady(p) && badge != nil && reading?.plan != nil) {
+                    Text(accounts.status(p)).foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer()
             if accounts.clients[p] == nil {
@@ -230,24 +240,36 @@ private struct CustomProviderEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(draft.id.isEmpty ? "Nouveau fournisseur" : "Modifier le fournisseur").font(.title3.bold())
-            TextField("Nom affiché", text: $draft.name).textFieldStyle(.roundedBorder)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Nom affiché").font(.caption).foregroundStyle(.secondary)
+                TextField("Ex. Mon fournisseur", text: $draft.name).textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Nom affiché")
+            }
             Picker("Source", selection: $draft.kind) {
                 ForEach(CustomProviderConfig.SourceKind.allCases) { Text($0.name).tag($0) }
             }
             .pickerStyle(.segmented)
-            HStack {
-                TextField(draft.kind == .jsonFile ? "~/quotas.json" : "~/bin/quota.sh", text: $draft.path)
-                    .textFieldStyle(.roundedBorder)
-                Button("Choisir…") { draft.browse() }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(draft.kind == .jsonFile ? "Fichier JSON" : "Script ou exécutable")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    TextField(draft.kind == .jsonFile ? "~/quotas.json" : "~/bin/quota.sh", text: $draft.path)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel(draft.kind == .jsonFile ? "Chemin du fichier JSON" : "Chemin du script exécutable")
+                    Button("Choisir…") { draft.browse() }
+                }
             }
             DisclosureGroup("Format JSON attendu") {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(CustomProviderParser.exampleJSON)
-                        .font(.system(.caption2, design: .monospaced))
-                        .textSelection(.enabled)
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
+                    ScrollView {
+                        Text(CustomProviderParser.exampleJSON)
+                            .font(.system(.caption2, design: .monospaced))
+                            .textSelection(.enabled)
+                            .padding(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 200)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
                     HStack {
                         Button(draft.copiedExample ? "Copié" : "Copier l’exemple") {
                             NSPasteboard.general.clearContents()
@@ -271,6 +293,7 @@ private struct CustomProviderEditor: View {
                 if draft.testing { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Annuler", action: cancel)
+                    .keyboardShortcut(.cancelAction)
                 Button("Enregistrer") { save(draft.config()) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!draft.canSave)

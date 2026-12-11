@@ -20,12 +20,28 @@ final class Bief: NSObject, NSApplicationDelegate {
         host.sizingOptions.insert(.preferredContentSize)
         return host
     }()
+    private struct BarRenderSignature: Equatable {
+        let style: BarStyle
+        let gauges: [BarGauge]
+        let fallback: Provider?
+        let hasAccessory: Bool
+        let accessoryDescription: String?
+        let accessoryLeading: Bool?
+        let scale: CGFloat
+        let title: String
+        let extensionVersion: UInt64
+    }
+
     private var preparedPanelLimit: CGFloat?
     private var window: NSWindow?
     private var observer: AnyCancellable?
     private var styleObserver: AnyCancellable?
+    private var extensionObserver: AnyCancellable?
     private var timer: Timer?
     private var fastTimer: Timer?
+    private var lastBarSignature: BarRenderSignature?
+    private var barExtensionVersion: UInt64 = 0
+    private var iconUpdateScheduled = false
 
     static func main() {
         // Avant `Bief()`, qui lit les réglages et le journal d’après les fournisseurs et le dossier déclarés.
@@ -57,13 +73,18 @@ final class Bief: NSObject, NSApplicationDelegate {
         panel.contentViewController = panelHost
         // Préparer la première taille d’ancrage pendant le lancement.
         if let screen = item.button?.window?.screen { preparePanel(for: screen) }
-        observer = accounts.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.updateIcon() }
+        observer = accounts.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.scheduleIconUpdate() }
         styleObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
-            .merge(with: NotificationCenter.default.publisher(for: ExtensionSlots.barNeedsUpdate))
-            .receive(on: RunLoop.main).sink { [weak self] _ in self?.updateIcon() }
+            .receive(on: RunLoop.main).sink { [weak self] _ in self?.scheduleIconUpdate() }
+        extensionObserver = NotificationCenter.default.publisher(for: ExtensionSlots.barNeedsUpdate)
+            .receive(on: RunLoop.main).sink { [weak self] _ in
+                self?.barExtensionVersion &+= 1
+                self?.scheduleIconUpdate()
+            }
         updateIcon()
         accounts.refreshDue()
         refreshPlans()
+        DispatchQueue.main.async { [weak self] in self?.panelModel.refresh() }
         if accounts.enabled.isEmpty && !UserDefaults.standard.bool(forKey: "welcomed") { showSettings(.providers) }
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.accounts.refreshDue(); self?.refreshPlans(); self?.updateIcon() }
@@ -83,38 +104,61 @@ final class Bief: NSObject, NSApplicationDelegate {
         Task { await plans.refreshIfDue(for: wanted) }
     }
 
+    private func scheduleIconUpdate() {
+        guard !iconUpdateScheduled else { return }
+        iconUpdateScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.iconUpdateScheduled = false
+            self.updateIcon()
+        }
+    }
+
     private func updateIcon() {
         guard let button = item?.button else { return }
         var title: String
         let accessory = ExtensionSlots.barAccessory?()
         let (gauges, fallback) = accounts.barPresentation
+        let style = BarStyle.current
+        if !gauges.isEmpty {
+            title = gauges.map(\.summary).joined(separator: "\n")
+        } else {
+            title = accounts.primary.map { "\($0.name) · \(accounts.status($0))" } ?? "Configurer les fournisseurs"
+        }
+        if let description = accessory?.description { title += " · \(description)" }
+        let scale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let signature = BarRenderSignature(
+            style: style, gauges: gauges, fallback: fallback,
+            hasAccessory: accessory != nil, accessoryDescription: accessory?.description,
+            accessoryLeading: accessory?.leading, scale: scale, title: title,
+            extensionVersion: barExtensionVersion
+        )
+        guard signature != lastBarSignature else { return }
+        lastBarSignature = signature
         if !gauges.isEmpty {
             let spacing: CGFloat = accessory?.leading == true ? (gauges.count >= BarMetrics.maximum ? 3 : 7) : 4
             button.image = barImage(BarLabel(accessory: accessory, spacing: spacing) {
-                BarGauges(gauges: gauges, style: .current)
-            }, for: button)
-            title = gauges.map(\.summary).joined(separator: "\n")
+                BarGauges(gauges: gauges, style: style)
+            }, scale: scale)
         } else {
             if let provider = fallback {
                 button.image = barImage(BarLabel(accessory: accessory, spacing: accessory?.leading == true ? 7 : 4) {
                     BarLogo(provider: provider)
-                }, for: button)
+                }, scale: scale)
             } else if let accessory {
-                button.image = barImage(BarLabel(accessory: accessory) { Image(systemName: "gauge.medium") }, for: button)
+                button.image = barImage(BarLabel(accessory: accessory) { Image(systemName: "gauge.medium") }, scale: scale)
             } else {
                 button.image = NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: nil)
             }
-            title = accounts.primary.map { "\($0.name) · \(accounts.status($0))" } ?? "Configurer les fournisseurs"
         }
-        if let description = accessory?.description { title += " · \(description)" }
         button.toolTip = "\(AppIdentity.name) · \(title)"
         button.setAccessibilityLabel(AppIdentity.name)
         button.setAccessibilityValue(title)
     }
 
-    private func barImage(_ content: some View, for button: NSStatusBarButton) -> NSImage? {
+    private func barImage(_ content: some View, scale: CGFloat) -> NSImage? {
         let renderer = ImageRenderer(content: content)
-        renderer.scale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        renderer.scale = scale
         let image = renderer.nsImage
         image?.isTemplate = true
         return image
@@ -155,6 +199,7 @@ final class Bief: NSObject, NSApplicationDelegate {
         panel.performClose(nil)
         accounts.discover()
         plans.reload()
+        panelModel.refreshInstalledLaunchers()
         settings.pane = pane
         if window == nil {
             let content = SettingsView(settings: settings, accounts: accounts, shares: shares, budget: budget,

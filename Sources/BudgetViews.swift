@@ -18,7 +18,7 @@ struct BudgetCard: View {
                     Spacer(minLength: 4)
                     Text(budget.total).font(.caption).monospacedDigit()
                     Image(systemName: budget.cardExpanded ? "chevron.down" : "chevron.right")
-                        .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        .font(.caption2.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }
@@ -45,7 +45,7 @@ struct BudgetCard: View {
                     HStack {
                         Label("Réglages des abonnements", systemImage: "gearshape")
                         Spacer()
-                        Image(systemName: "arrow.up.right.square")
+                        Image(systemName: "arrow.up.right.square").accessibilityHidden(true)
                     }
                     .font(.caption).foregroundStyle(.secondary).contentShape(Rectangle())
                 }
@@ -70,7 +70,7 @@ struct BudgetCard: View {
                     .accessibilityValue(expanded ? "Suivi déplié" : "Suivi replié")
                     .help("Suivi de l’usage sur les quatre dernières semaines")
                     Button { open(.subscription(key)) } label: {
-                        Image(systemName: "arrow.up.right.square").foregroundStyle(.secondary)
+                        Image(systemName: "arrow.up.right.square").accessibilityHidden(true).foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Détail du paiement")
@@ -94,6 +94,7 @@ struct BudgetCard: View {
         HStack(spacing: 6) {
             SubscriptionIcon(key: key, size: 14, compact: compact).panelLogoStyle()
             Text(budget.name(of: key)).lineLimit(1)
+            if let plan = payment.plan, !plan.isEmpty { PlanBadge(text: plan) }
             if disclosure {
                 Image(systemName: expanded ? "chevron.down" : "chevron.right")
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
@@ -282,7 +283,9 @@ struct PaymentEditor: View {
                 }
                 Spacer()
                 Button("Annuler") { budget.cancel() }
+                    .keyboardShortcut(.cancelAction)
                 Button("Enregistrer") { if let destination = budget.save() { saved(destination) } }
+                    .keyboardShortcut(.defaultAction)
                     .disabled(!budget.canSave)
             }
         }

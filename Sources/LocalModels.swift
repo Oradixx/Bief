@@ -264,18 +264,29 @@ struct LocalModelsCard: View {
     var body: some View {
         Card(compact: compact) {
             if model.allOffline && !model.expanded {
-                header(title: "Modèles locaux · arrêtés",
-                       help: "Serveurs locaux arrêtés. Cliquer pour les afficher.") {
-                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                }
-                .onTapGesture { model.expanded = true }
-            } else {
-                header(title: "Modèles locaux", help: "Serveurs locaux configurés") {
-                    if model.allOffline {
-                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                Button { model.expanded = true } label: {
+                    header(title: compact ? "Modèles locaux" : "Modèles locaux · arrêtés",
+                           badge: compact ? "Arrêtés" : nil,
+                           help: "Serveurs locaux arrêtés. Cliquer pour les afficher.") {
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                     }
                 }
-                .onTapGesture { if model.allOffline { model.expanded = false } }
+                .buttonStyle(.plain)
+                .accessibilityValue("Replié")
+            } else {
+                if model.allOffline {
+                    Button { model.expanded = false } label: {
+                        header(title: "Modèles locaux", help: "Serveurs locaux configurés") {
+                            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue("Déplié")
+                } else {
+                    header(title: "Modèles locaux", help: "Serveurs locaux configurés") { EmptyView() }
+                }
                 ForEach(model.enabledServers) { server in
                     serverRow(server)
                 }
@@ -283,17 +294,17 @@ struct LocalModelsCard: View {
         }
     }
 
-    private func header(title: String, help: String, @ViewBuilder trailing: () -> some View) -> some View {
+    private func header(title: String, badge: String? = nil, help: String, @ViewBuilder trailing: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Group {
                 if compact {
-                    CardHeader(title: title) { PanelSymbol(name: "cpu") } trailing: {
+                    CardHeader(title: title, badge: badge) { PanelSymbol(name: "cpu") } trailing: {
                         freeMemory
                         trailing()
                     }
                 } else {
                     HStack(spacing: 7) {
-                        Image(systemName: "cpu").frame(width: 18).panelLogoStyle()
+                        Image(systemName: "cpu").frame(width: 18).panelLogoStyle().accessibilityHidden(true)
                         Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
                         Spacer(minLength: 4)
                         freeMemory
@@ -312,9 +323,18 @@ struct LocalModelsCard: View {
 
     @ViewBuilder private var freeMemory: some View {
         if showMacStatus {
-            Text("\(MacStatus.gigabytes(mac.free)) libres").font(.caption2.monospacedDigit())
-                .foregroundStyle(MacStatus.pressureColor(mac.pressure)).fixedSize()
-                .help("Mémoire libre selon macOS. Orange ou rouge : pression mémoire élevée ou critique.")
+            let pressure = MacStatus.pressureLabel(mac.pressure)
+            HStack(spacing: 3) {
+                if pressure != nil {
+                    Image(systemName: "exclamationmark.triangle").font(.caption2).accessibilityHidden(true)
+                }
+                Text("\(MacStatus.gigabytes(mac.free)) libres").font(.caption2.monospacedDigit()).fixedSize()
+            }
+            .foregroundStyle(MacStatus.pressureColor(mac.pressure))
+            .help("Mémoire libre selon macOS. Orange ou rouge : pression mémoire élevée ou critique.")
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(pressure.map { "\(MacStatus.gigabytes(mac.free)) de mémoire libre, pression \($0)" }
+                                ?? "\(MacStatus.gigabytes(mac.free)) de mémoire libre")
         }
     }
 
@@ -328,6 +348,8 @@ struct LocalModelsCard: View {
                 Spacer(minLength: 4)
                 Text(label).font(.caption).foregroundStyle(color).lineLimit(1)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(server.baseURL)
             if case .active(let items) = status {
                 ForEach(items.prefix(3), id: \.name) { item in
                     HStack(spacing: 4) {
@@ -340,6 +362,7 @@ struct LocalModelsCard: View {
                         }
                     }
                     .font(.caption2).foregroundStyle(.secondary).padding(.leading, 13)
+                    .accessibilityElement(children: .combine)
                 }
                 if items.count > 3 {
                     Text("+ \(items.count - 3) autre\(items.count - 3 > 1 ? "s" : "")")
@@ -390,18 +413,25 @@ struct LocalModelsSettings: View {
         Text("Ajouts rapides").font(.headline)
         HStack(spacing: 8) {
             ForEach(LocalServerConfig.presets, id: \.baseURL) { preset in
+                let targetURL = LocalServerProbe.normalizedBaseURL(preset.baseURL)?.absoluteString ?? preset.baseURL
+                let alreadyAdded = store.servers.contains {
+                    (LocalServerProbe.normalizedBaseURL($0.baseURL)?.absoluteString ?? $0.baseURL) == targetURL
+                }
                 Button {
                     _ = store.add(name: preset.name, baseURL: preset.baseURL)
                 } label: {
-                    Label(preset.name, systemImage: "plus")
+                    Label(preset.name, systemImage: alreadyAdded ? "checkmark" : "plus")
                 }
+                .disabled(alreadyAdded)
             }
         }
         Text("Serveur personnalisé").font(.headline)
         Card {
             HStack(spacing: 8) {
                 TextField("Nom", text: $draft.name).textFieldStyle(.roundedBorder).frame(width: 140)
+                    .accessibilityLabel("Nom du serveur")
                 TextField("http://127.0.0.1:8080", text: $draft.baseURL).textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Adresse HTTP du serveur local")
                 Button("Ajouter") {
                     if store.add(name: draft.name, baseURL: draft.baseURL) {
                         draft.name = ""
@@ -426,8 +456,9 @@ struct LocalModelsSettings: View {
                     HStack(spacing: 8) {
                         Toggle(isOn: Binding(get: { server.enabled }, set: { store.setEnabled(server.id, $0) })) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(server.name).fontWeight(.medium)
+                                Text(server.name).fontWeight(.medium).lineLimit(1)
                                 Text(server.baseURL).font(.caption).foregroundStyle(.secondary)
+                                    .lineLimit(1).truncationMode(.middle)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -449,6 +480,8 @@ struct LocalModelsSettings: View {
                             store.remove(server.id)
                         } label: {
                             Image(systemName: "trash")
+                                .frame(minWidth: 24, minHeight: 24)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Supprimer \(server.name)")

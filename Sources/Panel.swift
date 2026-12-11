@@ -43,7 +43,7 @@ struct PanelSymbol: View {
     let name: String
 
     var body: some View {
-        Image(systemName: name).font(.system(size: 12.6)).frame(width: 14, height: 14)
+        Image(systemName: name).font(.caption).frame(width: 14, height: 14)
             .panelLogoStyle().accessibilityHidden(true)
     }
 }
@@ -61,6 +61,7 @@ final class PanelModel: ObservableObject {
     @Published private(set) var mac: MacStatus
     @Published var copied = false  // image du panneau copiée, signalée quelques secondes
     @Published private(set) var closedApps: [ClosedApp]
+    private var cachedInstalledLaunchers: [(option: LauncherOption, url: URL)]?
     private let findClosedApps: @MainActor () -> [ClosedApp]
     private let defaults: UserDefaults
 
@@ -68,7 +69,7 @@ final class PanelModel: ObservableObject {
          closedApps: (@MainActor () -> [ClosedApp])? = nil) {
         let find = closedApps ?? { ClosedApp.current(defaults: defaults, extensionLaunchers: ExtensionSlots.launchers) }
         findClosedApps = find
-        self.closedApps = find()
+        self.closedApps = closedApps == nil ? [] : find()
         self.defaults = defaults
         tab = PanelTab(rawValue: defaults.integer(forKey: "tab")) ?? .essential
         compact = defaults.bool(forKey: "compactPanel")
@@ -85,9 +86,15 @@ final class PanelModel: ObservableObject {
         if closedApps != apps { closedApps = apps }
     }
 
-    func installedLaunchers() -> [(option: LauncherOption, url: URL)] {
-        LauncherCatalog.installedOptions(extensionLaunchers: ExtensionSlots.launchers)
+    func refreshInstalledLaunchers() {
+        cachedInstalledLaunchers = LauncherCatalog.installedOptions(extensionLaunchers: ExtensionSlots.launchers)
             .map { ($0.option, $0.url) }
+    }
+
+    func installedLaunchers() -> [(option: LauncherOption, url: URL)] {
+        if let cached = cachedInstalledLaunchers { return cached }
+        refreshInstalledLaunchers()
+        return cachedInstalledLaunchers ?? []
     }
 
     func isLauncherEnabled(_ id: String) -> Bool {
@@ -143,10 +150,11 @@ struct QuotasPanel: View {
                             Divider()
                             HStack(spacing: 10) {
                                 launchers
-                                Spacer()
+                                Spacer(minLength: 4)
                                 TimelineView(.everyMinute) { context in
                                     readingAge(providers, now: context.date)
                                 }
+                                .layoutPriority(1)
                             }
                         } else {
                             launchers
@@ -171,13 +179,21 @@ struct QuotasPanel: View {
     }
 
     @ViewBuilder private var launchers: some View {
-        if !panel.closedApps.isEmpty { LaunchersRow(apps: panel.closedApps, opened: panel.refresh) }
+        if !panel.closedApps.isEmpty { LaunchersRow(apps: panel.closedApps, compact: panel.compact, opened: panel.refresh) }
     }
 
     @ViewBuilder private func readingAge(_ providers: [Provider], now: Date) -> some View {
         if let age = accounts.readingAge(of: providers, now: now) {
-            Text(age.text).font(.caption).foregroundStyle(age.old ? Color.orange : Color.secondary)
-                .lineLimit(1).fixedSize()
+            HStack(spacing: 3) {
+                if age.old {
+                    Image(systemName: "clock.badge.exclamationmark").accessibilityHidden(true)
+                }
+                Text(age.text).lineLimit(1).fixedSize()
+            }
+            .font(.caption)
+            .foregroundStyle(age.old ? Color.orange : Color.secondary)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(age.old ? "\(age.text), ancien relevé" : age.text)
         }
     }
 
@@ -204,29 +220,39 @@ struct QuotasPanel: View {
             }
             Spacer()
             if !shared {
-                if !panel.compact {
-                    Button { DispatchQueue.main.async { copyPicture() } } label: { Image(systemName: "camera") }
-                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    if !panel.compact {
+                        Button { DispatchQueue.main.async { copyPicture() } } label: {
+                            Image(systemName: "camera").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                         .help("Copier une image du panneau").accessibilityLabel("Copier une image du panneau")
-                }
-                Button(action: refresh) { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
-                    .help("Actualiser les quotas").accessibilityLabel("Actualiser les quotas")
-                Button { open(.display) } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
-                    .help("Réglages").accessibilityLabel("Réglages")
-                Menu {
-                    Button("Actualiser les quotas", action: refresh)
-                    Picker("Style de la barre", selection: $barStyle) {
-                        ForEach(BarStyle.allCases) { Text($0.name).tag($0) }
                     }
-                    Toggle("Compact", isOn: $panel.compact)
-                    Button("Copier une image du panneau") { DispatchQueue.main.async { copyPicture() } }
-                    Divider()
-                    Button("Quitter \(AppIdentity.name)") { ExtensionSlots.quit() }
-                } label: { Image(systemName: "ellipsis.circle") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Actions")
-                .foregroundStyle(panel.compact ? Color.secondary : Color.primary)
+                    Button(action: refresh) {
+                        Image(systemName: "arrow.clockwise").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Actualiser les quotas").accessibilityLabel("Actualiser les quotas")
+                    Button { open(.display) } label: {
+                        Image(systemName: "gearshape").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Réglages").accessibilityLabel("Réglages")
+                    Menu {
+                        Button("Actualiser les quotas", action: refresh)
+                        Picker("Style de la barre", selection: $barStyle) {
+                            ForEach(BarStyle.allCases) { Text($0.name).tag($0) }
+                        }
+                        Toggle("Compact", isOn: $panel.compact)
+                        Button("Copier une image du panneau") { DispatchQueue.main.async { copyPicture() } }
+                        Divider()
+                        Button("Quitter \(AppIdentity.name)") { ExtensionSlots.quit() }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Actions")
+                }
+                .foregroundStyle(.secondary)
             }
         }
     }
@@ -293,22 +319,33 @@ struct QuotasPanel: View {
         let sample = accounts.readings[p]
         let primary = accounts.primary == p
         let trendQuota = primary && !shared ? TrendDisclosure.anchor(in: sample?.value.limits ?? []) : nil
+        let fallbackPlan = shared ? nil : budget.payment(p.rawValue)?.plan
+        let badge = panel.compact
+            ? p.compactBadge(in: sample?.value, fallbackPlan: fallbackPlan)
+            : p.planBadge(in: sample?.value, fallbackPlan: fallbackPlan)
         return Card(compact: panel.compact) {
             let help = sample.map { readingHelp($0, provider: p) } ?? accounts.status(p)
             if panel.compact {
-                CardHeader(title: p.compactName, badge: p.compactBadge(in: sample?.value)) {
+                CardHeader(title: p.compactName, badge: badge) {
                     ProviderLogo(provider: p, size: 14, compact: true).panelLogoStyle()
                 } trailing: {
                     if let sample, accounts.isStale(p, date: sample.date), !sample.value.limits.isEmpty {
-                        Text(Accounts.age(Date().timeIntervalSince(sample.date)))
-                            .font(.caption2).foregroundStyle(.orange).lineLimit(1)
+                        let ageText = Accounts.age(Date().timeIntervalSince(sample.date))
+                        HStack(spacing: 2) {
+                            Image(systemName: "clock.badge.exclamationmark").accessibilityHidden(true)
+                            Text(ageText).lineLimit(1)
+                        }
+                        .font(.caption2).foregroundStyle(.orange)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Ancien relevé, \(ageText)")
                     }
                 }
                 .help(help)
             } else {
-                HStack {
+                HStack(spacing: 7) {
                     ProviderLogo(provider: p, size: 18).panelLogoStyle()
-                    Text(p.name).font(.headline).help(help)
+                    Text(p.name).font(.headline).lineLimit(1).help(help)
+                    if let badge { PlanBadge(text: badge) }
                     Spacer()
                     if primary {
                         Text("Principal").font(.caption).foregroundStyle(.secondary)
@@ -319,7 +356,7 @@ struct QuotasPanel: View {
             if case .signedOut = accounts.states[p], p == .claude {
                 Text("Client Claude déconnecté · claude auth login dans un terminal")
                     .foregroundStyle(.red).font(.caption)
-            } else if !panel.compact || sample == nil || !accounts.isReady(p) {
+            } else if (!panel.compact && !(accounts.isReady(p) && badge != nil)) || sample == nil || !accounts.isReady(p) {
                 Text(accounts.status(p)).foregroundStyle(.secondary).font(.caption)
             }
             if let sample {
@@ -332,8 +369,17 @@ struct QuotasPanel: View {
                 }
                 if sample.value.limits.isEmpty { Text("Ce client ne fournit aucun quota chiffré.").font(.caption) }
                 if !panel.compact {
-                    Text("Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption2).foregroundStyle(accounts.isStale(p, date: sample.date) ? Color.orange : Color.secondary)
+                    let stale = accounts.isStale(p, date: sample.date)
+                    let stamp = "Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))"
+                    HStack(spacing: 3) {
+                        if stale {
+                            Image(systemName: "clock.badge.exclamationmark").accessibilityHidden(true)
+                        }
+                        Text(stamp)
+                    }
+                    .font(.caption2).foregroundStyle(stale ? Color.orange : Color.secondary)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(stale ? "Ancien relevé · \(stamp)" : stamp)
                 }
             }
             if !shared {
@@ -357,16 +403,23 @@ struct QuotasPanel: View {
     }
 }
 
-private extension Provider {
+extension Provider {
     var compactName: String {
         name.replacingOccurrences(of: "GitHub Copilot", with: "Copilot")
     }
 
-    func compactBadge(in reading: Reading?) -> String? {
-        guard let reading else { return nil }
-        if let badge = reading.limits.lazy.compactMap({ $0.compactLabel.badge }).first { return badge }
-        if self == .kiro, let plan = reading.plan, plan.hasPrefix("Kiro ") { return String(plan.dropFirst(5)) }
-        return reading.plan
+    func planBadge(in reading: Reading?, fallbackPlan: String? = nil) -> String? {
+        let raw = reading?.plan?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fb = fallbackPlan?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let chosen = (raw?.isEmpty == false ? raw : nil) ?? (fb?.isEmpty == false ? fb : nil)
+        guard let chosen else { return nil }
+        if self == .kiro, chosen.hasPrefix("Kiro ") { return String(chosen.dropFirst(5)) }
+        return chosen
+    }
+
+    func compactBadge(in reading: Reading?, fallbackPlan: String? = nil) -> String? {
+        if let reading, let badge = reading.limits.lazy.compactMap({ $0.compactLabel.badge }).first { return badge }
+        return planBadge(in: reading, fallbackPlan: fallbackPlan)
     }
 
     func compactTitle(for quota: Quota) -> String? {
@@ -391,19 +444,20 @@ struct UnusedCard: View {
             }
             ForEach(providers) { p in
                 let sample = accounts.readings[p]
+                let badge = compact ? p.compactBadge(in: sample?.value) : p.planBadge(in: sample?.value)
                 HStack(spacing: 7) {
                     ProviderLogo(provider: p, size: 14, compact: compact).panelLogoStyle()
                     Text(compact ? p.compactName : p.name).lineLimit(1)
-                    if compact, let badge = p.compactBadge(in: sample?.value) { PlanBadge(text: badge) }
-                    if !compact, let plan = sample?.value.plan { Text(plan).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                    if let badge { PlanBadge(text: badge) }
                     Spacer(minLength: 6)
                     Text("0 %").fontWeight(.semibold).monospacedDigit().foregroundStyle(usageColor(0))
-                        .fixedSize().frame(width: compact ? 38 : 33, alignment: .trailing)
+                        .fixedSize().frame(minWidth: compact ? 36 : 33, alignment: .trailing)
                     let resets = sample?.value.limits.compactMap(\.reset) ?? []
                     let reset = resets.filter { $0 > now }.min() ?? resets.max()
                     Text(reset.map { Forecast.countdown(to: $0, now: now) } ?? "")
                         .font(compact ? .caption : .caption2).monospacedDigit().foregroundStyle(.secondary)
-                        .lineLimit(1).frame(width: 50, alignment: .trailing)
+                        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 46, alignment: .trailing)
                 }
                 .font(.callout)
                 .contentShape(Rectangle())
