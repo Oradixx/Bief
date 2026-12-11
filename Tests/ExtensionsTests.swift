@@ -22,8 +22,10 @@ enum ExtensionsTests {
         print("OK · relevé daté (Reading.observedAt), cadence d’un complément, client relancé seulement à son rythme")
         try await stuckProbeAndLogo()
         print("OK · sonde bloquée abandonnée, logo fabriqué une seule fois")
+        registerDefaultsTest()
+        print("OK · fournisseur public par défaut cède devant une extension")
         seal()  // en dernier : le registre est commun à tout le processus
-        print("OK · registre scellé")
+        print("OK · registre scellé et fournisseurs personnalisés")
     }
 
     static func panelOpening() {
@@ -233,15 +235,36 @@ enum ExtensionsTests {
         ExtensionSlots.providerOrder = []
     }
 
+    static func registerDefaultsTest() {
+        precondition(!ProviderRegistry.registerDefault(ProviderDefinition(id: "fake", name: "Doublon") { _ in .signedOut }),
+                     "registerDefault cède sans erreur si déjà enregistré")
+        precondition(ProviderRegistry.registerDefault(ProviderDefinition(id: "defaut", name: "Défaut") { _ in .signedOut }),
+                     "registerDefault accepte un identifiant libre")
+    }
+
     static func seal() {
         let again = ProviderSupplement { _, _ in .signedOut }
         precondition(!ProviderRegistry.supplement(.copilot, with: again), "second complément refusé")
         let before = Provider.allCases
         ProviderRegistry.seal()
         precondition(!ProviderRegistry.register(ProviderDefinition(id: "tard", name: "Tard") { _ in .signedOut }))
+        precondition(!ProviderRegistry.registerDefault(ProviderDefinition(id: "tard-def", name: "Tard") { _ in .signedOut }))
         precondition(!ProviderRegistry.supplement(.kiro, with: again))
         precondition(Provider.allCases == before && Provider(rawValue: "tard") == nil)
         if ProviderRegistry.supplement(for: .kiro) != nil { preconditionFailure("complément accepté après scellement") }
+
+        ProviderRegistry.setCustomDefinitions([
+            ProviderDefinition(id: "mauvais", name: "Mauvais") { _ in .signedOut },
+            ProviderDefinition(id: "claude", name: "Doublon") { _ in .signedOut },
+            ProviderDefinition(id: "custom.", name: "Vide") { _ in .signedOut },
+            ProviderDefinition(id: "custom.essai", name: "Essai") { _ in .signedOut },
+        ])
+        precondition(Provider(rawValue: "mauvais") == nil && Provider(rawValue: "custom.") == nil
+                     && Provider(rawValue: "custom.essai") != nil,
+                     "fournisseurs personnalisés après scellement : préfixe custom. exigé")
+        ProviderRegistry.setCustomDefinitions([])
+        precondition(Provider.allCases == before && Provider(rawValue: "custom.essai") == nil,
+                     "suppression à chaud")
     }
 
     // Aucun client réel n’est lancé : un chemin choisi invalide vaut client absent, un script factice vaut client présent.

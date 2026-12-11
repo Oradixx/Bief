@@ -83,6 +83,12 @@ enum ExtensionSlots {
     static var barSettings: [@MainActor () -> AnyView] = []
     /// Relue à chaque dessin de la barre ; `nil` : rien à afficher.
     static var barAccessory: (@MainActor () -> BarAccessory?)?
+    /// Mis à `true` par une extension qui fournit sa propre carte et ses réglages de modèles locaux.
+    static var handlesLocalModels = false
+
+    static var usesBuiltinLocalModels: Bool {
+        !handlesLocalModels && !settingsSections.contains { $0.title == "Modèles locaux" }
+    }
 
     /// Appelés à chaque ouverture du panneau, dans leur ordre d’ajout : de quoi relire l’état d’une carte.
     static var panelWillOpen: [@MainActor () -> Void] = []

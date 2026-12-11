@@ -5,6 +5,50 @@ enum AccountState: Equatable {
     case idle, loading, ready, signedOut, failed(String)
 }
 
+enum RefreshCadence: String, CaseIterable, Identifiable {
+    case minutes5 = "5m"
+    case minutes15 = "15m"
+    case minutes30 = "30m"
+    case hour1 = "1h"
+    case manual = "manual"
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .minutes5: "5 min"
+        case .minutes15: "15 min"
+        case .minutes30: "30 min"
+        case .hour1: "1 h"
+        case .manual: "Manuel"
+        }
+    }
+
+    var interval: TimeInterval? {
+        switch self {
+        case .minutes5: 300
+        case .minutes15: 900
+        case .minutes30: 1800
+        case .hour1: 3600
+        case .manual: nil
+        }
+    }
+}
+
+enum CardOrderMode: String, CaseIterable, Identifiable {
+    case custom = "custom"
+    case highestUsage = "highest"
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .custom: "Ordre personnalisé"
+        case .highestUsage: "Limites les plus élevées"
+        }
+    }
+}
+
 @MainActor
 final class Accounts: ObservableObject {
     @Published private(set) var clients: [Provider: URL] = [:]
@@ -19,28 +63,39 @@ final class Accounts: ObservableObject {
     @Published private(set) var checked: Set<String>?
     /// Identifiants des cartes masquées (réglage « hiddenProviders ») : le suivi continue.
     @Published private(set) var hidden: Set<String>
+    @Published var refreshCadence: RefreshCadence {
+        didSet { defaults.set(refreshCadence.rawValue, forKey: "refreshCadence") }
+    }
+    @Published var cardOrderMode: CardOrderMode {
+        didSet { defaults.set(cardOrderMode.rawValue, forKey: "cardOrderMode") }
+    }
+    @Published private(set) var customOrder: [String]?
     let journal: UsageJournal
     private let locate: (Provider, String?) -> URL?
-    private let probe: @Sendable (Provider, URL) -> ProbeResult
+    private let customProbe: (@Sendable (Provider, URL) -> ProbeResult)?
 
     private let defaults: UserDefaults
     private var paths: [String: String]
     private var awaitingLogin: Set<Provider> = []
     private var requests: [Provider: (id: UUID, start: TimeInterval)] = [:]  // départ en temps de fonctionnement
     private var lastAttempt: [Provider: Date] = [:]
+    private var lastClientAttempt: [Provider: Date] = [:]
 
     init(defaults: UserDefaults = .standard, journal: UsageJournal? = nil,
          locate: @escaping (Provider, String?) -> URL? = { $0.executable(customPath: $1) },
-         probe: @escaping @Sendable (Provider, URL) -> ProbeResult = { $0.probe(at: $1) }) {
+         probe: (@Sendable (Provider, URL) -> ProbeResult)? = nil) {
         self.journal = journal ?? UsageJournal()
         self.locate = locate
-        self.probe = probe
+        self.customProbe = probe
         self.defaults = defaults
         barMetrics = BarMetrics.load(defaults)
         checked = defaults.stringArray(forKey: "essentials").map(Set.init)
         enabled = Set((defaults.stringArray(forKey: "providers") ?? []).compactMap(Provider.init(rawValue:)))
         hidden = Set(defaults.stringArray(forKey: "hiddenProviders") ?? [])
         primary = defaults.string(forKey: "primary").flatMap(Provider.init(rawValue:))
+        refreshCadence = defaults.string(forKey: "refreshCadence").flatMap(RefreshCadence.init(rawValue:)) ?? .minutes15
+        cardOrderMode = defaults.string(forKey: "cardOrderMode").flatMap(CardOrderMode.init(rawValue:)) ?? .custom
+        customOrder = defaults.stringArray(forKey: "providerOrder")
         paths = defaults.dictionary(forKey: "clientPaths") as? [String: String] ?? [:]
         // Repli d’affichage seulement : le réglage n’est pas réécrit.
         if primary.map(enabled.contains) != true { primary = fallBackChoice }
@@ -54,8 +109,88 @@ final class Accounts: ObservableObject {
     }
 
     var orderedProviders: [Provider] {
-        let first = ExtensionSlots.providerOrder
-        return first + Provider.allCases.filter { !first.contains($0) }
+        let base = ExtensionSlots.providerOrder + Provider.allCases.filter { !ExtensionSlots.providerOrder.contains($0) }
+        guard let customOrder else { return base }
+        var seen = Set<Provider>()
+        var result: [Provider] = []
+        for id in customOrder {
+            if let p = Provider(rawValue: id), seen.insert(p).inserted { result.append(p) }
+        }
+        return result + base.filter { !seen.contains($0) }
+    }
+
+    func highestUsage(of p: Provider, now: Date = Date()) -> Double? {
+        readings[p]?.value.limits.compactMap { Forecast.used($0, now: now) }.max()
+    }
+
+    func sortedForDisplay(_ providers: [Provider], now: Date = Date()) -> [Provider] {
+        switch cardOrderMode {
+        case .custom:
+            guard customOrder == nil else { return providers }
+            let head = primary.flatMap { providers.contains($0) ? $0 : nil }
+            return (head.map { [$0] } ?? []) + providers.filter { $0 != head }
+        case .highestUsage:
+            let base = orderedProviders
+            return providers.sorted { a, b in
+                let ua = highestUsage(of: a, now: now)
+                let ub = highestUsage(of: b, now: now)
+                if (ua != nil) != (ub != nil) { return ua != nil }
+                if let ua, let ub, ua != ub { return ua > ub }
+                if (a == primary) != (b == primary) { return a == primary }
+                return (base.firstIndex(of: a) ?? .max) < (base.firstIndex(of: b) ?? .max)
+            }
+        }
+    }
+
+    private func saveProviderOrder(enabledOrder: [Provider]) {
+        var full = customOrder ?? orderedProviders.map(\.rawValue)
+        for id in orderedProviders.map(\.rawValue) where !full.contains(id) { full.append(id) }
+        let enabledSet = Set(enabled.map(\.rawValue))
+        let nextEnabled = enabledOrder.map(\.rawValue)
+        var updated: [String] = []
+        var index = 0
+        for id in full {
+            if enabledSet.contains(id) {
+                if index < nextEnabled.count {
+                    updated.append(nextEnabled[index])
+                    index += 1
+                }
+            } else if !updated.contains(id) {
+                updated.append(id)
+            }
+        }
+        while index < nextEnabled.count {
+            let id = nextEnabled[index]
+            if !updated.contains(id) { updated.append(id) }
+            index += 1
+        }
+        customOrder = updated
+        defaults.set(updated, forKey: "providerOrder")
+        if cardOrderMode != .custom { cardOrderMode = .custom }
+    }
+
+    func moveProvider(_ provider: Provider, offset: Int) {
+        var list = customOrder == nil ? monitored : orderedProviders.filter(enabled.contains)
+        guard let from = list.firstIndex(of: provider) else { return }
+        let to = max(0, min(list.count - 1, from + offset))
+        guard to != from else { return }
+        list.remove(at: from)
+        list.insert(provider, at: to)
+        saveProviderOrder(enabledOrder: list)
+    }
+
+    func moveProvider(id: String, before targetID: String) {
+        guard id != targetID, let source = Provider(rawValue: id), let target = Provider(rawValue: targetID) else { return }
+        var list = customOrder == nil ? monitored : orderedProviders.filter(enabled.contains)
+        guard let from = list.firstIndex(of: source), let to = list.firstIndex(of: target) else { return }
+        list.remove(at: from)
+        list.insert(source, at: to)
+        saveProviderOrder(enabledOrder: list)
+    }
+
+    func resetProviderOrder() {
+        customOrder = nil
+        defaults.removeObject(forKey: "providerOrder")
     }
 
     /// Premier fournisseur suivi dont la carte est affichée, à défaut le premier suivi.
@@ -71,13 +206,14 @@ final class Accounts: ObservableObject {
     }
 
     var monitored: [Provider] {
-        orderedProviders.filter(enabled.contains).sorted { $0 == primary && $1 != primary }
+        sortedForDisplay(orderedProviders.filter(enabled.contains))
     }
 
     /// Fournisseurs suivis dont la carte et les jauges sont affichées.
     var shown: [Provider] { monitored.filter { !isHidden($0) } }
     var sections: (essential: [Provider], others: [Provider]) {
-        Essentials.split(followed: shown, primary: primary, checked: checked)
+        let pinPrimary = cardOrderMode == .custom && customOrder == nil
+        return Essentials.split(followed: shown, primary: primary, checked: checked, pinPrimary: pinPrimary)
     }
 
     /// Le fournisseur principal ne se masque pas : il reste en tête d’Essentiel.
@@ -147,6 +283,7 @@ final class Accounts: ObservableObject {
         states[p] = nil
         readings[p] = nil
         lastAttempt[p] = nil
+        lastClientAttempt[p] = nil
         if primary == p { fallBack(to: fallBackChoice) }
     }
 
@@ -164,13 +301,46 @@ final class Accounts: ObservableObject {
         min(60, max(1, providers.map(\.refreshInterval).min() ?? 60))
     }
 
-    func refreshDue(discovering: Bool = true) {
+    func backgroundClientInterval(for p: Provider) -> TimeInterval? {
+        refreshCadence.interval.map { max($0, p.clientInterval) }
+    }
+
+    func staleAge(for p: Provider) -> TimeInterval {
+        guard let interval = backgroundClientInterval(for: p) else { return 3600 }
+        return interval <= 900 ? 3600 : interval * 2 + 1800
+    }
+
+    func isStale(_ p: Provider, date: Date, now: Date = Date()) -> Bool {
+        now.timeIntervalSince(date) > staleAge(for: p)
+    }
+
+    func refreshDue(discovering: Bool = true, now: Date = Date()) {
         if discovering { discover() }
         for p in monitored {
-            // Un fournisseur relu souvent reste sans clignotement pendant la relecture.
-            if Date().timeIntervalSince(lastAttempt[p] ?? .distantPast) >= p.refreshInterval {
-                start(p, quiet: p.refreshInterval < p.clientInterval)
+            if abandonIfTimedOut(p, now: now) { continue }
+            if p.refreshInterval < p.clientInterval {
+                let officialDue = lastClientAttempt[p] == nil
+                    || backgroundClientInterval(for: p).map { now.timeIntervalSince(lastClientAttempt[p]!) >= $0 } == true
+                if now.timeIntervalSince(lastAttempt[p] ?? .distantPast) >= p.refreshInterval {
+                    start(p, quiet: !officialDue || readings[p] != nil, official: officialDue, now: now)
+                }
+            } else if lastAttempt[p] == nil {
+                start(p, quiet: false, official: true, now: now)
+            } else if let interval = backgroundClientInterval(for: p),
+                      now.timeIntervalSince(lastAttempt[p] ?? .distantPast) >= interval {
+                start(p, quiet: false, official: true, now: now)
             }
+        }
+    }
+
+    /// Actualisation à l’ouverture du panneau, bornée par `debounce` entre deux relevés clients.
+    func refreshOnOpen(debounce: TimeInterval = 60, now: Date = Date()) {
+        discover()
+        for p in monitored {
+            if abandonIfTimedOut(p, now: now) { continue }
+            guard now.timeIntervalSince(lastClientAttempt[p] ?? .distantPast) >= debounce else { continue }
+            if requests[p] == nil { ProviderRegistry.forgetOfficial(p) }
+            start(p, quiet: readings[p] != nil, official: true, now: now)
         }
     }
 
@@ -178,7 +348,7 @@ final class Accounts: ObservableObject {
     func refresh(_ p: Provider) {
         guard enabled.contains(p) else { return }
         if requests[p] == nil { ProviderRegistry.forgetOfficial(p) }
-        start(p)
+        start(p, official: true)
     }
 
     private func isIdle(_ p: Provider) -> Bool {
@@ -188,19 +358,25 @@ final class Accounts: ObservableObject {
         }
     }
 
-    private func start(_ p: Provider, quiet: Bool = false) {
+    private func abandonIfTimedOut(_ p: Provider, now: Date) -> Bool {
+        guard let pending = requests[p] else { return false }
+        let limit = min(p.clientInterval, 300)
+        guard ProcessInfo.processInfo.systemUptime - pending.start >= limit else { return false }
+        requests[p] = nil
+        lastAttempt[p] = now
+        lastClientAttempt[p] = now
+        states[p] = .failed("\(p.name) n’a pas répondu à temps.")
+        return true
+    }
+
+    private func start(_ p: Provider, quiet: Bool = false, official: Bool = true, now: Date = Date()) {
         guard enabled.contains(p) else { return }
-        if let pending = requests[p] {
-            // Sonde jamais revenue : abandonnée sans en relancer une aussitôt ; sa réponse tardive sera ignorée.
-            // Comme le délai des sondes, la durée ne compte pas la mise en veille du Mac.
-            if ProcessInfo.processInfo.systemUptime - pending.start >= p.clientInterval {
-                requests[p] = nil
-                lastAttempt[p] = Date()
-                states[p] = .failed("\(p.name) n’a pas répondu à temps.")
-            }
+        if requests[p] != nil {
+            _ = abandonIfTimedOut(p, now: now)
             return
         }
-        lastAttempt[p] = Date()
+        lastAttempt[p] = now
+        if official { lastClientAttempt[p] = now }
         guard let executable = clients[p] else {
             states[p] = .failed(p.builtin == nil ? p.unavailableStatus : "Client introuvable. Vérifie son installation.")
             return
@@ -208,8 +384,13 @@ final class Accounts: ObservableObject {
         let request = UUID()
         requests[p] = (request, ProcessInfo.processInfo.systemUptime)
         if !quiet || isIdle(p) { states[p] = .loading }
-        Task { [probe] in
-            let result = await Task.detached(priority: .utility) { probe(p, executable) }.value
+        let maxAge = backgroundClientInterval(for: p) ?? .infinity
+        let customProbe = self.customProbe
+        Task {
+            let result = await Task.detached(priority: .utility) {
+                if let customProbe { return customProbe(p, executable) }
+                return p.probe(at: executable, officialMaxAge: maxAge)
+            }.value
             guard requests[p]?.id == request else { return }
             requests[p] = nil
             switch result {
@@ -241,15 +422,17 @@ final class Accounts: ObservableObject {
         if case .ready = states[p] { true } else { false }
     }
 
-    /// Âge du plus ancien relevé parmi ces cartes ; `old` au-delà d’une heure. `nil` : aucune carte.
+    /// Âge du plus ancien relevé parmi ces cartes ; `old` au-delà du seuil de la cadence. `nil` : aucune carte.
     func readingAge(of providers: [Provider], now: Date) -> (text: String, old: Bool)? {
         if providers.contains(where: { if case .loading = states[$0] { true } else { false } }) {
             return ("Actualisation…", false)
         }
         guard !providers.isEmpty else { return nil }
-        guard let oldest = providers.compactMap({ readings[$0]?.date }).min() else { return ("Aucun relevé", false) }
+        let dated = providers.compactMap { p in readings[p].map { (provider: p, date: $0.date) } }
+        guard let oldest = dated.map(\.date).min() else { return ("Aucun relevé", false) }
         let age = now.timeIntervalSince(oldest)
-        return ("Relevé " + Self.age(age), age > 3600)
+        let old = dated.contains { isStale($0.provider, date: $0.date, now: now) }
+        return ("Relevé " + Self.age(age), old)
     }
 
     nonisolated static func age(_ seconds: TimeInterval) -> String {
@@ -291,11 +474,13 @@ final class Accounts: ObservableObject {
     private func gauges(of provider: Provider, now: Date) -> [BarGauge] {
         guard let sample = readings[provider] else { return [] }
         let age = now.timeIntervalSince(sample.date)
+        let limit = staleAge(for: provider)
         if !ExtensionSlots.keepsOldBarReadings {
-            guard clients[provider] != nil, age < 3600 else { return [] }
+            guard clients[provider] != nil else { return [] }
+            if refreshCadence != .manual, age >= limit { return [] }
             if case .failed = states[provider] { return [] }
         }
-        let oldAge = age > 3600 ? Self.age(age) : nil
+        let oldAge = age > limit ? Self.age(age) : nil
         return sample.value.limits.filter { $0.used?.isFinite == true && ($0.reset ?? .distantFuture) > now }
             .map { BarGauge(provider: provider, quota: $0, oldAge: oldAge) }
     }

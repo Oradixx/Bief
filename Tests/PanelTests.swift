@@ -256,8 +256,10 @@ enum PanelTests {
         expect((shown?.size.height ?? 0) >= (hidden?.size.height ?? 0) + 70, "carte masquée dans l’image partagée")
         ExtensionSlots.panelCards = []
 
-        // Boutons d’ouverture : applications déclarées, installées et fermées.
-        expect(ExtensionSlots.launchers.isEmpty && PanelModel(defaults: defaults).closedApps.isEmpty, "aucun bouton par défaut")
+        // Boutons d’ouverture : applications installées, cochées et fermées.
+        expect(ExtensionSlots.launchers.isEmpty
+                   && ClosedApp.current(defaults: defaults, locate: { _ in nil }, isRunning: { _ in false }).isEmpty,
+               "aucun bouton sans application installée")
         let launchers = [(bundleID: "org.exemple.ferme", name: "Fermée"), (bundleID: "org.exemple.lance", name: "Lancée"),
                          (bundleID: "org.exemple.absent", name: "Absente")]
         var running: Set<String> = ["org.exemple.lance"]
@@ -294,6 +296,151 @@ enum PanelTests {
                "température")
         let mac = MacStatus.current()
         expect(mac.free > 0 && [1, 2, 4].contains(mac.pressure), "valeurs lues sur ce Mac")
+
+        // Cadence de relevés, seuil d’âge et anti-rebond à l’ouverture.
+        let cadenceSuite = "Bief-cadence-" + UUID().uuidString
+        let cadenceDefaults = UserDefaults(suiteName: cadenceSuite)!
+        let cadenceDir = FileManager.default.temporaryDirectory.appendingPathComponent(cadenceSuite)
+        defer { cadenceDefaults.removePersistentDomain(forName: cadenceSuite); try? FileManager.default.removeItem(at: cadenceDir) }
+        cadenceDefaults.set(["claude", "antigravity"], forKey: "providers")
+        cadenceDefaults.set("claude", forKey: "primary")
+        final class ProbeCounter: @unchecked Sendable { var count = 0 }
+        let probes = ProbeCounter()
+        let cadenceAccounts = Accounts(defaults: cadenceDefaults, journal: UsageJournal(directory: cadenceDir),
+                                       locate: { _, _ in URL(fileURLWithPath: "/source/factice") },
+                                       probe: { _, _ in probes.count += 1; return .available(reading(40)) })
+        expect(cadenceAccounts.refreshCadence == .minutes15 && cadenceDefaults.object(forKey: "refreshCadence") == nil,
+               "cadence par défaut 15 min non écrite")
+        expect(cadenceAccounts.staleAge(for: .claude) == 3600 && cadenceAccounts.staleAge(for: .antigravity) == 5400,
+               "seuil d’âge adapté au fournisseur")
+        cadenceAccounts.refreshCadence = .hour1
+        expect(cadenceAccounts.staleAge(for: .claude) == 9000, "seuil d’âge 1 h : 2 h 30")
+        cadenceAccounts.refreshCadence = .manual
+        let t0 = Date(timeIntervalSince1970: 1_900_000_000)
+        cadenceAccounts.refreshDue(discovering: false, now: t0)
+        try await wait { probes.count == 2 }
+        cadenceAccounts.refreshDue(discovering: false, now: t0.addingTimeInterval(3600))
+        try await Task.sleep(nanoseconds: 100_000_000)
+        expect(probes.count == 2, "mode Manuel : pas de relevé périodique après le relevé initial")
+        cadenceAccounts.refreshOnOpen(debounce: 60, now: t0.addingTimeInterval(30))
+        try await Task.sleep(nanoseconds: 100_000_000)
+        expect(probes.count == 2, "ouverture avant anti-rebond : pas de relance")
+        cadenceAccounts.refreshOnOpen(debounce: 60, now: t0.addingTimeInterval(61))
+        try await wait { probes.count == 4 }
+
+        // Complément rapide : refreshDue ne bloque pas refreshOnOpen.
+        let fastSup = ProviderSupplement(locate: { URL(fileURLWithPath: "/source/secours") },
+                                         resolve: { _, _ in .available(reading(12)) },
+                                         refreshInterval: 0.2)
+        expect(ProviderRegistry.supplement(.mistral, with: fastSup), "complément rapide enregistré")
+        cadenceDefaults.set(["mistral"], forKey: "providers")
+        cadenceDefaults.set("mistral", forKey: "primary")
+        let mistralProbes = ProbeCounter()
+        let fastAccounts = Accounts(defaults: cadenceDefaults, journal: UsageJournal(directory: cadenceDir.appendingPathComponent("fast")),
+                                    locate: { p, _ in p == .mistral ? URL(fileURLWithPath: "/source/factice") : nil },
+                                    probe: { _, _ in mistralProbes.count += 1; return .available(reading(12)) })
+        fastAccounts.refreshCadence = .minutes15
+        fastAccounts.refreshDue(discovering: false, now: t0)
+        try await wait { mistralProbes.count == 1 }
+        fastAccounts.refreshDue(discovering: false, now: t0.addingTimeInterval(5))
+        try await wait { mistralProbes.count == 2 }
+        fastAccounts.refreshOnOpen(debounce: 60, now: t0.addingTimeInterval(30))
+        try await Task.sleep(nanoseconds: 100_000_000)
+        expect(mistralProbes.count == 2, "ouverture avant 60 s bloquée même après relecture rapide")
+        fastAccounts.refreshOnOpen(debounce: 60, now: t0.addingTimeInterval(65))
+        try await wait { mistralProbes.count == 3 }
+
+        // Réorganisation des cartes et tri par limites les plus élevées.
+        let orderSuite = "Bief-ordre-" + UUID().uuidString
+        let orderDefaults = UserDefaults(suiteName: orderSuite)!
+        let orderDir = FileManager.default.temporaryDirectory.appendingPathComponent(orderSuite)
+        defer { orderDefaults.removePersistentDomain(forName: orderSuite); try? FileManager.default.removeItem(at: orderDir) }
+        orderDefaults.set(["claude", "codex", "kiro"], forKey: "providers")
+        orderDefaults.set("codex", forKey: "primary")
+        orderDefaults.set(["inconnu", "claude", "codex", "kiro"], forKey: "providerOrder")
+        let orderUsed: [Provider: Double] = [.claude: 20, .codex: 10, .kiro: 75]
+        let orderAccounts = Accounts(defaults: orderDefaults, journal: UsageJournal(directory: orderDir),
+                                     locate: { _, _ in URL(fileURLWithPath: "/source/factice") },
+                                     probe: { p, _ in .available(reading(orderUsed[p] ?? 0)) })
+        orderAccounts.refreshDue()
+        try await wait { orderAccounts.readings.count == 3 }
+        expect(orderAccounts.sections.essential == [.claude, .codex, .kiro], "ordre personnalisé respecté même pour le principal")
+        orderAccounts.moveProvider(.claude, offset: 1)
+        expect(orderAccounts.sections.essential == [.codex, .claude, .kiro], "déplacement vers le bas")
+        expect(orderDefaults.stringArray(forKey: "providerOrder")?.first == "inconnu", "identifiant inconnu conservé")
+        orderAccounts.moveProvider(id: "kiro", before: "codex")
+        expect(orderAccounts.sections.essential == [.kiro, .codex, .claude], "glisser-déposer vers le haut")
+        orderAccounts.cardOrderMode = .highestUsage
+        expect(orderAccounts.sections.essential == [.kiro, .claude, .codex], "tri automatique par limite la plus élevée")
+        orderAccounts.resetProviderOrder()
+        orderAccounts.cardOrderMode = .custom
+        expect(orderAccounts.sections.essential == [.codex, .claude, .kiro], "réinitialisation : principal en tête")
+
+        // Lanceurs rapides configurables.
+        let launcherSuite = "Bief-lanceurs-" + UUID().uuidString
+        let launcherDefaults = UserDefaults(suiteName: launcherSuite)!
+        defer { launcherDefaults.removePersistentDomain(forName: launcherSuite) }
+        let installedIDs: Set<String> = ["com.anthropic.claudefordesktop", "com.apple.Terminal", "com.google.antigravity-ide"]
+        let closedDefault = ClosedApp.current(
+            defaults: launcherDefaults,
+            locate: { installedIDs.contains($0) ? URL(fileURLWithPath: "/Applications/\($0).app") : nil },
+            isRunning: { _ in false }
+        )
+        expect(closedDefault.map(\.name) == ["Claude", "Antigravity"],
+               "apps IA pré-cochées, Terminal décoché par défaut")
+        LauncherCatalog.setEnabled("com.apple.Terminal", true, defaults: launcherDefaults)
+        LauncherCatalog.setEnabled("com.anthropic.claudefordesktop", false, defaults: launcherDefaults)
+        let closedCustom = ClosedApp.current(
+            defaults: launcherDefaults,
+            locate: { installedIDs.contains($0) ? URL(fileURLWithPath: "/Applications/\($0).app") : nil },
+            isRunning: { _ in false }
+        )
+        expect(closedCustom.map(\.name) == ["Antigravity", "Terminal"], "lanceurs configurés filtrés")
+        launcherDefaults.removeObject(forKey: LauncherCatalog.defaultsKey)
+        let extLaunchers = [("com.google.GeminiMacOS", "Gemini")]
+        let closedExt = ClosedApp.current(
+            defaults: launcherDefaults,
+            extensionLaunchers: extLaunchers,
+            locate: { (installedIDs.union(["com.google.GeminiMacOS"])).contains($0) ? URL(fileURLWithPath: "/Applications/\($0).app") : nil },
+            isRunning: { _ in false }
+        )
+        expect(closedExt.map(\.name) == ["Gemini"], "extension avec lanceurs : comportement préservé")
+
+        // Modèles locaux configurables et compatibilité extension.
+        expect(LocalServerProbe.normalizedBaseURL("http://127.0.0.1:11434/v1/models/")?.absoluteString == "http://127.0.0.1:11434",
+               "normalisation URL locale")
+        expect(LocalServerProbe.normalizedBaseURL("ftp://127.0.0.1") == nil, "schéma non HTTP refusé")
+        let ollamaPS = #"{"models":[{"name":"qwen:8b","size_vram":4294967296}]}"#
+        let ollamaItems = LocalServerProbe.parseOllamaPS(Data(ollamaPS.utf8))
+        expect(ollamaItems?.count == 1 && ollamaItems?.first?.state == .loaded && ollamaItems?.first?.memoryBytes == 4_294_967_296,
+               "parse Ollama /api/ps")
+        let llamaModels = #"{"data":[{"id":"m1","status":{"value":"loaded"}},{"id":"m2","status":{"value":"unloaded"}}]}"#
+        expect(LocalServerProbe.parseOpenAIModels(Data(llamaModels.utf8))
+                == .active([LocalModelItem(name: "m1", state: .loaded)]),
+               "parse llama-server /v1/models")
+        let idleLlama = #"{"data":[{"id":"m1","status":{"value":"unloaded"}}]}"#
+        expect(LocalServerProbe.parseOpenAIModels(Data(idleLlama.utf8)) == .idle, "llama-server en veille")
+        let lmModels = #"{"data":[{"id":"lm-model"}]}"#
+        expect(LocalServerProbe.parseOpenAIModels(Data(lmModels.utf8))
+                == .active([LocalModelItem(name: "lm-model", state: .available)]),
+               "parse OpenAI /v1/models")
+
+        let localSuite = "Bief-local-" + UUID().uuidString
+        let localDefaults = UserDefaults(suiteName: localSuite)!
+        defer { localDefaults.removePersistentDomain(forName: localSuite) }
+        let localStore = LocalModelsStore(defaults: localDefaults)
+        expect(!localStore.shouldShowCard && localStore.add(name: "Ollama", baseURL: "http://127.0.0.1:11434/v1", refresh: false),
+               "ajout serveur local")
+        expect(!localStore.add(name: "Ollama", baseURL: "http://127.0.0.1:11434", refresh: false) || localStore.servers.count == 1,
+               "serveur dédupliqué par URL")
+        expect(localStore.shouldShowCard && ExtensionSlots.usesBuiltinLocalModels, "carte locale affichée")
+        ExtensionSlots.handlesLocalModels = true
+        expect(!ExtensionSlots.usesBuiltinLocalModels && !localStore.shouldShowCard, "masquée si extension gère le local")
+        ExtensionSlots.handlesLocalModels = false
+        ExtensionSlots.settingsSections = [SettingsSection(title: "Modèles locaux") { AnyView(EmptyView()) }]
+        expect(!ExtensionSlots.usesBuiltinLocalModels && !localStore.shouldShowCard,
+               "masquée si section Modèles locaux déclarée")
+        ExtensionSlots.settingsSections = []
 
         print(failures == 0 ? "Panel : tous les tests passent" : "Panel : \(failures) échec(s)")
         exit(failures == 0 ? 0 : 1)

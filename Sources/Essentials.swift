@@ -3,10 +3,15 @@
 import Foundation
 
 enum Essentials {
-    /// Essentiel : le principal en tête, puis les fournisseurs cochés ; Abonnements : les autres. `checked` à `nil`
-    /// (réglage jamais touché) : tous les fournisseurs suivis restent dans Essentiel.
-    static func split(followed: [Provider], primary: Provider?, checked: Set<String>?)
+    /// Essentiel : le principal en tête (si `pinPrimary`), puis les fournisseurs cochés ; Abonnements : les autres.
+    /// `checked` à `nil` (réglage jamais touché) : tous les fournisseurs suivis restent dans Essentiel.
+    static func split(followed: [Provider], primary: Provider?, checked: Set<String>?, pinPrimary: Bool = true)
         -> (essential: [Provider], others: [Provider]) {
+        if !pinPrimary {
+            let essential = followed.filter { $0 == primary || (checked?.contains($0.rawValue) ?? true) }
+            let others = followed.filter { !essential.contains($0) }
+            return (essential, others)
+        }
         let head = primary.flatMap { followed.contains($0) ? $0 : nil }
         let rest = followed.filter { $0 != head }
         let essential = rest.filter { checked?.contains($0.rawValue) ?? true }

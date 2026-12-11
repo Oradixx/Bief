@@ -757,8 +757,8 @@ private func neutralDirectory() -> String {
 private func environment(for executable: URL) -> [String: String] {
     let inherited = ProcessInfo.processInfo.environment
     let keys = ["HOME", "USER", "LOGNAME", "TMPDIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GH_CONFIG_DIR", "VIBE_HOME",
-                "XDG_CONFIG_HOME", "XDG_DATA_HOME", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy",
-                "no_proxy", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"]
+                "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+                "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"]
     var result = keys.reduce(into: [String: String]()) { $0[$1] = inherited[$1] }
     result["HOME"] = result["HOME"] ?? NSHomeDirectory()
     let own = [executable, executable.resolvingSymlinksInPath()].map { $0.deletingLastPathComponent().path }
@@ -778,7 +778,7 @@ private func searchDirectories() -> [String] {
         .sorted { $0.compare($1, options: .numeric) == .orderedDescending }.map { "\(nvm)/\($0)/bin" }
     return ["/opt/homebrew/bin", "/usr/local/bin"]
         + ["/.local/bin", "/bin", "/.npm-global/bin", "/.volta/bin", "/.bun/bin", "/Library/pnpm",
-           "/.local/share/mise/shims", "/.asdf/shims"].map { home + $0 }
+           "/.local/share/mise/shims", "/.asdf/shims", "/.opencode/bin"].map { home + $0 }
         + nodes
 }
 
@@ -786,6 +786,25 @@ private func isExecutableFile(_ path: String) -> Bool {
     var isDirectory: ObjCBool = false
     return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && !isDirectory.boolValue
         && FileManager.default.isExecutableFile(atPath: path)
+}
+
+enum CommandRunner {
+    static func findExecutable(_ name: String, customPath: String? = nil) -> URL? {
+        if let custom = customPath?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            let path = (custom as NSString).expandingTildeInPath
+            return isExecutableFile(path) ? URL(fileURLWithPath: path) : nil
+        }
+        return searchDirectories().map { $0 + "/" + name }.first(where: isExecutableFile)
+            .map { URL(fileURLWithPath: $0) }
+    }
+
+    static func run(_ executable: URL, arguments: [String], timeout: TimeInterval)
+        -> (status: Int32, out: String, err: String)? {
+        guard isExecutableFile(executable.path) else { return nil }
+        let session = Session(executable: executable, deadline: uptime() + timeout)
+        guard let output = try? session.run(arguments) else { return nil }
+        return (output.status, output.out, output.err)
+    }
 }
 
 // MARK: - Lecture des valeurs

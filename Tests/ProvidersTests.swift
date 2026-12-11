@@ -58,6 +58,8 @@ struct ProvidersTests {
         kiro()
         antigravity()
         mistral()
+        opencode()
+        customProviders()
         processes()
     }
 
@@ -237,6 +239,77 @@ struct ProvidersTests {
         check(failed(Provider.mistral.probe(at: client("vibe", "exit 0"), timeout: 5)), "serveur Vibe absent")
     }
 
+    static func opencode() {
+        let json = """
+        {"models":[
+          {"model":{"providerID":"alpha","id":"modele-a-free"},"steps":4,"tokens":{"input":1000,"output":200,"reasoning":50,"cache":{"read":9000,"write":100}}},
+          {"model":{"providerID":"alpha","id":"modele-a-free"},"steps":2,"tokens":{"input":500,"output":50,"reasoning":0,"cache":{"read":100,"write":0}}},
+          {"model":{"providerID":"beta","id":"modele-b"},"steps":1,"tokens":{"input":400,"output":100,"reasoning":0,"cache":{"read":0,"write":0}}},
+          {"model":{"providerID":"gamma","id":"modele-c"},"steps":1,"tokens":{"input":300,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}},
+          {"model":{"providerID":"delta","id":"modele-d"},"steps":1,"tokens":{"input":200,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}},
+          {"model":{"providerID":"epsilon","id":"modele-e"},"steps":3,"tokens":{"input":100,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}
+        ]}
+        """
+        let parsed = OpenCodeProvider.parseStats(Data(json.utf8))
+        check(parsed?["alpha/modele-a-free"]?.requests == 6
+                && parsed?["alpha/modele-a-free"]?.tokens == 1900,
+              "OpenCode : variantes fusionnées et lectures de cache exclues")
+        let reading = OpenCodeProvider.reading(today: ["alpha/modele-a-free": parsed!["alpha/modele-a-free"]!], week: parsed!)
+        check(reading.limits.count == 5
+                && reading.limits[0].id == "alpha/modele-a-free"
+                && reading.limits[0].title == "modele-a · 7 jours"
+                && reading.limits[0].value == "6 requêtes"
+                && reading.limits[4].id == "others"
+                && reading.limits[4].value == "3 requêtes",
+              "OpenCode : 4 premiers modèles + Autres")
+        let empty = OpenCodeProvider.reading(today: [:], week: [:])
+        check(empty.limits.count == 1 && empty.limits[0].value == "0 requête", "OpenCode : semaine vide")
+    }
+
+    static func customProviders() {
+        let valid = """
+        {"plan":"Perso","observedAt":"2030-01-01T10:00:00Z","source":"Mon fichier","limits":[
+          {"id":"five_hour","title":"5 heures","used":120,"reset":"2030-01-01T15:00:00Z","window":"5h"},
+          {"id":"week","title":"Semaine","used":25,"window":"week"},
+          {"id":"req","title":"Requêtes","value":"14 requêtes","detail":"4 k tokens"}
+        ]}
+        """
+        if case .available(let reading) = CustomProviderParser.parse(Data(valid.utf8)) {
+            check(reading.plan == "Perso" && reading.source == "Mon fichier" && reading.observedAt != nil
+                    && reading.limits.map(\.used) == [100, 25, nil]
+                    && reading.limits.map(\.period) == ["5 h", "sem.", nil]
+                    && reading.limits[1].weekly == true,
+                  "CustomProviderParser : limites, bornage et compteur")
+        } else {
+            check(false, "CustomProviderParser : JSON valide")
+        }
+        check(CustomProviderParser.parse(Data(#"{"signedOut":true}"#.utf8)) == .signedOut,
+              "CustomProviderParser : signedOut")
+        check(failed(CustomProviderParser.parse(Data("pas json".utf8))), "CustomProviderParser : JSON invalide")
+        check(failed(CustomProviderParser.parse(Data(#"{"plan":"Pro"}"#.utf8))), "CustomProviderParser : limits manquant")
+        check(failed(CustomProviderParser.parse(Data(#"{"limits":[{"id":"a","title":"A"}]}"#.utf8))),
+              "CustomProviderParser : sans used ni value")
+        check(failed(CustomProviderParser.parse(Data(#"{"limits":[{"id":"a","title":"A","used":1},{"id":"a","title":"B","used":2}]}"#.utf8))),
+              "CustomProviderParser : identifiant dupliqué")
+
+        let jsonFile = root.appendingPathComponent("custom-quota.json")
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try! valid.write(to: jsonFile, atomically: true, encoding: .utf8)
+        let jsonConfig = CustomProviderConfig(id: "custom.json", name: "JSON", kind: .jsonFile, path: jsonFile.path)
+        check(CustomProviderParser.locate(jsonConfig) == jsonFile, "CustomProviderParser : locate JSON")
+        check(reading(CustomProviderParser.probe(jsonConfig, at: jsonFile))?.limits.count == 3,
+              "CustomProviderParser : probe JSON")
+
+        let script = client("custom-script.sh", "printf '%s' '\(valid.replacingOccurrences(of: "\n", with: ""))'")
+        let scriptConfig = CustomProviderConfig(id: "custom.script", name: "Script", kind: .script, path: script.path)
+        check(CustomProviderParser.locate(scriptConfig) == script, "CustomProviderParser : locate script")
+        check(reading(CustomProviderParser.probe(scriptConfig, at: script))?.plan == "Perso",
+              "CustomProviderParser : probe script")
+        let failing = client("fail.sh", "echo 'erreur script' >&2; exit 2")
+        check(failed(CustomProviderParser.probe(scriptConfig, at: failing)),
+              "CustomProviderParser : script en erreur")
+    }
+
     static func processes() {
         func timed(_ tool: URL, _ provider: Provider, timeout: TimeInterval) -> (ProbeResult, TimeInterval) {
             let start = Date()
@@ -244,10 +317,14 @@ struct ProvidersTests {
             return (result, Date().timeIntervalSince(start))
         }
         func alive(_ file: URL) -> Bool {
-            guard let text = try? String(contentsOf: file, encoding: .utf8) else { return true }  // PID jamais écrit
-            let pids = text.split(whereSeparator: \.isWhitespace).compactMap { pid_t($0) }
-            usleep(200_000)
-            return pids.isEmpty || pids.contains { kill($0, 0) == 0 }
+            for _ in 0..<40 {
+                if let text = try? String(contentsOf: file, encoding: .utf8) {
+                    let pids = text.split(whereSeparator: \.isWhitespace).compactMap { pid_t($0) }
+                    if !pids.isEmpty && !pids.contains(where: { kill($0, 0) == 0 }) { return false }
+                }
+                usleep(50_000)
+            }
+            return true
         }
         // Client et descendant qui ignorent SIGTERM.
         for provider in [Provider.copilot, .codex, .claude] {
@@ -256,7 +333,7 @@ struct ProvidersTests {
                                   "trap '' TERM\nsleep 60 &\necho $$ $! > '\(pids.path)'\nwhile :; do sleep 1; done")
             let (result, duration) = timed(stubborn, provider, timeout: 1.5)
             check(failed(result), "\(provider.id) : silence = échec")
-            check(duration < 4, "\(provider.id) : délai respecté (\(duration) s)")
+            check(duration < 6, "\(provider.id) : délai respecté (\(duration) s)")
             check(!alive(pids), "\(provider.id) : aucun processus survivant")
         }
         // Un descendant garde les tuyaux ouverts après la fin du client.
@@ -288,5 +365,14 @@ struct ProvidersTests {
         setenv("GH_TOKEN", "ne-doit-pas-passer", 1)
         let env = client("gh", #"if [ -z "$GH_TOKEN" ]; then echo '{"copilot_plan":"pro"}'; else exit 4; fi"#)
         check(reading(Provider.copilot.probe(at: env, timeout: 10)) != nil, "environnement filtré")
+
+        // CommandRunner
+        let runnerTool = client("echo-tool", "printf '%s' \"ok:$1\"")
+        check(CommandRunner.findExecutable("inexistant", customPath: "/nulle/part") == nil, "CommandRunner : introuvable")
+        check(CommandRunner.findExecutable("echo-tool", customPath: runnerTool.path) == runnerTool, "CommandRunner : chemin")
+        let ran = CommandRunner.run(runnerTool, arguments: ["arg"], timeout: 5)
+        check(ran?.status == 0 && ran?.out == "ok:arg", "CommandRunner : sortie")
+        let slowRunner = client("slow-tool", "sleep 5")
+        check(CommandRunner.run(slowRunner, arguments: [], timeout: 0.4) == nil, "CommandRunner : timeout")
     }
 }

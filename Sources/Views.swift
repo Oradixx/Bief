@@ -1,14 +1,27 @@
+import AppKit
 import SwiftUI
+
+@MainActor
+private final class ConnectionsSheetState: ObservableObject {
+    @Published var editing: CustomProviderConfig?
+}
 
 struct ConnectionsView: View {
     @ObservedObject var accounts: Accounts
     let finish: () -> Void
+    @ObservedObject private var customStore = CustomProviderStore.shared
+    @StateObject private var sheet = ConnectionsSheetState()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Tes fournisseurs").font(.title2.bold())
                 Spacer()
+                Button {
+                    sheet.editing = CustomProviderConfig(id: "", name: "", kind: .jsonFile, path: "")
+                } label: {
+                    Label("Ajouter…", systemImage: "plus")
+                }.help("Ajouter un fournisseur personnalisé (fichier JSON ou script local)")
                 Button { accounts.discover(); accounts.monitored.forEach(accounts.refresh) } label: {
                     Label("Rechercher", systemImage: "arrow.clockwise")
                 }.help("Rechercher les clients installés et relire les quotas suivis")
@@ -49,6 +62,20 @@ struct ConnectionsView: View {
             }
         }
         .padding(20)
+        .sheet(item: $sheet.editing) { config in
+            CustomProviderEditor(initial: config) { saved in
+                let isNew = config.id.isEmpty
+                let stored = customStore.save(saved)
+                accounts.discover()
+                if let p = Provider(rawValue: stored.id) {
+                    if isNew, accounts.clients[p] != nil { accounts.follow(p) }
+                    else if accounts.enabled.contains(p) { accounts.refresh(p) }
+                }
+                sheet.editing = nil
+            } cancel: {
+                sheet.editing = nil
+            }
+        }
     }
 
     private func row(_ p: Provider) -> some View {
@@ -90,6 +117,14 @@ struct ConnectionsView: View {
                     }
                 }
                 if p.builtin != nil { Button("Choisir l’exécutable…") { accounts.choosePath(for: p) } }
+                if p.isCustom, let config = customStore.config(id: p.rawValue) {
+                    Button("Modifier…") { sheet.editing = config }
+                    Button("Supprimer", role: .destructive) {
+                        if accounts.enabled.contains(p) { accounts.stop(p) }
+                        customStore.remove(id: p.rawValue)
+                        accounts.discover()
+                    }
+                }
                 if accounts.enabled.contains(p) {
                     Divider()
                     Button("Arrêter le suivi") { accounts.stop(p) }
@@ -117,5 +152,131 @@ struct LibraryLinks: View {
             }
             .font(.caption)
         }
+    }
+}
+
+@MainActor
+private final class CustomProviderDraft: ObservableObject {
+    @Published var name: String
+    @Published var kind: CustomProviderConfig.SourceKind
+    @Published var path: String
+    @Published var testing = false
+    @Published var testMessage: (text: String, ok: Bool)?
+    @Published var copiedExample = false
+
+    let id: String
+
+    init(config: CustomProviderConfig) {
+        id = config.id
+        name = config.name
+        kind = config.kind
+        path = config.path
+    }
+
+    var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func config() -> CustomProviderConfig {
+        CustomProviderConfig(id: id, name: name, kind: kind, path: path)
+    }
+
+    func browse() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = kind == .jsonFile
+            ? "Choisis le fichier JSON de quotas."
+            : "Choisis le script ou l’exécutable local."
+        if panel.runModal() == .OK, let url = panel.url {
+            path = url.path
+            testMessage = nil
+        }
+    }
+
+    func runTest() {
+        guard !testing else { return }
+        testing = true
+        testMessage = nil
+        let snapshot = config()
+        Task {
+            let result = await CustomProviderStore.test(snapshot)
+            testing = false
+            switch result {
+            case .available(let reading):
+                let count = reading.limits.count
+                testMessage = ("OK · \(count) limite\(count > 1 ? "s" : "")", true)
+            case .signedOut, .signedOutKeepingReading:
+                testMessage = ("OK · État « déconnecté » reçu", true)
+            case .failed(let message):
+                testMessage = (message, false)
+            }
+        }
+    }
+}
+
+private struct CustomProviderEditor: View {
+    @StateObject private var draft: CustomProviderDraft
+    let save: (CustomProviderConfig) -> Void
+    let cancel: () -> Void
+
+    init(initial: CustomProviderConfig, save: @escaping (CustomProviderConfig) -> Void, cancel: @escaping () -> Void) {
+        _draft = StateObject(wrappedValue: CustomProviderDraft(config: initial))
+        self.save = save
+        self.cancel = cancel
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(draft.id.isEmpty ? "Nouveau fournisseur" : "Modifier le fournisseur").font(.title3.bold())
+            TextField("Nom affiché", text: $draft.name).textFieldStyle(.roundedBorder)
+            Picker("Source", selection: $draft.kind) {
+                ForEach(CustomProviderConfig.SourceKind.allCases) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                TextField(draft.kind == .jsonFile ? "~/quotas.json" : "~/bin/quota.sh", text: $draft.path)
+                    .textFieldStyle(.roundedBorder)
+                Button("Choisir…") { draft.browse() }
+            }
+            DisclosureGroup("Format JSON attendu") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(CustomProviderParser.exampleJSON)
+                        .font(.system(.caption2, design: .monospaced))
+                        .textSelection(.enabled)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
+                    HStack {
+                        Button(draft.copiedExample ? "Copié" : "Copier l’exemple") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(CustomProviderParser.exampleJSON, forType: .string)
+                            draft.copiedExample = true
+                        }
+                        .controlSize(.small)
+                        Spacer()
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .font(.caption)
+            if let status = draft.testMessage {
+                Text(status.text).font(.caption).foregroundStyle(status.ok ? Color.green : Color.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Tester") { draft.runTest() }
+                    .disabled(draft.testing || draft.path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if draft.testing { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Annuler", action: cancel)
+                Button("Enregistrer") { save(draft.config()) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!draft.canSave)
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
     }
 }

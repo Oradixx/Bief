@@ -34,6 +34,8 @@ final class Bief: NSObject, NSApplicationDelegate {
             fputs("Le crochet de démarrage n’a pas confirmé son exécution.\n", stderr)
             exit(78)
         }
+        ProviderRegistry.registerDefault(OpenCodeProvider.definition)
+        CustomProviderStore.shared.loadAndRegister()
         let app = NSApplication.shared
         ProviderRegistry.seal()
         let delegate = Bief()
@@ -125,10 +127,11 @@ final class Bief: NSObject, NSApplicationDelegate {
         panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         DispatchQueue.main.async { [weak self] in
             guard let self, self.panel.isShown else { return }
-            self.accounts.refreshDue()
+            self.accounts.refreshOnOpen()
             self.shares.refresh()
             self.plans.reload()
             self.panelModel.refresh()
+            if ExtensionSlots.usesBuiltinLocalModels { LocalModelsStore.shared.refresh() }
             ExtensionSlots.notifyPanelWillOpen()
         }
     }

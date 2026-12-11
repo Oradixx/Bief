@@ -9,13 +9,13 @@ build_test() {
     xcrun swiftc -swift-version 5 -parse-as-library "$@" -o "$tmp/$name"
     "$tmp/$name"
 }
-build_test providers Sources/{Providers,ProviderRegistry,Values}.swift Tests/ProvidersTests.swift
-build_test panel-height Sources/PanelLayout.swift Tests/PanelHeightTests.swift
 # Toutes les sources sauf le point d'entrée de l'application.
 library=()
 for file in Sources/*.swift; do
     [ "$file" = Sources/Bief.swift ] || library+=("$file")
 done
+build_test providers "${library[@]}" Tests/ProvidersTests.swift
+build_test panel-height Sources/PanelLayout.swift Tests/PanelHeightTests.swift
 build_test budget "${library[@]}" Tests/HistoryBudgetTests.swift
 build_test forecast "${library[@]}" Tests/ForecastTests.swift
 build_test shares "${library[@]}" Tests/ModelSharesTests.swift

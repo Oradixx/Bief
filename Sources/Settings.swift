@@ -4,7 +4,7 @@ import Combine
 import SwiftUI
 
 enum SettingsPane: Hashable {
-    case providers, display, bar
+    case providers, display, bar, localModels
     case added(Int)  // rang dans `ExtensionSlots.settingsSections`
     case overview, subscription(String), newSubscription
 }
@@ -38,6 +38,9 @@ struct SettingsView: View {
                     link(.providers, "Fournisseurs") { Image(systemName: "person.crop.circle") }
                     link(.display, "Affichage") { Image(systemName: "rectangle.grid.2x2") }
                     link(.bar, "Barre de menus") { Image(systemName: "menubar.rectangle") }
+                    if ExtensionSlots.usesBuiltinLocalModels {
+                        link(.localModels, "Modèles locaux") { Image(systemName: "cpu") }
+                    }
                     ForEach(ExtensionSlots.settingsSections.indices, id: \.self) { index in
                         let section = ExtensionSlots.settingsSections[index]
                         link(.added(index), section.title) { Image(systemName: section.symbol) }
@@ -84,6 +87,10 @@ struct SettingsView: View {
             page("Affichage") { DisplaySettings(accounts: accounts, shares: shares, panel: panel) }
         case .bar:
             page("Barre de menus") { BarSettings(accounts: accounts) }
+        case .localModels:
+            if ExtensionSlots.usesBuiltinLocalModels {
+                page("Modèles locaux") { LocalModelsSettings(store: LocalModelsStore.shared) }
+            }
         case .added(let index):
             if ExtensionSlots.settingsSections.indices.contains(index) {
                 page(ExtensionSlots.settingsSections[index].title) { ExtensionSlots.settingsSections[index].view() }
@@ -176,6 +183,7 @@ private struct DisplaySettings: View {
     @ObservedObject var accounts: Accounts
     @ObservedObject var shares: SharesModel
     @ObservedObject var panel: PanelModel
+    @ObservedObject private var localModels = LocalModelsStore.shared
 
     var body: some View {
         Card {
@@ -185,6 +193,20 @@ private struct DisplaySettings: View {
             }
             .pickerStyle(.segmented)
         }
+        Text("Actualisation").font(.headline)
+        Card {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Cadence en arrière-plan")
+                Picker("Cadence en arrière-plan", selection: $accounts.refreshCadence) {
+                    ForEach(RefreshCadence.allCases) { Text($0.name).tag($0) }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .accessibilityLabel("Cadence en arrière-plan")
+            }
+            Text("Les quotas s’actualisent aussi automatiquement à l’ouverture du panneau (anti-rebond 1 min).")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         Text("Onglet Essentiel").font(.headline)
         Card {
             if accounts.monitored.isEmpty {
@@ -193,7 +215,7 @@ private struct DisplaySettings: View {
                 Picker("Fournisseur principal", selection: Binding(get: { accounts.primary }, set: { accounts.select($0) })) {
                     ForEach(accounts.monitored) { Text($0.name).tag(Provider?.some($0)) }
                 }
-                .help("En tête d’Essentiel ; la barre des menus affiche son logo et sa limite la plus chargée.")
+                .help("La barre des menus affiche son logo et sa limite la plus chargée ; il reste toujours dans Essentiel.")
                 if accounts.monitored.count > 1 {
                     Text("Aussi dans Essentiel")
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
@@ -207,11 +229,66 @@ private struct DisplaySettings: View {
                             .disabled(accounts.isHidden(p))
                         }
                     }
-                    .help("Les fournisseurs cochés s’affichent sous le principal ; les autres vont dans Abonnements.")
+                    .help("Les fournisseurs cochés s’affichent dans Essentiel ; les autres vont dans Abonnements.")
                 }
             }
         }
         if accounts.monitored.count > 1 {
+            Text("Ordre des cartes").font(.headline)
+            Card {
+                Picker("Classement", selection: $accounts.cardOrderMode) {
+                    ForEach(CardOrderMode.allCases) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                if accounts.cardOrderMode == .custom {
+                    let list = accounts.monitored
+                    VStack(spacing: 4) {
+                        ForEach(Array(list.enumerated()), id: \.element.id) { index, p in
+                            HStack(spacing: 8) {
+                                Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
+                                ProviderLogo(provider: p, size: 14).foregroundStyle(panel.logoContrast.foreground)
+                                Text(p.name)
+                                if p == accounts.primary {
+                                    PlanBadge(text: "Principal")
+                                }
+                                if accounts.isHidden(p) {
+                                    Text("masqué").font(.caption2).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 4)
+                                Button { accounts.moveProvider(p, offset: -1) } label: {
+                                    Image(systemName: "chevron.up")
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(index == 0)
+                                .accessibilityLabel("Monter \(p.name)")
+                                Button { accounts.moveProvider(p, offset: 1) } label: {
+                                    Image(systemName: "chevron.down")
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(index == list.count - 1)
+                                .accessibilityLabel("Descendre \(p.name)")
+                            }
+                            .padding(.vertical, 3)
+                            .padding(.horizontal, 6)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.06)))
+                            .contentShape(Rectangle())
+                            .draggable(p.rawValue)
+                            .dropDestination(for: String.self) { items, _ in
+                                guard let dragged = items.first else { return false }
+                                accounts.moveProvider(id: dragged, before: p.rawValue)
+                                return true
+                            }
+                        }
+                    }
+                    if accounts.customOrder != nil {
+                        Button("Réinitialiser l’ordre") { accounts.resetProviderOrder() }
+                            .font(.caption)
+                    }
+                } else {
+                    Text("Les cartes avec les limites les plus élevées apparaissent en premier.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Text("Cartes affichées").font(.headline)
             Text("Masquer une carte la retire du panneau et de la barre ; son quota reste suivi.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -236,7 +313,7 @@ private struct DisplaySettings: View {
             Toggle(isOn: $shares.shown) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Répartition des modèles")
-                    Text("Compte les tokens dans les journaux locaux de \(Self.frenchList(["Claude Code", "Codex", "Mistral Vibe"] + ExtensionSlots.tokenSources.map(\.name))).")
+                    Text("Compte les tokens dans les journaux locaux de \(Self.frenchList(["Claude Code", "Codex", "Mistral Vibe"] + SharesModel.effectiveTokenSources.map(\.name))).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -250,8 +327,39 @@ private struct DisplaySettings: View {
                 Text("Mon budget dans Abonnements").frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
+            if ExtensionSlots.usesBuiltinLocalModels && !localModels.servers.isEmpty {
+                Toggle(isOn: $localModels.showCard) {
+                    Text("Modèles locaux dans Essentiel").frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch)
+            }
             ForEach(ExtensionSlots.displaySettings.indices, id: \.self) { index in
                 ExtensionSlots.displaySettings[index]()
+            }
+        }
+        Text("Lanceurs rapides").font(.headline)
+        Card {
+            let installed = panel.installedLaunchers()
+            if installed.isEmpty {
+                Text("Aucune application compatible détectée sur ce Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Affiche en bas du panneau les applications cochées qui sont fermées.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
+                    ForEach(installed, id: \.option.id) { item in
+                        Toggle(isOn: Binding(get: { panel.isLauncherEnabled(item.option.id) },
+                                             set: { panel.setLauncherEnabled(item.option.id, $0) })) {
+                            HStack(spacing: 6) {
+                                Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
+                                    .resizable().frame(width: 14, height: 14)
+                                Text(item.option.name).lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .toggleStyle(.checkbox)
+                    }
+                }
             }
         }
         Card { LibraryLinks() }

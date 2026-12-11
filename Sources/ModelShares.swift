@@ -568,12 +568,20 @@ final class SharesModel: ObservableObject {
         days = ModelShares.choices.contains(stored) ? stored : 7
     }
 
+    static var effectiveTokenSources: [TokenSource] {
+        let extra = ExtensionSlots.tokenSources
+        if extra.contains(where: { $0.name.caseInsensitiveCompare("OpenCode") == .orderedSame }) {
+            return extra
+        }
+        return [OpenCodeProvider.tokenSource] + extra
+    }
+
     /// Au plus une lecture par minute pour une même période.
     func refresh(now: Date = Date()) {
         guard shown, !running else { return }
         if shares?.days == days, let computed, now.timeIntervalSince(computed) < 60 { return }
         running = true
-        let days = days, scanner = scanner, extra = ExtensionSlots.tokenSources
+        let days = days, scanner = scanner, extra = Self.effectiveTokenSources
         Task {
             let result = await Task.detached(priority: .utility) { scanner.shares(days: days, now: now, extra: extra) }.value
             running = false
@@ -614,7 +622,7 @@ struct SharesCard: View {
                 }
             }
             .help("Tokens hors lectures de cache, d’après les journaux de ce Mac : "
-                  + (["Claude Code", "Codex", "Mistral Vibe"] + ExtensionSlots.tokenSources.map(\.name)).joined(separator: ", ")
+                  + (["Claude Code", "Codex", "Mistral Vibe"] + SharesModel.effectiveTokenSources.map(\.name)).joined(separator: ", ")
                   + ".")
             if let shares, !shares.list.isEmpty {
                 Pie(shares: shares)

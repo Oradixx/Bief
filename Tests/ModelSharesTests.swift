@@ -1,6 +1,7 @@
 // Comptage des tokens sur des journaux factices, dans un dossier temporaire : aucun journal réel n’est lu.
 
 import Foundation
+import SQLite3
 
 @main
 enum ModelSharesTests {
@@ -66,7 +67,7 @@ enum ModelSharesTests {
                                               ofItemAtPath: url.path)
     }
 
-    static func main() throws {
+    static func main() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let scanner = TokenScanner(home: home)
         expect(scanner.shares(days: 7, now: now).list.isEmpty, "Mac sans journaux")
@@ -287,7 +288,69 @@ enum ModelSharesTests {
                "100 % après arrondi, y compris au-delà du total saturé")
         expect(ShareFormat.dollars(0) == "0 $" && ShareFormat.dollars(3.5) == "3,50 $", "dollars")
 
+        // OpenCode SQLite sur 24 h / 7 j glissantes, exclusion des forks et des lectures de cache.
+        let dbDir = FileManager.default.temporaryDirectory.appendingPathComponent("bief-opencode-db-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dbDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dbDir) }
+        let missingDB = dbDir.appendingPathComponent("absent.db")
+        let missingReading = OpenCodeProvider.rollingTokens(since: now.addingTimeInterval(-86400), days: 1,
+                                                            database: missingDB, fallback: { nil })
+        expect(missingReading.counts.isEmpty && missingReading.issues.isEmpty, "base OpenCode absente : sans anomalie")
+
+        let dbURL = dbDir.appendingPathComponent("opencode.db")
+        var db: OpaquePointer?
+        expect(sqlite3_open(dbURL.path, &db) == SQLITE_OK, "création base SQLite temporaire")
+        let ms = { (hoursAgo: Double) -> Int64 in
+            Int64(now.addingTimeInterval(-hoursAgo * 3600).timeIntervalSince1970 * 1000)
+        }
+        let sql = """
+        CREATE TABLE session_v2 (id TEXT PRIMARY KEY, time_created INTEGER NOT NULL, fork_session_id TEXT);
+        CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL);
+        INSERT INTO session_v2 (id, time_created, fork_session_id) VALUES ('s1', \(ms(100)), NULL);
+        INSERT INTO session_v2 (id, time_created, fork_session_id) VALUES ('s2', \(ms(5)), 's1');
+        INSERT INTO session_message VALUES ('m1', 's1', \(ms(10)), 'assistant', '{"model":{"providerID":"alpha","id":"m-un"},"tokens":{"input":100,"output":50,"reasoning":25,"cache":{"read":9000,"write":25}}}');
+        INSERT INTO session_message VALUES ('m2', 's1', \(ms(30)), 'assistant', '{"model":{"providerID":"alpha","id":"m-deux"},"tokens":{"input":400,"output":100,"reasoning":0,"cache":{"read":0,"write":0}}}');
+        INSERT INTO session_message VALUES ('m3', 's2', \(ms(10)), 'assistant', '{"model":{"providerID":"alpha","id":"m-un"},"tokens":{"input":9999,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}');
+        INSERT INTO session_message VALUES ('m4', 's2', \(ms(2)), 'assistant', '{"model":{"providerID":"alpha","id":"m-un"},"tokens":{"input":80,"output":20,"reasoning":0,"cache":{"read":0,"write":0}}}');
+        INSERT INTO session_message VALUES ('m5', 's1', \(ms(1)), 'user', '{"model":{"providerID":"alpha","id":"m-un"},"tokens":{"input":777}}');
+        """
+        expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, "insertion données OpenCode")
+        sqlite3_close(db)
+
+        let dayReading = OpenCodeProvider.rollingTokens(since: now.addingTimeInterval(-86400), days: 1,
+                                                        database: dbURL, fallback: { nil })
+        expect(dayReading.counts.count == 1 && dayReading.counts.first?.key == "alpha/m-un"
+                && dayReading.counts.first?.tokens == 300 && dayReading.issues.isEmpty,
+               "OpenCode 24 h glissantes : fork copié et lecture de cache exclus")
+        let weekReading = OpenCodeProvider.rollingTokens(since: now.addingTimeInterval(-7 * 86400), days: 7,
+                                                         database: dbURL, fallback: { nil })
+        let weekMap = Dictionary(uniqueKeysWithValues: weekReading.counts.map { ($0.key, $0.tokens) })
+        expect(weekMap == ["alpha/m-un": 300, "alpha/m-deux": 500], "OpenCode 7 jours : messages de la semaine comptés")
+
+        // Schéma non reconnu : repli approché.
+        let badSchema = dbDir.appendingPathComponent("bad.db")
+        var badDB: OpaquePointer?
+        sqlite3_open(badSchema.path, &badDB)
+        sqlite3_exec(badDB, "CREATE TABLE other (x INTEGER);", nil, nil, nil)
+        sqlite3_close(badDB)
+        let fallbackReading = OpenCodeProvider.rollingTokens(since: now.addingTimeInterval(-86400), days: 1, database: badSchema) {
+            ["alpha/repli": OpenCodeProvider.Usage(requests: 1, input: 42)]
+        }
+        expect(fallbackReading.counts.first?.tokens == 42 && fallbackReading.issues == [.approximate],
+               "OpenCode : repli approché sur schéma inconnu")
+
+        // Pas de doublon quand une extension fournit déjà OpenCode.
+        await MainActor.run { checkEffectiveTokenSources() }
+
         print(failures == 0 ? "ModelShares : tous les tests passent" : "ModelShares : \(failures) échec(s)")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    @MainActor
+    static func checkEffectiveTokenSources() {
+        expect(SharesModel.effectiveTokenSources.map(\.name) == ["OpenCode"], "source OpenCode intégrée par défaut")
+        ExtensionSlots.tokenSources = [TokenSource(name: "OpenCode") { _, _ in TokenSourceReading() }]
+        expect(SharesModel.effectiveTokenSources.count == 1, "OpenCode non dupliqué si fourni par une extension")
+        ExtensionSlots.tokenSources = []
     }
 }

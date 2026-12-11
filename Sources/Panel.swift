@@ -65,9 +65,10 @@ final class PanelModel: ObservableObject {
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard, mac: MacStatus = .current(),
-         closedApps: @escaping @MainActor () -> [ClosedApp] = { ClosedApp.current() }) {
-        findClosedApps = closedApps
-        self.closedApps = closedApps()
+         closedApps: (@MainActor () -> [ClosedApp])? = nil) {
+        let find = closedApps ?? { ClosedApp.current(defaults: defaults, extensionLaunchers: ExtensionSlots.launchers) }
+        findClosedApps = find
+        self.closedApps = find()
         self.defaults = defaults
         tab = PanelTab(rawValue: defaults.integer(forKey: "tab")) ?? .essential
         compact = defaults.bool(forKey: "compactPanel")
@@ -83,6 +84,21 @@ final class PanelModel: ObservableObject {
         let apps = findClosedApps()
         if closedApps != apps { closedApps = apps }
     }
+
+    func installedLaunchers() -> [(option: LauncherOption, url: URL)] {
+        LauncherCatalog.installedOptions(extensionLaunchers: ExtensionSlots.launchers)
+            .map { ($0.option, $0.url) }
+    }
+
+    func isLauncherEnabled(_ id: String) -> Bool {
+        LauncherCatalog.enabledIDs(defaults: defaults, extensionLaunchers: ExtensionSlots.launchers).contains(id)
+    }
+
+    func setLauncherEnabled(_ id: String, _ on: Bool) {
+        objectWillChange.send()
+        LauncherCatalog.setEnabled(id, on, defaults: defaults, extensionLaunchers: ExtensionSlots.launchers)
+        refresh()
+    }
 }
 
 struct QuotasPanel: View {
@@ -95,6 +111,7 @@ struct QuotasPanel: View {
     /// Rendu destiné à être partagé : tout le contenu, sans boutons ni montants.
     var shared = false
     var contentHeightLimit = PanelLayout.contentLimit(visibleHeight: 750)
+    @ObservedObject var localModels: LocalModelsStore = .shared
 
     private let spacing = PanelLayout.spacing
 
@@ -147,7 +164,7 @@ struct QuotasPanel: View {
         if panel.tab == .essential && panel.showMacStatus {
             if !shared, let macStatus = ExtensionSlots.panelMacStatus {
                 macStatus(panel.mac)
-            } else {
+            } else if shared || !localModels.shouldShowCard {
                 MacStatusLine(status: panel.mac)
             }
         }
@@ -159,7 +176,8 @@ struct QuotasPanel: View {
 
     @ViewBuilder private func readingAge(_ providers: [Provider], now: Date) -> some View {
         if let age = accounts.readingAge(of: providers, now: now) {
-            Text(age.text).font(.caption).foregroundStyle(age.old ? Color.orange : Color.secondary).lineLimit(1)
+            Text(age.text).font(.caption).foregroundStyle(age.old ? Color.orange : Color.secondary)
+                .lineLimit(1).fixedSize()
         }
     }
 
@@ -226,6 +244,7 @@ struct QuotasPanel: View {
     private func refresh() {
         accounts.discover()
         accounts.monitored.forEach(accounts.refresh)
+        if ExtensionSlots.usesBuiltinLocalModels { localModels.refresh() }
     }
 
     private func copyPicture() {
@@ -245,6 +264,9 @@ struct QuotasPanel: View {
         ForEach(ExtensionSlots.panelCards.indices, id: \.self) {
             ExtensionSlots.panelCards[$0](PanelCardContext(shared: shared, compact: panel.compact,
                                                           showMacStatus: panel.showMacStatus))
+        }
+        if !shared && localModels.shouldShowCard {
+            LocalModelsCard(model: localModels, mac: panel.mac, compact: panel.compact, showMacStatus: panel.showMacStatus)
         }
         if shares.shown { SharesCard(model: shares, shared: shared, compact: panel.compact) }
     }
@@ -277,7 +299,7 @@ struct QuotasPanel: View {
                 CardHeader(title: p.compactName, badge: p.compactBadge(in: sample?.value)) {
                     ProviderLogo(provider: p, size: 14, compact: true).panelLogoStyle()
                 } trailing: {
-                    if let sample, Date().timeIntervalSince(sample.date) > 3600, !sample.value.limits.isEmpty {
+                    if let sample, accounts.isStale(p, date: sample.date), !sample.value.limits.isEmpty {
                         Text(Accounts.age(Date().timeIntervalSince(sample.date)))
                             .font(.caption2).foregroundStyle(.orange).lineLimit(1)
                     }
@@ -311,7 +333,7 @@ struct QuotasPanel: View {
                 if sample.value.limits.isEmpty { Text("Ce client ne fournit aucun quota chiffré.").font(.caption) }
                 if !panel.compact {
                     Text("Dernier relevé \(sample.date.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption2).foregroundStyle(Date().timeIntervalSince(sample.date) > 3600 ? Color.orange : Color.secondary)
+                        .font(.caption2).foregroundStyle(accounts.isStale(p, date: sample.date) ? Color.orange : Color.secondary)
                 }
             }
             if !shared {

@@ -44,6 +44,7 @@ enum ProviderRegistry {
     private final class Store: @unchecked Sendable {
         let lock = NSLock()
         var definitions: [ProviderDefinition] = []
+        var customDefinitions: [ProviderDefinition] = []
         var supplements: [BuiltinProvider: ProviderSupplement] = [:]
         var officials: [BuiltinProvider: (date: Date, result: ProbeResult)] = [:]
         var sealed = false
@@ -67,10 +68,46 @@ enum ProviderRegistry {
         return true
     }
 
+    /// Fournisseur public par défaut enregistré au démarrage ; cède sans erreur si une extension l’a déjà déclaré.
+    @discardableResult
+    static func registerDefault(_ definition: ProviderDefinition) -> Bool {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        guard !store.sealed, !definition.id.isEmpty, !definition.id.hasPrefix("custom."),
+              BuiltinProvider(rawValue: definition.id) == nil,
+              !store.definitions.contains(where: { $0.id == definition.id }) else {
+            return false
+        }
+        store.definitions.append(definition)
+        return true
+    }
+
+    /// Met à jour les fournisseurs personnalisés ajoutés par l’utilisateur (identifiants « custom.* »), y compris après `seal()`.
+    static func setCustomDefinitions(_ definitions: [ProviderDefinition]) {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        var seen = Set<String>()
+        var valid: [ProviderDefinition] = []
+        for def in definitions {
+            guard def.id.hasPrefix("custom."), def.id.count > 7,
+                  BuiltinProvider(rawValue: def.id) == nil,
+                  !store.definitions.contains(where: { $0.id == def.id }),
+                  seen.insert(def.id).inserted else { continue }
+            valid.append(def)
+        }
+        store.customDefinitions = valid
+    }
+
     static var definitions: [ProviderDefinition] {
         store.lock.lock()
         defer { store.lock.unlock() }
         return store.definitions
+    }
+
+    static var customDefinitions: [ProviderDefinition] {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        return store.customDefinitions
     }
 
     /// À appeler au démarrage. Un seul complément par fournisseur intégré : les suivants sont refusés.
@@ -139,7 +176,8 @@ struct Provider: Hashable, Identifiable, Sendable {
 
     init?(rawValue: String) {
         guard BuiltinProvider(rawValue: rawValue) != nil
-                || ProviderRegistry.definitions.contains(where: { $0.id == rawValue }) else { return nil }
+                || ProviderRegistry.definitions.contains(where: { $0.id == rawValue })
+                || ProviderRegistry.customDefinitions.contains(where: { $0.id == rawValue }) else { return nil }
         self.rawValue = rawValue
     }
 
@@ -150,9 +188,11 @@ struct Provider: Hashable, Identifiable, Sendable {
     static let antigravity = Provider(.antigravity)
     static let mistral = Provider(.mistral)
 
-    /// Les fournisseurs intégrés, puis les fournisseurs déclarés dans leur ordre d’enregistrement.
+    /// Les fournisseurs intégrés, puis les fournisseurs déclarés, puis les fournisseurs personnalisés.
     static var allCases: [Provider] {
-        BuiltinProvider.allCases.map { Provider($0) } + ProviderRegistry.definitions.map { Provider(id: $0.id) }
+        BuiltinProvider.allCases.map { Provider($0) }
+            + ProviderRegistry.definitions.map { Provider(id: $0.id) }
+            + ProviderRegistry.customDefinitions.map { Provider(id: $0.id) }
     }
 
     private enum Kind {
@@ -160,13 +200,17 @@ struct Provider: Hashable, Identifiable, Sendable {
         case added(ProviderDefinition)
     }
 
-    // Un fournisseur n’existe que s’il est intégré ou enregistré, et rien ne se désenregistre.
     private var kind: Kind {
         if let builtin { return .builtin(builtin) }
-        return .added(ProviderRegistry.definitions.first { $0.id == rawValue }!)
+        if let added = ProviderRegistry.definitions.first(where: { $0.id == rawValue })
+            ?? ProviderRegistry.customDefinitions.first(where: { $0.id == rawValue }) {
+            return .added(added)
+        }
+        return .added(ProviderDefinition(id: rawValue, name: rawValue) { _ in .failed("Fournisseur supprimé") })
     }
 
     var builtin: BuiltinProvider? { BuiltinProvider(rawValue: rawValue) }
+    var isCustom: Bool { rawValue.hasPrefix("custom.") }
 
     var name: String {
         switch kind {
@@ -267,20 +311,23 @@ struct Provider: Hashable, Identifiable, Sendable {
             && FileManager.default.isExecutableFile(atPath: url.path)
     }
 
-    private func probe(_ provider: BuiltinProvider, at url: URL, official: () -> ProbeResult) -> ProbeResult {
+    private func probe(_ provider: BuiltinProvider, at url: URL, officialMaxAge: TimeInterval? = nil,
+                       official: () -> ProbeResult) -> ProbeResult {
         guard let supplement = ProviderRegistry.supplement(for: provider) else { return official() }
         guard isClient(url) else { return supplement.resolve(nil, supplement.locate()) }
         // Un complément relu plus vite que le client ne le relance pas à chaque fois.
-        if let faster = supplement.refreshInterval, faster < clientInterval {
-            return supplement.resolve(ProviderRegistry.official(provider, maxAge: clientInterval, read: official),
+        let maxAge = officialMaxAge ?? clientInterval
+        if let faster = supplement.refreshInterval, faster < maxAge {
+            return supplement.resolve(ProviderRegistry.official(provider, maxAge: maxAge, read: official),
                                       supplement.locate())
         }
         return supplement.resolve(official(), supplement.locate())
     }
 
-    func probe(at executable: URL) -> ProbeResult {
+    func probe(at executable: URL, officialMaxAge: TimeInterval? = nil) -> ProbeResult {
         switch kind {
-        case .builtin(let provider): probe(provider, at: executable) { provider.probe(at: executable) }
+        case .builtin(let provider):
+            probe(provider, at: executable, officialMaxAge: officialMaxAge) { provider.probe(at: executable) }
         case .added(let definition): definition.probe(executable)
         }
     }
