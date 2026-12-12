@@ -1,0 +1,349 @@
+@font-face {
+  font-family: Manrope;
+  src: url("assets/fonts/manrope-latin-wght-normal.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Source Serif";
+  src: url("assets/fonts/source-serif-4-latin-standard-normal.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Source Serif";
+  src: url("assets/fonts/source-serif-4-latin-standard-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+:root {
+  --ink: #092c42;
+  --text: #324e5e;
+  --teal: #006f77;
+  --paper: #fbf8ef;
+  --foam: #88e7da;
+  --rule: #163e5038;
+  --mast: clamp(80px, 7.3vw, 112px);
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  font-family: Manrope, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  scroll-padding-top: 1.5rem;
+  scrollbar-color: var(--teal) var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, figure, p, ul, pre { margin: 0 }
+::selection { color: var(--ink); background: var(--foam) }
+a { color: inherit; text-decoration: none; text-underline-offset: .22em }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer }
+[hidden], .symbols { display: none }
+img { display: block; height: auto }
+svg { width: 1.3em; height: 1.3em; flex: none }
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 5px }
+.skip { position: absolute; z-index: 4; left: 1rem; top: -8rem; padding: 1rem; background: white }
+.skip:focus { top: 1rem }
+.wrap { width: min(84%, 1240px); margin-inline: auto }
+.mast, .mast nav, .brand, .github, .actions, .button, .clients ul, .clients li, footer {
+  display: flex;
+  align-items: center;
+}
+.mast {
+  position: relative;
+  z-index: 2;
+  justify-content: space-between;
+  height: var(--mast);
+  font-weight: 650;
+  font-size: .96rem;
+}
+.brand {
+  gap: .45rem;
+  font-weight: 800;
+  font-size: 1.85rem;
+  letter-spacing: -.04em;
+}
+.brand img { margin-left: -5% }
+.mast nav { gap: clamp(1.5rem, 3vw, 3rem) }
+.mast nav a, footer a { padding-block: .8rem }
+.mast nav a:hover, footer a:hover, .link:hover { color: var(--teal); text-decoration: underline }
+.menu { display: none }
+.github {
+  gap: .5rem;
+  padding: .66rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 2rem;
+  font-size: .9rem;
+}
+.arrow { width: 1em; height: 1em }
+.github:hover, .secondary:hover { border-color: var(--ink); background: #ffffffa6 }
+
+/* The paper and the coast share one horizon, including behind the menu panel. */
+.sea { position: relative; isolation: isolate; overflow: hidden }
+.print {
+  position: absolute;
+  z-index: -1;
+  bottom: 0;
+  width: 100%;
+  height: min(93%, 56vw);
+  mask-image: linear-gradient(transparent, black 5%);
+}
+.opening {
+  display: grid;
+  grid-template-columns: 58% 42%;
+  min-height: clamp(670px, 52.5vw, 840px);
+}
+.pitch { padding-top: clamp(60px, 5.1vw, 85px) }
+.gulls {
+  position: absolute;
+  width: min(7vw, 115px);
+  height: auto;
+  left: 47%;
+  top: 36%;
+  fill: var(--ink);
+  transform: rotate(-6deg);
+}
+h1, h2, .dial text {
+  font-family: "Source Serif", Georgia, serif;
+  font-weight: 550;
+  font-variation-settings: "opsz" 60;
+  letter-spacing: -.04em;
+  line-height: .99;
+}
+h1 { font-size: clamp(4rem, 6.85vw, 6rem) }
+em { color: var(--teal); font-weight: 490 }
+p { color: var(--text); font-weight: 500; font-size: 1.1rem; line-height: 1.65; text-wrap: pretty }
+.pitch > p:first-of-type {
+  font-size: clamp(1.125rem, 1.43vw, 1.35rem);
+  line-height: 1.55;
+  max-width: min(24em, 38vw);
+  margin-top: 1.55rem;
+}
+.actions { margin-top: 2rem; gap: .85rem }
+.button {
+  justify-content: center;
+  gap: .6em;
+  padding: 0 1.4em;
+  min-height: 3.45em;
+  font-weight: 750;
+  border-radius: .82em;
+  transition: background-color .18s, border-color .18s;
+}
+.primary { background: var(--ink); color: white; box-shadow: 0 4px 8px #082b4315 }
+.primary:hover { background: var(--teal) }
+.secondary { border: 1px solid #163e505e; background: #ffffff38 }
+.requirements { font-size: .88rem; margin-top: 1.1rem; font-weight: 600 }
+.requirements span { margin-inline: .33em }
+.requirements a, .link { text-decoration: underline; text-decoration-thickness: 1px }
+.requirements a:hover { color: var(--teal) }
+
+/* Both the menu gauge and the popover use pixels from the public screenshot. */
+.mac {
+  width: clamp(278px, 21.7vw, 338px);
+  justify-self: center;
+  margin-right: 27%;
+  margin-top: clamp(20px, 2.4vw, 42px);
+  color: #141d24;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.status {
+  position: relative;
+  display: flex;
+  width: max-content;
+  padding: 0 14px 0 6px;
+  height: 35px;
+  align-items: center;
+  gap: 12px;
+  margin: 0 auto 12px;
+  background: #fffffff2;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 2px 6px #042c4021, 0 0 0 1px #02243914;
+}
+.status svg { width: 102px; height: 20px }
+.meter {
+  width: 37px;
+  height: 28px;
+  border-radius: 7px;
+  background: url(assets/apercu-bief.png) -332px -10px / 388px 729px;
+  filter: brightness(.91);
+}
+.panel[hidden] { visibility: hidden }
+.panel {
+  display: block;
+  aspect-ratio: 720 / 1338;
+  background: #f9f9f9;
+  position: relative;
+  border-radius: 6% / 3.2%;
+  box-shadow: 0 24px 48px -12px #00253750, 0 5px 16px #042c401a, 0 0 0 1px #042c4021;
+  cursor: zoom-in;
+}
+.panel::before {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  background: #f9f9f9;
+  top: -6px;
+  left: calc(50% - 102px);
+  transform: rotate(45deg);
+  border-radius: 3px;
+  box-shadow: -1px -1px 0 #042c4010;
+}
+.panel img {
+  width: 107.778%;
+  margin-left: -3.889%;
+  position: absolute;
+  top: -6.876%;
+  clip-path: inset(6.31% 3.608% 1.92% round 3.1% / 1.65%);
+}
+.meter[aria-expanded="false"] { filter: none }
+.meter:enabled:hover { filter: brightness(.83) }
+.status:has(.meter[aria-expanded="false"])::after {
+  content: "Click the gauge to reopen Bief";
+  position: absolute;
+  top: calc(100% + .8rem);
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: .55rem;
+  padding: .6rem .8rem;
+  box-shadow: 0 4px 14px #042c4021;
+}
+@starting-style {
+  .panel { opacity: .5; transform: translateY(-5px) }
+}
+.clients { border-bottom: 1px solid var(--rule) }
+.clients ul { padding: 2.55rem 0; flex-wrap: wrap; gap: 1.6rem; list-style: none; justify-content: space-between }
+.clients li { gap: .45em; font-weight: 750; letter-spacing: -.025em; font-size: clamp(.95rem, 1.3vw, 1.17rem) }
+.clients img, .clients svg { width: 1.45em; height: 1.45em; object-fit: contain; filter: brightness(0) saturate(100%) invert(16%) sepia(22%) saturate(1466%) hue-rotate(157deg) }
+.clients img[src$="opencode.svg"] { height: 1.14em }
+
+.spread, .methods { display: grid; grid-template-columns: 1fr 1fr; gap: 8%; align-items: center }
+.spread, .install { padding-block: clamp(4rem, 8vw, 8rem) }
+h2 { font-size: clamp(3rem, 5.25vw, 5.2rem); text-wrap: balance; margin-bottom: 1.6rem }
+.spread p + p { margin-top: 1rem }
+.deep { background: var(--ink); color: var(--paper) }
+.deep p { color: #d3e2e8 }
+.deep em { color: var(--foam) }
+.demo { text-align: center; color: var(--foam); font-weight: 650 }
+.dial { display: block; width: min(22rem, 100%); height: auto; margin: -1rem auto 1rem }
+.dial use[href="#arc"] { fill: none; stroke: currentColor; stroke-width: 6; stroke-linecap: round }
+.dial .ticks[href] { stroke-width: 22; stroke-linecap: butt; opacity: .46 }
+.dial .track[href] { stroke: #395564; stroke-width: 9 }
+.dial text { text-anchor: middle; font-size: 21px }
+.number { fill: var(--paper) }
+.dial .underwater { fill: var(--ink) }
+.dial .used { font-size: 66px }
+.water { transform: translateY(200px) }
+.demo label { display: block; font-size: .93rem }
+#quota {
+  width: min(21rem, 90%);
+  height: 44px;
+  margin: .25rem auto;
+  accent-color: var(--foam);
+  cursor: ew-resize;
+}
+#quota:focus-visible, .copy:focus-visible { outline-color: var(--foam) }
+output { display: block; color: var(--paper); font-size: 1.1rem; margin-top: .5rem }
+.chapter + .chapter { border-top: 1px solid var(--rule) }
+.link { display: inline-flex; gap: .3em; align-items: center; min-height: 44px; margin-top: 1.3rem; font-weight: 750 }
+.link svg { width: 1em }
+.setup img { width: 100%; border-radius: 1rem; box-shadow: 0 14px 42px #052d4217, 0 0 0 1px var(--rule); cursor: zoom-in }
+.setup figcaption { margin-top: 1.2rem; font-size: .9rem; text-align: center; color: var(--text) }
+details { border-bottom: 1px solid var(--rule) }
+summary { display: flex; justify-content: space-between; align-items: center; padding: 1.35rem 0; cursor: pointer; font-size: 1.3rem; font-weight: 750; list-style: none }
+summary::-webkit-details-marker { display: none }
+summary::after {
+  content: "";
+  width: 18px;
+  height: 18px;
+  background: linear-gradient(currentColor 0 0) center / 100% 2px no-repeat,
+              linear-gradient(currentColor 0 0) center / 2px 100% no-repeat;
+}
+[open] summary::after { background-size: 100% 2px, 0 0 }
+summary:hover { color: var(--teal) }
+details p { padding-bottom: 1.5rem }
+
+.install { border-top: 1px solid var(--rule); padding-bottom: 0; overflow: hidden }
+.install .wrap { position: relative; z-index: 1 }
+.harbor { width: 100%; margin-top: -9%; mask-image: linear-gradient(transparent, black 42%) }
+.install .wrap > p { max-width: 64ch }
+.methods { align-items: start; border-top: 1px solid var(--rule); padding-top: 2.5rem; margin-top: 2.5rem }
+h3 { font-size: 1.6rem; margin-bottom: .8rem; letter-spacing: -.03em }
+.methods .button { margin-top: 1.5rem; width: fit-content }
+code { font: .9em/1.65 ui-monospace, monospace; overflow-wrap: anywhere }
+.shell { padding: 0 1.25rem 1.25rem; border-radius: .85rem; margin-top: 1.35rem; background: var(--ink); color: var(--foam) }
+.copy:not([hidden]) { display: block; margin-left: auto; padding: .85rem 0; font-size: .88rem; font-weight: bold; color: white }
+.copy:hover { text-decoration: underline }
+pre { white-space: pre-wrap; overflow-wrap: anywhere }
+.copy[hidden] + pre { padding-top: 1.25rem }
+.shell span:not(:empty) { display: block; color: white; margin-top: 1rem; font-size: .9rem }
+footer { padding: 2rem 0; gap: 2rem; font-size: .92rem; font-weight: 650 }
+footer .brand { margin-right: auto; font-size: 1.5rem }
+
+@media (max-width: 1120px) {
+  .wrap { width: 88% }
+  .clients ul { justify-content: center }
+  .mac { margin-right: 17% }
+  .gulls { display: none }
+  .pitch > p:first-of-type { max-width: 90% }
+}
+@media (max-width: 940px) {
+  .wrap { width: 90% }
+  .opening { min-height: 620px }
+  .pitch { padding-top: 54px }
+  h1 { font-size: 6.95vw }
+  .button { font-size: .91rem; padding-inline: 1.12em }
+  .mac { width: 252px; margin-right: 12% }
+  .print { height: 83% }
+  .spread, .methods { gap: 5% }
+  .clients ul { column-gap: 2rem }
+}
+@media (max-width: 760px) {
+  .mast { flex-wrap: wrap; height: auto; min-height: 72px; column-gap: .8rem }
+  .mast .brand { font-size: 1.6rem }
+  .mast .brand img { width: 40px }
+  .mast nav { width: 100%; order: 4; justify-content: space-between; gap: .4rem; font-size: .9rem }
+  .menu:not([hidden]) { display: block; order: 3; height: 44px; width: 44px; padding: 10px; margin-right: -10px }
+  .menu svg { width: 100%; height: auto }
+  .menu:not([hidden])[aria-expanded="false"] + nav { display: none }
+  .github { margin-left: auto; font-size: .84rem; padding: .65rem .82rem }
+  .opening { display: flex; flex-direction: column; align-items: center; gap: 2.6rem; padding-bottom: 5rem }
+  .pitch { padding-top: 2.1rem; text-align: center }
+  h1 { font-size: clamp(2.5rem, 12.35vw, 4.85rem) }
+  .pitch > p:first-of-type { font-size: 1.04rem; max-width: 25em; margin: 1.25rem auto 0 }
+  .actions { justify-content: center; gap: .55rem; margin-top: 1.55rem }
+  .button { padding-inline: 1em; font-size: clamp(.8rem, 3.6vw, 1rem) }
+  .requirements { font-size: .79rem; margin-top: .9rem }
+  .mac { width: min(68vw, 288px); margin: 0 10% 0 0; align-self: center }
+  .status { gap: 7px }
+  .panel::before { left: calc(50% - 96px) }
+  .print { width: 155%; left: -55%; height: min(56%, 600px); mask-image: linear-gradient(transparent, black 12%) }
+  .clients ul { padding-block: 2rem; gap: 1.25rem 1.6rem }
+  .spread, .methods { grid-template-columns: 1fr; gap: 2.5rem }
+  .spread, .install .wrap { width: min(87%, 540px) }
+  .spread p, .install p { font-size: 1rem }
+  h2 { font-size: clamp(2.6rem, 10.5vw, 3.7rem) }
+  .harbor { width: 165%; margin-left: -54%; margin-top: -6% }
+  .setup figcaption { font-size: .8rem }
+  .dial { width: min(80%, 19rem); margin-top: 0 }
+  footer { flex-wrap: wrap; justify-content: space-between; gap: .8rem; font-size: .85rem }
+  footer .brand { flex-basis: 100% }
+  footer .brand img { margin-left: 0 }
+}
+@media (max-width: 370px) {
+  .button { padding-inline: .75em; gap: .4em }
+  .requirements { font-size: .71rem }
+  .status { padding-right: 8px; font-size: 12px }
+  .panel::before { left: calc(50% - 89px) }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root { scroll-behavior: smooth }
+  .panel { transition: transform .24s var(--ease), opacity .24s var(--ease) }
+  .reading { transition: stroke-dasharray .22s var(--ease) }
+  .water { transition: transform .22s var(--ease) }
+  .mac { animation: settle .8s var(--ease) }
+  @keyframes settle { from { transform: translateY(14px); opacity: .65 } }
+}

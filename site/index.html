@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bief — Your AI quotas at a glance</title>
+  <meta name="description" content="Track AI quotas, reset times, local models and subscription spending from your Mac’s menu bar. Bief is free, open source and telemetry-free.">
+  <meta name="theme-color" content="#faf8ef">
+  <link rel="icon" href="assets/bief.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/tide.webp" as="image">
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+</head>
+<body id="top">
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="apple" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M17.1.7c.2 1.4-.5 2.8-1.3 3.8-.9 1-2.2 1.8-3.6 1.7-.2-1.4.5-2.8 1.3-3.7.9-1 2.3-1.7 3.6-1.8ZM21 8.5c-1.9 1.1-2.8 2.8-2.7 4.7.1 2.3 1.4 3.7 3.2 4.5-.4 1.1-1 2.3-1.8 3.3-1 1.3-1.9 2.4-3.4 2.4s-2.1-.9-4-.9-2.7.9-4 .9-2.5-1.3-3.5-2.7C2.3 17.1.9 11.6 3.5 8.4c1.1-1.4 2.7-2.2 4.4-2.2 1.6 0 3 1 4.1 1 1 0 2.8-1.2 4.7-1.1 1.5.1 3 .6 4.3 2.4Z"/>
+    </symbol>
+    <symbol id="terminal" viewBox="0 0 24 24">
+      <path d="m4 5 7 7-7 7m9-1h7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="out" viewBox="0 0 20 20">
+      <path d="M4.5 15.5 15 5M5 5h10v10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </svg>
+  <a class="skip" href="#intro">Skip to content</a>
+  <header class="mast wrap">
+    <a class="brand" href="#top"><img src="assets/bief.svg" width="46" height="46" alt="">Bief</a>
+    <button class="menu" aria-label="Navigation" aria-expanded="false" aria-controls="navigation" hidden>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 8h20M2 16h20"/></svg>
+    </button>
+    <nav id="navigation" aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#providers">Providers</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#install">Install</a>
+    </nav>
+    <a class="github" href="https://github.com/Oradixx/Bief">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+      GitHub <svg aria-hidden="true" class="arrow"><use href="#out"/></svg>
+    </a>
+  </header>
+
+  <main>
+    <section class="sea" id="intro" aria-labelledby="headline">
+      <img class="print" src="assets/tide.webp" alt="" width="1860" height="846" fetchpriority="high">
+      <div class="opening wrap">
+        <div class="pitch">
+          <h1 id="headline">Your AI quotas,<br><em>at a glance.</em></h1>
+          <p>Track usage, reset times and spending across your AI assistants, right from your Mac’s menu bar.</p>
+          <div class="actions">
+            <a class="button primary" href="https://github.com/Oradixx/Bief/releases/download/v0.3.0/Bief-0.3.0-installation.zip">
+              <svg aria-hidden="true"><use href="#apple"/></svg>Download for Mac
+            </a>
+            <a class="button secondary" href="#homebrew">
+              <svg aria-hidden="true"><use href="#terminal"/></svg>Homebrew
+            </a>
+          </div>
+          <p class="requirements">Free &amp; open source <span>·</span> macOS 13+ <span>·</span> <a href="#install">Builds locally</a></p>
+        </div>
+
+        <svg class="gulls" viewBox="0 0 120 90" aria-hidden="true">
+          <path id="gull" d="M1 7Q9-1 20 5Q27-3 39 2Q27 0 21 9L17 8Q10 1 1 7Z"/>
+          <use href="#gull" transform="translate(57 22) rotate(-8) scale(1.35)"/>
+          <use href="#gull" transform="translate(20 49) rotate(14) scale(.8)"/>
+          <use href="#gull" transform="translate(72 68) scale(.59)"/>
+        </svg>
+        <div class="mac">
+          <div class="status">
+            <button class="meter" aria-controls="panel" aria-expanded="true" aria-label="Toggle Bief demo panel" title="Toggle Bief demo panel" disabled></button>
+            <svg aria-hidden="true" viewBox="0 0 102 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <rect x="1" y="5" width="20" height="10" rx="3" stroke-width="1.2"/>
+              <path d="M23 9v2M4.5 10H16" stroke-width="3.8"/>
+              <path d="M34 7q8-8 16 0M37 10q5-5 10 0M40 13q2-2 4 0M42 15h.1"/>
+              <circle cx="66" cy="8" r="5.6"/><path d="m70 12 4 4"/>
+              <rect x="86" y="3" width="14" height="5" rx="2.5" fill="currentColor" stroke="none"/>
+              <circle cx="89" cy="5.5" r="1.6" fill="white" stroke="none"/>
+              <rect x="86.7" y="11.5" width="12.6" height="4.7" rx="2.35" stroke-width="1.4"/>
+              <circle cx="96.5" cy="13.8" r="1.6" fill="currentColor" stroke="none"/>
+            </svg>
+            <span aria-hidden="true">9:41 AM</span>
+          </div>
+          <a class="panel" id="panel" href="assets/apercu-bief.png" title="Enlarge the demo panel">
+            <img src="assets/apercu-bief.png" width="776" height="1458" alt="Bief demo. Claude has used 24% of its five-hour quota and 63% of its week. Codex is at 18%. Ollama is active. The chart shows tokens per model over seven days.">
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="clients" aria-label="Supported providers">
+      <ul class="wrap">
+        <li><img src="assets/logos/claude.svg" alt="">Claude</li>
+        <li><img src="assets/logos/codex.svg" alt="">Codex</li>
+        <li><img src="assets/logos/copilot.svg" alt="">GitHub Copilot</li>
+        <li><img src="assets/logos/mistral.svg" alt="">Mistral Vibe</li>
+        <li><img src="assets/logos/antigravity.svg" alt="">Antigravity</li>
+        <li><img src="assets/logos/opencode.svg" alt="">OpenCode</li>
+        <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21V11a9 9 0 0 1 18 0v10l-4.5-3-4.5 3-4.5-3Z"/><path d="M9 10v3m6-3v3"/></svg>Kiro</li>
+      </ul>
+    </section>
+
+    <section id="features" class="deep">
+      <div class="wrap spread">
+        <div>
+          <h2>Will your quota<br><em>last?</em></h2>
+          <p>See up to three limits in your menu bar, or let Bief pick the ones most at risk. Open the panel to check your pace and next reset.</p>
+          <p>When Bief knows the length of a quota window, it estimates how much you’ll use by reset time and warns you if you’re likely to run out early.</p>
+        </div>
+        <figure class="demo">
+          <svg class="dial" viewBox="0 0 320 256" aria-hidden="true">
+            <defs>
+              <clipPath id="port"><circle cx="160" cy="147" r="101"/></clipPath>
+              <path id="arc" d="M46 213a132 132 0 1 1 228 0" pathLength="100"/>
+            </defs>
+            <use href="#arc" class="ticks" stroke-dasharray=".2 1.8"/>
+            <use href="#arc" class="track"/>
+            <use href="#arc" class="reading" stroke-dasharray="24 100"/>
+            <g clip-path="url(#port)">
+              <g class="water">
+                <path d="M0 5q40-15 80 0t80 0 80 0 80 0v220H0Z" fill="currentColor" opacity=".34"/>
+                <path d="M0 10q40 18 80 0t80 0 80 0 80 0v220H0Z" fill="currentColor"/>
+              </g>
+            </g>
+            <g class="number">
+              <text class="used" x="160" y="152">24%</text>
+              <text x="160" y="180">used</text>
+            </g>
+            <clipPath id="wet"><path class="water" d="M0 10q40 18 80 0t80 0 80 0 80 0v220H0Z"/></clipPath>
+            <g clip-path="url(#wet)" class="number underwater">
+              <text class="used" x="160" y="152">24%</text>
+              <text x="160" y="180">used</text>
+            </g>
+          </svg>
+          <figcaption>
+            <label for="quota">Example · 2h 20m into a 5-hour window</label>
+            <input id="quota" type="range" min="0" max="100" value="24" aria-label="Example · 2h 20m into a 5-hour window. Adjust usage" aria-valuetext="24 percent used" hidden>
+            <output for="quota">At this pace, you’ll use about 51% by reset.</output>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="wrap spread chapter" id="providers">
+      <div>
+        <h2>Start with the tools <em>you use.</em></h2>
+        <p>Bief detects clients for Claude, Codex, GitHub Copilot, Kiro, Antigravity, Mistral Vibe and OpenCode.</p>
+        <p>Choose <strong lang="fr">Suivre le quota</strong> (track quota) next to a detected client. Bief uses your existing session when it’s still valid.</p>
+        <a class="link" href="https://github.com/Oradixx/Bief#connect-a-provider">Check client requirements <svg aria-hidden="true"><use href="#out"/></svg></a>
+      </div>
+      <figure class="setup">
+        <a href="assets/premier-lancement.png">
+          <img loading="lazy" src="assets/premier-lancement.png" width="1080" height="870" alt="Enlarge the first launch screen showing detected clients with a Suivre le quota button beside each one.">
+        </a>
+        <figcaption>First launch with demo clients. The app is in French.</figcaption>
+      </figure>
+    </section>
+
+    <section class="wrap spread chapter more" id="privacy">
+      <div>
+        <h2>Your data stays <em>on your Mac.</em></h2>
+        <p>No Bief account. No telemetry. Readings and subscription costs stay local. The clients you enable communicate with their own services.</p>
+        <a class="link" href="https://github.com/Oradixx/Bief#budget-and-privacy">Read the privacy details <svg aria-hidden="true"><use href="#out"/></svg></a>
+      </div>
+      <div class="topics">
+        <details open>
+          <summary>Budget and history</summary>
+          <p>Enter what you pay and compare totals by currency. Bief keeps eight weeks of quota peaks. Online price checks for Kiro and GitHub Copilot are optional and off by default.</p>
+        </details>
+        <details>
+          <summary>Tokens by model</summary>
+          <p>Opt in to see the last 1, 7 or 30 days. Bief reads local session logs and databases that also contain conversations. It keeps only model names and token counts in memory and sends nothing.</p>
+        </details>
+        <details>
+          <summary>Local models</summary>
+          <p>Check loaded models, available memory and thermal pressure. Bief sends read-only requests to the local Ollama or OpenAI-compatible servers you add.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="install" id="install">
+      <div class="wrap">
+        <h2>Get <em>Bief.</em></h2>
+        <p>Both methods build Bief 0.3.0 on your Mac. You’ll need macOS 13 or later, Apple silicon or Intel, and Apple developer tools with Swift 5.9 or later.</p>
+        <div class="methods">
+          <div>
+            <h3>From the Finder</h3>
+            <p>Unzip the download and open <code>Install.command</code>. If prompted, install Apple’s tools, then run it again. The first build can take a few minutes.</p>
+            <a class="button primary" href="https://github.com/Oradixx/Bief/releases/download/v0.3.0/Bief-0.3.0-installation.zip"><svg aria-hidden="true"><use href="#apple"/></svg>Download ZIP</a>
+          </div>
+          <div id="homebrew">
+            <h3>With Homebrew</h3>
+            <p>Run these commands in Terminal. You only need to add the tap once.</p>
+            <div class="shell">
+              <button class="copy" hidden>Copy commands</button>
+              <pre><code>brew tap oradixx/bief https://github.com/Oradixx/Bief.git
+brew install oradixx/bief/bief
+bief</code></pre>
+              <span role="status"></span>
+            </div>
+          </div>
+        </div>
+        <a class="link" href="https://github.com/Oradixx/Bief#install">Installation help and updates <svg aria-hidden="true"><use href="#out"/></svg></a>
+      </div>
+      <img class="harbor" loading="lazy" src="assets/harbor.webp" alt="" width="2172" height="724">
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <a class="brand" href="#top"><img src="assets/bief.svg" width="36" height="36" alt="">Bief</a>
+    <a href="https://github.com/Oradixx/Bief/releases/tag/v0.3.0">Release notes</a>
+    <a href="https://github.com/Oradixx/Bief/blob/main/LICENSE">MIT license</a>
+    <a href="https://github.com/Oradixx/Bief#license-and-credits">Credits</a>
+  </footer>
+</body>
+</html>
