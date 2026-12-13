@@ -224,6 +224,40 @@ p { color: var(--text); font-weight: 500; font-size: 1.1rem; line-height: 1.65; 
 .spread, .install { padding-block: clamp(4rem, 8vw, 8rem) }
 h2 { font-size: clamp(3rem, 5.25vw, 5.2rem); text-wrap: balance; margin-bottom: 1.6rem }
 .spread p + p { margin-top: 1rem }
+.breakdown figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .3rem 1rem;
+  color: var(--teal);
+  font-weight: 650;
+}
+.breakdown strong { font: 550 clamp(1.65rem, 3vw, 2.6rem)/1.1 "Source Serif", Georgia, serif; color: var(--ink); letter-spacing: -.035em }
+.breakdown ul { list-style: none; padding: 1.4rem 0; margin: 1.35rem 0; border-block: 1px solid var(--rule) }
+.breakdown li {
+  display: grid;
+  grid-template-columns: 10em 1fr 2.5em;
+  align-items: center;
+  gap: .75em;
+  font-size: clamp(.85rem, 1.2vw, 1.05rem);
+  font-weight: 700;
+}
+.breakdown li + li { margin-top: 1.1rem }
+.breakdown meter {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: .65rem;
+  border: none;
+  border-radius: 1rem;
+  background: #092c4212;
+  overflow: hidden;
+}
+.breakdown meter::-webkit-meter-bar { background: none; border: 0; height: 100% }
+.breakdown meter::-webkit-meter-optimum-value { background: var(--teal); border-radius: 1rem }
+.breakdown meter::-moz-meter-bar { background: var(--teal); border-radius: 1rem }
+.breakdown p { font-size: .94rem }
 .deep { background: var(--ink); color: var(--paper) }
 .deep p { color: #d3e2e8 }
 .deep em { color: var(--foam) }

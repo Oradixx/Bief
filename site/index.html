@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bief — Your AI quotas at a glance</title>
-  <meta name="description" content="Track AI quotas, reset times, local models and subscription spending from your Mac’s menu bar. Bief is free, open source and telemetry-free.">
+  <title>Bief — Cloud quotas and local AI models in your Mac’s menu bar</title>
+  <meta name="description" content="Track AI quotas alongside local models, see token usage by model across five tools and compare what you pay with published plans. Free for macOS 13+, with no telemetry.">
   <meta name="theme-color" content="#faf8ef">
   <link rel="icon" href="assets/bief.svg" type="image/svg+xml">
   <link rel="preload" href="assets/tide.webp" as="image">
@@ -46,8 +46,8 @@
       <img class="print" src="assets/tide.webp" alt="" width="1860" height="846" fetchpriority="high">
       <div class="opening wrap">
         <div class="pitch">
-          <h1 id="headline">Your AI quotas,<br><em>at a glance.</em></h1>
-          <p>Track usage, reset times and spending across your AI assistants, right from your Mac’s menu bar.</p>
+          <h1 id="headline">Cloud quotas.<br><em>Local models.</em></h1>
+          <p>See where your AI tokens go and what you pay each month, right in your Mac’s menu bar.</p>
           <div class="actions">
             <a class="button primary" href="https://github.com/Oradixx/Bief/releases/download/v0.3.0/Bief-0.3.0-installation.zip">
               <svg aria-hidden="true"><use href="#apple"/></svg>Download for Mac
@@ -99,12 +99,30 @@
       </ul>
     </section>
 
-    <section id="features" class="deep">
+    <section id="features" class="wrap spread">
+      <div>
+        <h2>Which plans are <em>worth keeping?</em></h2>
+        <p>Enter what you pay for a plan. Bief shows your highest weekly quota usage alongside the price once it has enough readings for at least three of the last four weeks.</p>
+        <p>Before you renew, review up to eight weeks of history and compare your price with published plans and student offers. Bief tracks when discounts end and totals your monthly spending by currency.</p>
+      </div>
+      <figure class="breakdown">
+        <figcaption><strong>16.3M tokens</strong>7-day example</figcaption>
+        <ul>
+          <li>Opus 5.5 <meter value="38" max="100" aria-hidden="true"></meter> 38%</li>
+          <li>Sonnet 5.5 <meter value="29" max="100" aria-hidden="true"></meter> 29%</li>
+          <li>Gemini 4 Hydrogen <meter value="21" max="100" aria-hidden="true"></meter> 21%</li>
+          <li>gpt-5.4-codex <meter value="12" max="100" aria-hidden="true"></meter> 12%</li>
+        </ul>
+        <p>See tokens by model over 1, 7 or 30 days. This optional breakdown combines Claude Code, Codex, Mistral Vibe, Antigravity and OpenCode, excluding cache reads.</p>
+      </figure>
+    </section>
+
+    <section class="deep">
       <div class="wrap spread">
         <div>
-          <h2>Will your quota<br><em>last?</em></h2>
-          <p>See up to three limits in your menu bar, or let Bief pick the ones most at risk. Open the panel to check your pace and next reset.</p>
-          <p>When Bief knows the length of a quota window, it estimates how much you’ll use by reset time and warns you if you’re likely to run out early.</p>
+          <h2>Low on quota?<br><em>Go local.</em></h2>
+          <p>Let Bief put the quotas most at risk in your menu bar. When it knows the reset time and window length, it estimates whether you’ll run out early at your current pace.</p>
+          <p>Before you switch to a local model, check what’s loaded in Ollama, how much memory is free and whether your Mac is running hot. You can also connect LM Studio or llama-server.</p>
         </div>
         <figure class="demo">
           <svg class="dial" viewBox="0 0 320 256" aria-hidden="true">
@@ -142,9 +160,9 @@
 
     <section class="wrap spread chapter" id="providers">
       <div>
-        <h2>Start with the tools <em>you use.</em></h2>
-        <p>Bief detects clients for Claude, Codex, GitHub Copilot, Kiro, Antigravity, Mistral Vibe and OpenCode.</p>
-        <p>Choose <strong lang="fr">Suivre le quota</strong> (track quota) next to a detected client. Bief uses your existing session when it’s still valid.</p>
+        <h2>Already signed in? <em>Start there.</em></h2>
+        <p>Choose <strong lang="fr">Suivre le quota</strong> (track quota) next to a detected client. Bief reuses your session if it’s still valid.</p>
+        <p>Have an internal tool or a provider of your own? Add a local JSON file or a script that reports your quota. Test it right in Bief.</p>
         <a class="link" href="https://github.com/Oradixx/Bief#connect-a-provider">Check client requirements <svg aria-hidden="true"><use href="#out"/></svg></a>
       </div>
       <figure class="setup">
@@ -163,8 +181,8 @@
       </div>
       <div class="topics">
         <details open>
-          <summary>Budget and history</summary>
-          <p>Enter what you pay and compare totals by currency. Bief keeps eight weeks of quota peaks. Online price checks for Kiro and GitHub Copilot are optional and off by default.</p>
+          <summary>Plan prices</summary>
+          <p>Bief shows when it last checked each price. Prices can change. Online checks for Kiro and GitHub Copilot are off by default and never send your payment details.</p>
         </details>
         <details>
           <summary>Tokens by model</summary>

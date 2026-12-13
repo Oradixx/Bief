@@ -16,9 +16,13 @@ Mac users working with multiple AI assistants. They want to know whether a quota
 
 ## Product Purpose
 
-Help a visitor understand the menu bar gauge, see the actual panel and confidently choose between the release archive and Homebrew. Success means getting from that choice to a first quota reading.
+Help visitors decide which subscriptions to keep and when a local model might be useful. Show those decisions through the actual menu bar panel and the five-hour example. Make it easy to choose between the release archive and Homebrew and get a first quota reading.
 
 ## Positioning
+
+Cloud quotas and local model status share a panel with Mac memory and thermal information. The optional token breakdown spans five tools. Users can compare the prices they enter with published plans and track offer end dates.
+
+The budget view pairs paid plans with a peak weekly quota reading when at least three of the past four completed weeks have enough data. The separate history view keeps up to eight weeks. A local JSON file or script can supply a custom quota.
 
 Free native macOS app under the MIT license. Bief uses selected clients and their existing sessions. Readings and budget stay on the Mac. No Bief account or telemetry. Enabled clients can contact their services.
 
@@ -41,6 +45,7 @@ Use the public repository README, app icon and demonstration images of the panel
 ## Product Principles
 
 - Explain the gauge using the same sample numbers as the panel.
+- Keep token shares distinct from subscription costs. A model’s share of tokens does not measure its share of a bill.
 - Put compilation requirements before the installation steps.
 - Explain what each opt-in feature reads or requests.
 - Keep discovery, download and setup usable without scripts.
