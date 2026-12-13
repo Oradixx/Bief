@@ -22,6 +22,8 @@ Help visitors decide which subscriptions to keep and when a local model might be
 
 Cloud quotas and local model status share a panel with Mac memory and thermal information. The optional token breakdown spans five tools. Users can compare the prices they enter with published plans and track offer end dates.
 
+Quick Launch opens selected, installed applications from the panel while they are closed. The website simulates this behavior with three examples. In 0.3.0 the local model list reports server and model status and has no controls to start a model.
+
 The budget view pairs paid plans with a peak weekly quota reading when at least three of the past four completed weeks have enough data. The separate history view keeps up to eight weeks. A local JSON file or script can supply a custom quota.
 
 Free native macOS app under the MIT license. Bief uses selected clients and their existing sessions. Readings and budget stay on the Mac. No Bief account or telemetry. Enabled clients can contact their services.

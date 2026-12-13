@@ -117,6 +117,33 @@
       </figure>
     </section>
 
+    <div class="crossing" aria-hidden="true">
+      <svg viewBox="0 -22 1440 202" fill="none">
+        <defs>
+          <path id="swell" d="M0 122 Q90 122 180 99 T360 76 T540 99 T720 122 T900 99 T1080 76 T1260 99 T1440 122"/>
+          <path id="ridge" d="M0 122 Q90 122 180 99 T360 76 T540 99 T720 122 T900 99 T1080 76 T1260 99 T1440 122 V181 H0Z"/>
+        </defs>
+        <g transform="translate(1440 -6) scale(-1 1)">
+          <path d="M0 88 Q180 22 433 92 T940 86 T1440 73 V180 H0Z" fill="#a2dcd6"/>
+          <path d="M0 72 Q300 168 576 93 T1060 91 T1440 80 V180 H0Z" fill="#369da5"/>
+          <path d="M0 78 Q300 174 576 99 T1060 97 T1440 86" stroke="var(--paper)" stroke-width="2" opacity=".65"/>
+        </g>
+        <g class="skiff" transform="translate(720 122)">
+          <path d="M-46 -5 43 -5 29 5 -33 5Z" fill="var(--ink)"/>
+          <path d="M-6 -5V-84M-43 -6 -6 -79 38 -5" stroke="var(--ink)" stroke-width="1.5"/>
+          <path d="M-10 -66Q-20 -33 -40 -11L-11 -14Z" fill="#f17431"/>
+          <path d="M-2 -78Q42 -45 35 -11Q17 -17 -2 -12Z" fill="#e74919"/>
+          <path d="M1 -71Q31 -41 31 -17M3 -64Q23 -41 26 -18M-14 -50Q-22 -26 -32 -16" stroke="#ffb25c" stroke-width="1.5"/>
+          <path d="M-6 -83 -25 -80 -6 -76Z" fill="#e74919"/>
+          <path d="M-40 -3H36" stroke="var(--paper)" stroke-width="1.6"/>
+        </g>
+        <use href="#ridge" fill="var(--teal)"/>
+        <use href="#swell" stroke="var(--paper)" stroke-width="3"/>
+        <use href="#swell" y="7" stroke="var(--foam)" stroke-width="1.5"/>
+        <use href="#swell" y="13" stroke="var(--foam)" opacity=".55"/>
+        <path d="M0 143Q95 155 262 118T569 118T960 126T1270 109T1440 130V181H0Z" fill="var(--ink)"/>
+      </svg>
+    </div>
     <section class="deep">
       <div class="wrap spread">
         <div>
@@ -156,6 +183,25 @@
           </figcaption>
         </figure>
       </div>
+      <div class="wrap shortcuts" id="launchers">
+        <div>
+          <h2>One click to <em>open.</em></h2>
+          <p>Choose your apps in <strong lang="fr">Lanceurs rapides</strong> (Quick Launch). Open them right from Bief’s menu bar panel. Each shortcut disappears while its app is running and returns when you quit.</p>
+        </div>
+        <div class="launcher-demo" hidden>
+          <div class="launcher-row" role="group" aria-label="Quick Launch simulation">
+            <span lang="fr">Ouvrir</span>
+            <button type="button"><img src="assets/logos/claude.svg" alt="">Claude</button>
+            <button type="button"><img src="assets/logos/codex.svg" alt="">Codex</button>
+            <button type="button"><svg aria-hidden="true"><use href="#terminal"/></svg>Terminal</button>
+            <span class="complete" hidden>All three apps are open.</span>
+          </div>
+          <div class="launcher-feedback">
+            <span role="status">Demo · Try an app icon.</span>
+            <button class="replay" type="button" disabled>Reset demo</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section class="wrap spread chapter" id="providers">
@@ -168,6 +214,9 @@
       <figure class="setup">
         <a href="assets/premier-lancement.png">
           <img loading="lazy" src="assets/premier-lancement.png" width="1080" height="870" alt="Enlarge the first launch screen showing detected clients with a Suivre le quota button beside each one.">
+          <svg class="guide" viewBox="0 0 1080 870" aria-hidden="true">
+            <path pathLength="1" d="M903 238C808 220 650 236 647 282S800 332 904 318C1036 300 1013 234 849 232" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
+          </svg>
         </a>
         <figcaption>First launch with demo clients. The app is in French.</figcaption>
       </figure>
@@ -176,6 +225,10 @@
     <section class="wrap spread chapter more" id="privacy">
       <div>
         <h2>Your data stays <em>on your Mac.</em></h2>
+        <svg class="signature" viewBox="0 0 310 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round">
+          <path pathLength="1" stroke-width="3" d="M3 16C32 16 38 5 64 5S100 21 128 21 162 6 191 6 225 19 246 19 280 10 307 10"/>
+          <path pathLength="1" stroke-width="1.5" d="M8 26C32 26 40 15 64 15S100 31 128 31 162 16 191 16 225 29 246 29 280 20 300 20"/>
+        </svg>
         <p>No Bief account. No telemetry. Readings and subscription costs stay local. The clients you enable communicate with their own services.</p>
         <a class="link" href="https://github.com/Oradixx/Bief#budget-and-privacy">Read the privacy details <svg aria-hidden="true"><use href="#out"/></svg></a>
       </div>

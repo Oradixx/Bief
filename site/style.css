@@ -258,7 +258,10 @@ h2 { font-size: clamp(3rem, 5.25vw, 5.2rem); text-wrap: balance; margin-bottom: 
 .breakdown meter::-webkit-meter-optimum-value { background: var(--teal); border-radius: 1rem }
 .breakdown meter::-moz-meter-bar { background: var(--teal); border-radius: 1rem }
 .breakdown p { font-size: .94rem }
+.crossing { overflow: clip; margin-top: -2rem; background: linear-gradient(transparent 95%, var(--ink) 95%) }
+.crossing svg { display: block; position: relative; left: 50%; transform: translateX(-50%); width: max(100%, 840px); height: auto }
 .deep { background: var(--ink); color: var(--paper) }
+.deep .spread { padding-block: clamp(2.5rem, 5vw, 5rem) }
 .deep p { color: #d3e2e8 }
 .deep em { color: var(--foam) }
 .demo { text-align: center; color: var(--foam); font-weight: 650 }
@@ -281,10 +284,53 @@ h2 { font-size: clamp(3rem, 5.25vw, 5.2rem); text-wrap: balance; margin-bottom: 
 }
 #quota:focus-visible, .copy:focus-visible { outline-color: var(--foam) }
 output { display: block; color: var(--paper); font-size: 1.1rem; margin-top: .5rem }
+.shortcuts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8%;
+  align-items: center;
+  border-top: 1px solid #88e7da47;
+  padding-block: clamp(3rem, 6vw, 6rem);
+}
+.shortcuts h2 { font-size: clamp(2.7rem, 4vw, 4rem); margin-bottom: 1.2rem }
+.shortcuts p { font-size: 1rem }
+.launcher-demo { width: min(100%, 27rem); justify-self: center }
+.launcher-row, .launcher-feedback { display: flex; align-items: center; justify-content: space-between }
+.launcher-row {
+  padding: 1.15rem clamp(.75rem, 2vw, 1.8rem);
+  min-height: 7.5rem;
+  gap: .45rem;
+  color: var(--ink);
+  background: var(--paper);
+  border-radius: 1.2rem;
+  box-shadow: 0 16px 30px #001c2b59;
+}
+.launcher-row span { color: var(--text); font-weight: 650; font-size: .92rem }
+.launcher-row button { padding: .3rem 0; min-width: 3.6em; font-weight: 750; font-size: .8rem }
+.launcher-row :is(img, svg) {
+  display: block;
+  width: 3.25rem;
+  height: 3.25rem;
+  padding: .65rem;
+  border-radius: .85rem;
+  background: white;
+  color: white;
+  margin: 0 auto .45rem;
+  box-shadow: 0 4px 8px #092c4217, 0 0 0 1px var(--rule);
+}
+.launcher-row svg { background: var(--ink) }
+.launcher-row button:hover { color: var(--teal) }
+.launcher-feedback { gap: .5rem; font-size: .88rem; font-weight: 650; padding: .6rem .25rem 0 }
+.replay { padding: .75rem 0; color: var(--foam); text-decoration: underline; text-underline-offset: .22em; white-space: nowrap }
+.replay:disabled { text-decoration: none; opacity: .7; cursor: default }
+.replay:focus-visible { outline-color: var(--foam) }
+.signature { display: block; width: min(68%, 310px); height: auto; margin: -.25rem 0 1.7rem; color: var(--teal) }
 .chapter + .chapter { border-top: 1px solid var(--rule) }
 .link { display: inline-flex; gap: .3em; align-items: center; min-height: 44px; margin-top: 1.3rem; font-weight: 750 }
 .link svg { width: 1em }
+.setup a { display: block; position: relative }
 .setup img { width: 100%; border-radius: 1rem; box-shadow: 0 14px 42px #052d4217, 0 0 0 1px var(--rule); cursor: zoom-in }
+.guide { position: absolute; inset: 0; width: 100%; height: auto; pointer-events: none; color: var(--teal) }
 .setup figcaption { margin-top: 1.2rem; font-size: .9rem; text-align: center; color: var(--text) }
 details { border-bottom: 1px solid var(--rule) }
 summary { display: flex; justify-content: space-between; align-items: center; padding: 1.35rem 0; cursor: pointer; font-size: 1.3rem; font-weight: 750; list-style: none }
@@ -334,6 +380,8 @@ footer .brand { margin-right: auto; font-size: 1.5rem }
   .print { height: 83% }
   .spread, .methods { gap: 5% }
   .clients ul { column-gap: 2rem }
+  .shortcuts { gap: 5% }
+  .launcher-row :is(img, svg) { width: 2.85rem; height: 2.85rem }
 }
 @media (max-width: 760px) {
   .mast { flex-wrap: wrap; height: auto; min-height: 72px; column-gap: .8rem }
@@ -356,8 +404,10 @@ footer .brand { margin-right: auto; font-size: 1.5rem }
   .panel::before { left: calc(50% - 96px) }
   .print { width: 155%; left: -55%; height: min(56%, 600px); mask-image: linear-gradient(transparent, black 12%) }
   .clients ul { padding-block: 2rem; gap: 1.25rem 1.6rem }
-  .spread, .methods { grid-template-columns: 1fr; gap: 2.5rem }
-  .spread, .install .wrap { width: min(87%, 540px) }
+  .spread, .methods, .shortcuts { grid-template-columns: 1fr; gap: 2.5rem }
+  .spread, .install .wrap, .shortcuts { width: min(87%, 540px) }
+  .launcher-feedback, .launcher-row span { font-size: .8rem }
+  .launcher-row button { font-size: .74rem }
   .spread p, .install p { font-size: 1rem }
   h2 { font-size: clamp(2.6rem, 10.5vw, 3.7rem) }
   .harbor { width: 165%; margin-left: -54%; margin-top: -6% }
@@ -393,7 +443,28 @@ footer .brand { margin-right: auto; font-size: 1.5rem }
   @keyframes tide { from { transform: translateY(260px) } }
   @keyframes trace { from { stroke-dasharray: 0 100 } }
 
-  .setup.arriving img { animation: surface .7s var(--ease) }
+  .arriving .launcher-row button { animation: dock .62s var(--ease) backwards }
+  .launcher-row button:nth-of-type(2) { animation-delay: 80ms }
+  .launcher-row button:nth-of-type(3) { animation-delay: 160ms }
+  @keyframes dock {
+    from { transform: translateY(28px) scale(.8); opacity: .35 }
+    70% { transform: translateY(-4px) }
+  }
+  .launcher-row :is(img, svg) { transition: transform .24s var(--ease) }
+  .launcher-row button:is(:hover, :focus-visible) :is(img, svg) { transform: translateY(-5px) }
+  .launcher-row .complete:not([hidden]), details[open] p { animation: unfold .32s var(--ease) }
+  @keyframes unfold { from { opacity: .35; transform: translateY(-6px) } }
+  .signature.arriving path { stroke-dasharray: 1; animation: ink .85s ease-out backwards }
+  .signature.arriving path + path { animation-delay: .14s }
+  @keyframes ink { from { stroke-dashoffset: 1 } }
+  .topics.arriving details { animation: unfold .48s var(--ease) backwards }
+  .topics.arriving details:nth-child(2) { animation-delay: 75ms }
+  .topics.arriving details:nth-child(3) { animation-delay: 150ms }
+  summary::after { transition: transform .3s var(--ease) }
+  [open] summary::after { transform: rotate(180deg) }
+
+  .setup.arriving a { animation: surface .7s var(--ease) }
+  .setup.arriving .guide path { stroke-dasharray: 1; animation: ink .8s ease-in-out .55s backwards }
   @keyframes surface {
     from { transform: perspective(950px) translateY(32px) rotateX(7deg); opacity: .6 }
   }

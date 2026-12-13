@@ -52,6 +52,33 @@ quota.hidden = false;
 quota.addEventListener('input', updateGauge);
 updateGauge();
 
+// Simulate the app's row of closed apps without opening anything on the device.
+const launchers = document.querySelector('.launcher-demo');
+const shortcuts = launchers.querySelectorAll('.launcher-row button');
+const complete = launchers.querySelector('.complete');
+const message = launchers.querySelector('[role="status"]');
+const reset = launchers.querySelector('.replay');
+const promptText = message.textContent;
+launchers.hidden = false;
+shortcuts.forEach(button => {
+  button.addEventListener('click', () => {
+    const hadFocus = document.activeElement === button;
+    button.hidden = true;
+    reset.disabled = false;
+    const next = launchers.querySelector('.launcher-row button:not([hidden])');
+    complete.hidden = !!next;
+    message.textContent = 'Demo · ' + button.textContent + ' opened.';
+    if (hadFocus) (next || reset).focus({preventScroll: true});
+  });
+});
+reset.addEventListener('click', () => {
+  shortcuts.forEach(button => { button.hidden = false; });
+  complete.hidden = true;
+  message.textContent = promptText;
+  shortcuts[0].focus({preventScroll: true});
+  reset.disabled = true;
+});
+
 // Keep the full page visible if motion or the observer is unavailable.
 const motion = window.matchMedia('(prefers-reduced-motion: no-preference)');
 if (motion.matches && 'IntersectionObserver' in window) {
@@ -62,9 +89,51 @@ if (motion.matches && 'IntersectionObserver' in window) {
       if (motion.matches) entry.target.classList.add('arriving');
     }
   });
-  document.querySelectorAll('.breakdown ul, .dial, .setup').forEach(element => {
+  document.querySelectorAll('.breakdown ul, .dial, .setup, .launcher-demo, .signature, .topics').forEach(element => {
     entrances.observe(element);
   });
+}
+
+// Follow the same waterline that is drawn on the page, including its slope.
+const crossing = document.querySelector('.crossing svg');
+const swell = crossing.querySelector('#swell');
+const boat = crossing.querySelector('.skiff');
+const waveLength = swell.getTotalLength();
+let inView = false;
+let frame = 0;
+function sail() {
+  frame = 0;
+  const box = crossing.getBoundingClientRect();
+  const progress = (innerHeight - box.top) / (innerHeight + box.height);
+  const travel = Math.min(1, innerWidth / box.width);
+  const distance = waveLength * (.5 + (progress - .5) * .78 * travel);
+  const point = swell.getPointAtLength(distance);
+  const ahead = swell.getPointAtLength(distance + 1);
+  const angle = Math.atan2(ahead.y - point.y, ahead.x - point.x) * 180 / Math.PI;
+  boat.setAttribute('transform', 'translate(' + point.x + ' ' + point.y + ') rotate(' + angle + ')');
+}
+function scheduleSail() {
+  if (!frame) frame = requestAnimationFrame(sail);
+}
+function syncBoat() {
+  const active = motion.matches && inView;
+  for (const event of ['scroll', 'resize']) {
+    if (active) window.addEventListener(event, scheduleSail, {passive: true});
+    else window.removeEventListener(event, scheduleSail);
+  }
+  if (active) scheduleSail();
+  else {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    if (!motion.matches) boat.setAttribute('transform', 'translate(720 122)');
+  }
+}
+if ('IntersectionObserver' in window) {
+  new IntersectionObserver(([entry]) => {
+    inView = entry.isIntersecting;
+    syncBoat();
+  }).observe(crossing);
+  motion.addEventListener('change', syncBoat);
 }
 
 const copy = document.querySelector('.copy');

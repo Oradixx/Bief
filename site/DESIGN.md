@@ -78,6 +78,8 @@ Use soft offset shadows for the menu strip, its panel and the setup screenshot. 
 
 The opening swell and gulls follow the scroll position. The harbor settles around the red sail as it comes into view. Use native scroll timelines where supported. The token bars draw in sequence, the dial fills to the example reading and the setup screenshot settles once on entry. Direct input interrupts the fill. Keep all copy and actions visible, preserve native scrolling and use the final still composition with reduced motion.
 
+Between the token chart and the dial, the red sail follows the position and tangent of the illustrated waterline. Update only while the scene is visible. The launcher icons arrive in order, then an ink line circles the first quota button on the setup screen. The same stroke draws the waves below the privacy heading. In the static version the boat sits at the center and the ink marks are complete.
+
 ## Shapes
 
 The app icon supplies the arc and the wave. Use rounded rectangular actions, a small pointer under the gauge and a circular opening for the water level. Preserve the proportions of the panel and screenshots.
@@ -89,6 +91,7 @@ The app icon supplies the arc and the wave. Use rounded rectangular actions, a s
 - **Panel.** The gauge toggles the sample panel. The screenshot opens at full size. The crop assumes the 776 × 1458 public image. Recheck the pointer and crop when replacing it.
 - **Model breakdown.** Use the public panel’s seven-day sample. Align the model names and percentages on either side of a common 0–100% scale. Keep all values readable in text and label the example period.
 - **Forecast.** A native range drives the arc, water level and text. Switch the lettering from paper to ink below the waterline. The starting example uses 24% after 140 minutes of a 300-minute window. Keep the estimate readable without motion.
+- **Quick Launch.** Label the simulation, keep names under the icons and announce each action. Remove the chosen shortcut and move keyboard focus to a remaining app or Reset demo. The demonstration never launches software.
 - **Privacy.** Use native disclosures. Include the access and retention details with the feature they explain.
 - **Installation.** Keep shell commands selectable and allow wrapping on small screens. Announce copy success and select the commands if clipboard access fails.
 
