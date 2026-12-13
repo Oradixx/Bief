@@ -14,7 +14,7 @@ enum ResumeAlertsTests {
 
     static let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     static func at(_ seconds: TimeInterval) -> Date { t0.addingTimeInterval(seconds) }
-    static let on: Set<String> = ["claude"]
+    nonisolated static let on: Set<String> = ["claude"]
 
     static func obs(_ used: Double?, reset: Date?, key: String = "claude/five", provider: String = "claude") -> ResumeDetector.Observation {
         .init(key: key, provider: provider, title: "5 h", used: used, reset: reset)

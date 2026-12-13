@@ -627,6 +627,11 @@ extension SharesModel {
         }
         guard !monthlyRunning else { return }
         if monthly != nil, let monthlyComputed, now.timeIntervalSince(monthlyComputed) < 600 { return }
+        if days == 30, let shares, let computed, now.timeIntervalSince(computed) < 600 {
+            monthly = shares
+            monthlyComputed = computed
+            return
+        }
         monthlyRunning = true
         let scanner = scanner
         Task {

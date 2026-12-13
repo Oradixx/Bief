@@ -350,7 +350,7 @@ struct QuotasPanel: View {
             "\(provider.name) · \(quota.title)",
             Forecast.help(analysis, message: message?.text),
             expiry,
-            analysis.useItOrLoseIt
+            analysis.useItHelp ?? analysis.useItOrLoseIt
         ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
 
         return VStack(alignment: .leading, spacing: 3) {
@@ -376,8 +376,8 @@ struct QuotasPanel: View {
                     .frame(minWidth: 38, alignment: .trailing)
             }
             if case .toFinish = priority {
-                let caption = expiry ?? L10n.tr("\(Int((100 - used).rounded())) % à utiliser avant reset",
-                                                en: "\(Int((100 - used).rounded()))% left before reset")
+                let caption = expiry ?? analysis.useItOrLoseIt ?? L10n.tr("\(Int((100 - used).rounded())) % à utiliser avant reset",
+                                                                          en: "\(Int((100 - used).rounded()))% left before reset")
                 HStack(spacing: 4) {
                     Image(systemName: "clock.arrow.circlepath").accessibilityHidden(true)
                     Text(caption).lineLimit(1)

@@ -72,10 +72,12 @@ enum PanelTests {
                                                                   reset: now.addingTimeInterval(day / 3), weekly: true))
         let expiringSoon = BarGauge(provider: .kiro, quota: Quota(id: "bonus", title: "Bonus", used: 30, reset: nil,
                                                                   weekly: false, expiresIn: 2))
-        let shortCalm = gauge(.claude, "court", 10, left: 3600)
+        let shortCalm = gauge(.claude, "court", 5, left: 14_400)
+        let shortToFinish = gauge(.claude, "court_fin", 10, left: 3600)
         expect(BarMetrics.priority(toFinishWeekly.quota, now: now) == .toFinish(80), "hebdo < 50 % sous 24 h : à finir (80)")
         expect(BarMetrics.priority(expiringSoon.quota, now: now) == .toFinish(70), "crédit expirant sous 3 j : à finir (70)")
-        expect(BarMetrics.priority(shortCalm.quota, now: now) == nil, "fenêtre 5 h calme : jamais à finir")
+        expect(BarMetrics.priority(shortCalm.quota, now: now) == nil, "fenêtre 5 h calme (> 50 % temps restant) : pas à finir")
+        expect(BarMetrics.priority(shortToFinish.quota, now: now) == .toFinish(90), "fenêtre 5 h proche du reset : à finir (90)")
         let pickedMixed = BarMetrics.pick(["auto"], from: [gauge(.claude, "haut", 60), toFinishWeekly, shortCalm,
                                                            gauge(.codex, "vite", 40, left: 14_400)],
                                           primary: .claude, now: now)

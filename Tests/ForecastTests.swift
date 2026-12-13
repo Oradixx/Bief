@@ -130,12 +130,15 @@ enum ForecastTests {
         let group = Quota(id: "gemini.weekly", title: "Gemini · semaine", used: 25, reset: nil, weekly: true)
         expect(group.compactLabel.title == group.title, "groupe gardé par Bief")
 
-        // À utiliser avant le renouvellement
+        // À utiliser avant le renouvellement (règle unifiée d’Arbitrage)
         expect(Forecast.analyze(week(30, left: day / 2), now: now, calendar: calendar).useItOrLoseIt
-               == "Repart à zéro dans moins de 24 h : 70 % encore utilisables", "reste à utiliser")
-        expect(Forecast.analyze(week(60, left: day / 2), now: now, calendar: calendar).useItOrLoseIt == nil, "déjà plus de la moitié")
-        expect(Forecast.analyze(week(30, left: 2 * day), now: now, calendar: calendar).useItOrLoseIt == nil, "pas avant la dernière journée")
-        expect(Forecast.analyze(hours(10, left: 3600), now: now, calendar: calendar).useItOrLoseIt == nil, "jamais pour 5 heures")
+               == "70 % restants · reset dans 12 h", "reste à utiliser")
+        expect(Forecast.analyze(week(60, left: day / 2), now: now, calendar: calendar).useItOrLoseIt != nil, "part perdue ≥ 30 pts")
+        expect(Forecast.analyze(week(80, left: day / 2), now: now, calendar: calendar).useItOrLoseIt == nil, "peu de perte prévue")
+        expect(Forecast.analyze(week(30, left: 4 * day), now: now, calendar: calendar).useItOrLoseIt == nil, "pas avant la seconde moitié")
+        expect(Forecast.analyze(hours(10, left: 3600), now: now, calendar: calendar).useItOrLoseIt != nil, "fenêtre 5 h proche du reset")
+        expect(Forecast.analyze(hours(10, left: 4 * 3600), now: now, calendar: calendar).useItOrLoseIt == nil, "fenêtre 5 h calme")
+        expect(Forecast.analyze(week(30, left: day / 2), now: now, calendar: calendar, arbitrage: false).useItOrLoseIt == nil, "désactivé")
 
         // Mois d’un fournisseur en UTC : même durée quel que soit le fuseau du Mac, changements d’heure compris.
         let utc = TimeZone(identifier: "UTC")

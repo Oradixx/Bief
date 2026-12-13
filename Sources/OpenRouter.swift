@@ -384,9 +384,9 @@ struct OpenRouterKeySheet: View {
                     + "only to openrouter.ai."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             SecureField(draft.stored ? L10n.tr("Clé enregistrée · saisir pour la remplacer", en: "Key saved · type to replace it")
-                                     : "sk-or-…", text: $draft.key)
+                                     : "sk-or-…",
+                        text: Binding(get: { draft.key }, set: { draft.key = $0; draft.message = nil }))
                 .textFieldStyle(.roundedBorder)
-                .onChange(of: draft.key) { _ in draft.message = nil }
             if let message = draft.message {
                 Text(message).font(.caption).foregroundStyle(draft.ok ? Color.green : Color.red)
                     .fixedSize(horizontal: false, vertical: true)

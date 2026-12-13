@@ -56,11 +56,11 @@ enum ArbitrageTests {
             expect(Arbitrage.useSoon(Quota.counter(id: "c", title: "C", value: "12"), now: now) == nil, "compteur")
             // Sans usage du tout (0 %) à l’approche du reset.
             expect(Arbitrage.useSoon(hours(0, left: 3600), now: now)?.lost == 100, "0 % à une heure du reset")
-            // Intégration à Forecast.analyze : désactivé, comportement d’origine.
-            expect(Forecast.analyze(hours(10, left: 2 * 3600), now: now).useItOrLoseIt == nil, "désactivé : rien pour 5 h")
-            expect(Forecast.analyze(hours(10, left: 2 * 3600), now: now, arbitrage: true).useItOrLoseIt
-                   == (fr ? "90 % restants · reset dans 2 h" : "90% left · resets in 2 h"), "activé : indice 5 h")
-            expect(Forecast.analyze(week(30, left: day / 2), now: now, arbitrage: true).useItHelp != nil, "aide présente")
+            // Intégration à Forecast.analyze : actif par défaut, désactivable explicitement.
+            expect(Forecast.analyze(hours(10, left: 2 * 3600), now: now, arbitrage: false).useItOrLoseIt == nil, "désactivé : rien pour 5 h")
+            expect(Forecast.analyze(hours(10, left: 2 * 3600), now: now).useItOrLoseIt
+                   == (fr ? "90 % restants · reset dans 2 h" : "90% left · resets in 2 h"), "actif par défaut : indice 5 h")
+            expect(Forecast.analyze(week(30, left: day / 2), now: now).useItHelp != nil, "aide présente")
 
             // Abonnement inutilisé.
             expect(Arbitrage.idle([], now: now) == nil, "aucun relevé")

@@ -9,25 +9,42 @@ build_test() {
     xcrun swiftc -swift-version 5 -parse-as-library "$@" -o "$tmp/$name"
     "$tmp/$name"
 }
-# Toutes les sources sauf le point d'entrée de l'application.
+# Toutes les sources sauf le point d'entrée de l'application, compilées une seule fois en bibliothèque de test.
 library=()
 for file in Sources/*.swift; do
     [ "$file" = Sources/Bief.swift ] || library+=("$file")
 done
-build_test providers "${library[@]}" Tests/ProvidersTests.swift
+xcrun swiftc -swift-version 5 -parse-as-library -enable-testing -emit-library -emit-module \
+    -module-name BiefCore -emit-module-path "$tmp/BiefCore.swiftmodule" \
+    "${library[@]}" -o "$tmp/libBiefCore.dylib"
+
+build_core_test() {
+    local name="$1"
+    local src="$2"
+    {
+        printf '@testable import BiefCore\n'
+        printf '#sourceLocation(file: "%s", line: 1)\n' "$src"
+        cat "$src"
+    } > "$tmp/$name.swift"
+    xcrun swiftc -swift-version 5 -parse-as-library -I "$tmp" -L "$tmp" -lBiefCore \
+        -Xlinker -rpath -Xlinker "$tmp" "$tmp/$name.swift" -o "$tmp/$name"
+    "$tmp/$name"
+}
+
+build_core_test providers Tests/ProvidersTests.swift
 build_test panel-height Sources/PanelLayout.swift Tests/PanelHeightTests.swift
-build_test budget "${library[@]}" Tests/HistoryBudgetTests.swift
-build_test forecast "${library[@]}" Tests/ForecastTests.swift
-build_test arbitrage "${library[@]}" Tests/ArbitrageTests.swift
-build_test shares "${library[@]}" Tests/ModelSharesTests.swift
-build_test catalog "${library[@]}" Tests/CatalogTests.swift
-build_test panel "${library[@]}" Tests/PanelTests.swift
-build_test local-control "${library[@]}" Tests/LocalControlTests.swift
-build_test onboarding "${library[@]}" Tests/Onboarding.swift
-build_test localization "${library[@]}" Tests/LocalizationTests.swift
-build_test status "${library[@]}" Tests/StatusExportTests.swift
-build_test resume "${library[@]}" Tests/ResumeAlertsTests.swift
-build_test openrouter "${library[@]}" Tests/OpenRouterTests.swift
+build_core_test budget Tests/HistoryBudgetTests.swift
+build_core_test forecast Tests/ForecastTests.swift
+build_core_test arbitrage Tests/ArbitrageTests.swift
+build_core_test shares Tests/ModelSharesTests.swift
+build_core_test catalog Tests/CatalogTests.swift
+build_core_test panel Tests/PanelTests.swift
+build_core_test local-control Tests/LocalControlTests.swift
+build_core_test onboarding Tests/Onboarding.swift
+build_core_test localization Tests/LocalizationTests.swift
+build_core_test status Tests/StatusExportTests.swift
+build_core_test resume Tests/ResumeAlertsTests.swift
+build_core_test openrouter Tests/OpenRouterTests.swift
 # Optimisé : sans cela, les refus du registre arrêtent le programme (assertionFailure) au lieu de rendre `false`.
 build_test extensions -O "${library[@]}" Tests/ExtensionsTests.swift
 

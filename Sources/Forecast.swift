@@ -56,8 +56,8 @@ enum Forecast {
         var useItHelp: String?
     }
 
-    /// `arbitrage` : l’indice « quota qui va se perdre » d’`Arbitrage` remplace l’ancien « repart à zéro ».
-    static func analyze(_ quota: Quota, now: Date, calendar: Calendar = .current, arbitrage: Bool = false) -> Analysis {
+    /// `arbitrage` : active l’indice unifié « quota qui va se perdre » d’`Arbitrage` (activé par défaut).
+    static func analyze(_ quota: Quota, now: Date, calendar: Calendar = .current, arbitrage: Bool = true) -> Analysis {
         var analysis = Analysis(used: used(quota, now: now))
         guard let period = period(quota, calendar: calendar), period.end > now, let used = quota.used else {
             return analysis
@@ -74,15 +74,9 @@ enum Forecast {
                 analysis.pace = used - 100 * mark
             }
         }
-        if arbitrage {
-            if let soon = Arbitrage.useSoon(quota, now: now, calendar: calendar) {
-                analysis.useItOrLoseIt = soon.text(now: now)
-                analysis.useItHelp = soon.help
-            }
-        } else if let used = analysis.used, used < 50, period.span > 86400, left < 86400 {
-            let left = L10n.percent(Int((100 - used).rounded()))
-            analysis.useItOrLoseIt = L10n.tr("Repart à zéro dans moins de 24 h : \(left) encore utilisables",
-                                             en: "Resets in under 24 h: \(left) still usable")
+        if arbitrage, let soon = Arbitrage.useSoon(quota, now: now, calendar: calendar) {
+            analysis.useItOrLoseIt = soon.text(now: now)
+            analysis.useItHelp = soon.help
         }
         return analysis
     }

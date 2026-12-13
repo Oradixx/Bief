@@ -264,107 +264,114 @@ private struct DisplaySettings: View {
             if accounts.monitored.isEmpty {
                 Text(L10n.tr("Suis d’abord un fournisseur (volet Fournisseurs).", en: "Follow a provider first in Providers.")).foregroundStyle(.secondary)
             } else {
-                Toggle(isOn: $panel.priorityOnly) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.tr("Quotas prioritaires uniquement", en: "Priority quotas only"))
-                        Text(L10n.tr("N’affiche dans Essentiel que les limites à risque d’épuisement ou à finir avant renouvellement, sans fixer de fournisseur principal.",
-                                     en: "Show only limits at risk of running out or to finish before reset in Essential, without pinning a primary provider."))
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .toggleStyle(.switch)
-                Picker(L10n.tr("Fournisseur principal", en: "Primary provider"), selection: Binding(get: { accounts.primary }, set: { accounts.select($0) })) {
-                    ForEach(accounts.monitored) { Text($0.name).tag(Provider?.some($0)) }
-                }
-                .help(L10n.tr("La barre des menus affiche son logo et sa limite la plus chargée ; il reste dans Essentiel hors mode prioritaires.",
-                              en: "The menu bar shows its logo and highest-used limit. It stays in Essential unless priority mode is enabled."))
-                if accounts.monitored.count > 1 {
-                    Text(L10n.tr("Aussi dans Essentiel", en: "Also in Essential"))
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
-                        ForEach(accounts.monitored.filter { $0 != accounts.primary }) { p in
-                            Toggle(isOn: Binding(get: { accounts.isChecked(p) },
-                                                 set: { accounts.setEssential(p, $0) })) {
-                                Text(accounts.isHidden(p) ? p.name + L10n.tr(" (masqué)", en: " (hidden)") : p.name)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .toggleStyle(.checkbox)
-                            .disabled(panel.priorityOnly || accounts.isHidden(p))
+                let mode = Binding<Int>(
+                    get: { panel.priorityOnly ? 2 : (accounts.cardOrderMode == .highestUsage ? 1 : 0) },
+                    set: { choice in
+                        if choice == 2 {
+                            panel.priorityOnly = true
+                        } else {
+                            panel.priorityOnly = false
+                            accounts.cardOrderMode = choice == 1 ? .highestUsage : .custom
                         }
                     }
-                    .help(L10n.tr("Les fournisseurs cochés s’affichent dans Essentiel ; les autres vont dans Abonnements.", en: "Checked providers appear in Essential. The others appear in Subscriptions."))
+                )
+                Picker(L10n.tr("Affichage", en: "Mode"), selection: mode) {
+                    Text(L10n.tr("Mes choix", en: "My choices")).tag(0)
+                    Text(L10n.tr("Par charge", en: "By usage")).tag(1)
+                    Text(L10n.tr("Prioritaires", en: "Priority")).tag(2)
+                }
+                .pickerStyle(.segmented)
+                if panel.priorityOnly {
+                    Text(L10n.tr("Affiche uniquement les limites à risque d’épuisement ou à finir avant renouvellement, triées par urgence.",
+                                 en: "Shows only limits at risk of running out or to finish before reset, sorted by urgency."))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Picker(L10n.tr("Fournisseur principal", en: "Primary provider"), selection: Binding(get: { accounts.primary }, set: { accounts.select($0) })) {
+                        ForEach(accounts.monitored) { Text($0.name).tag(Provider?.some($0)) }
+                    }
+                    .help(L10n.tr("La barre des menus affiche son logo et sa limite la plus chargée ; il reste en tête d’Essentiel.",
+                                  en: "The menu bar shows its logo and highest-used limit. It stays at the top of Essential."))
+                    if accounts.monitored.count > 1 {
+                        Text(L10n.tr("Aussi dans Essentiel", en: "Also in Essential"))
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
+                            ForEach(accounts.monitored.filter { $0 != accounts.primary }) { p in
+                                Toggle(isOn: Binding(get: { accounts.isChecked(p) },
+                                                     set: { accounts.setEssential(p, $0) })) {
+                                    Text(accounts.isHidden(p) ? p.name + L10n.tr(" (masqué)", en: " (hidden)") : p.name)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .toggleStyle(.checkbox)
+                                .disabled(accounts.isHidden(p))
+                            }
+                        }
+                        .help(L10n.tr("Les fournisseurs cochés s’affichent dans Essentiel ; les autres vont dans Abonnements.", en: "Checked providers appear in Essential. The others appear in Subscriptions."))
+                        if accounts.cardOrderMode == .custom {
+                            Divider()
+                            let list = accounts.monitored
+                            VStack(spacing: 4) {
+                                ForEach(Array(list.enumerated()), id: \.element.id) { index, p in
+                                    let targeted = dropTarget.targetedID == p.rawValue
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
+                                        ProviderLogo(provider: p, size: 14).foregroundStyle(panel.logoContrast.foreground)
+                                        Text(p.name)
+                                        if p == accounts.primary {
+                                            PlanBadge(text: L10n.tr("Principal", en: "Primary"))
+                                        }
+                                        if accounts.isHidden(p) {
+                                            Text(L10n.tr("masqué", en: "hidden")).font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                        Spacer(minLength: 4)
+                                        Button { accounts.moveProvider(p, offset: -1) } label: {
+                                            Image(systemName: "chevron.up").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .disabled(index == 0)
+                                        .accessibilityLabel(L10n.tr("Monter \(p.name)", en: "Move \(p.name) up"))
+                                        Button { accounts.moveProvider(p, offset: 1) } label: {
+                                            Image(systemName: "chevron.down").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .disabled(index == list.count - 1)
+                                        .accessibilityLabel(L10n.tr("Descendre \(p.name)", en: "Move \(p.name) down"))
+                                    }
+                                    .padding(.vertical, 3)
+                                    .padding(.horizontal, 6)
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(targeted ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.06)))
+                                    .overlay(alignment: .top) {
+                                        if targeted {
+                                            RoundedRectangle(cornerRadius: 1).fill(Color.accentColor).frame(height: 2).padding(.horizontal, 4)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                                    .draggable(p.rawValue)
+                                    .dropDestination(for: String.self) { items, _ in
+                                        dropTarget.targetedID = nil
+                                        guard let dragged = items.first else { return false }
+                                        accounts.moveProvider(id: dragged, before: p.rawValue)
+                                        return true
+                                    } isTargeted: { isOver in
+                                        if isOver {
+                                            dropTarget.targetedID = p.rawValue
+                                        } else if dropTarget.targetedID == p.rawValue {
+                                            dropTarget.targetedID = nil
+                                        }
+                                    }
+                                }
+                            }
+                            if accounts.customOrder != nil {
+                                Button(L10n.tr("Réinitialiser l’ordre", en: "Reset order")) { accounts.resetProviderOrder() }
+                                    .font(.caption)
+                            }
+                        } else {
+                            Text(L10n.tr("Les cartes avec les limites les plus élevées apparaissent en premier.", en: "Cards with the highest usage appear first."))
+                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
             }
         }
         if accounts.monitored.count > 1 {
-            Text(L10n.tr("Ordre des cartes", en: "Card order")).font(.headline)
-            Card {
-                Picker(L10n.tr("Classement", en: "Sort order"), selection: $accounts.cardOrderMode) {
-                    ForEach(CardOrderMode.allCases) { Text($0.name).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                if accounts.cardOrderMode == .custom {
-                    let list = accounts.monitored
-                    VStack(spacing: 4) {
-                        ForEach(Array(list.enumerated()), id: \.element.id) { index, p in
-                            let targeted = dropTarget.targetedID == p.rawValue
-                            HStack(spacing: 8) {
-                                Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
-                                ProviderLogo(provider: p, size: 14).foregroundStyle(panel.logoContrast.foreground)
-                                Text(p.name)
-                                if p == accounts.primary {
-                                    PlanBadge(text: L10n.tr("Principal", en: "Primary"))
-                                }
-                                if accounts.isHidden(p) {
-                                    Text(L10n.tr("masqué", en: "hidden")).font(.caption2).foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 4)
-                                Button { accounts.moveProvider(p, offset: -1) } label: {
-                                    Image(systemName: "chevron.up").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
-                                }
-                                .buttonStyle(.borderless)
-                                .disabled(index == 0)
-                                .accessibilityLabel(L10n.tr("Monter \(p.name)", en: "Move \(p.name) up"))
-                                Button { accounts.moveProvider(p, offset: 1) } label: {
-                                    Image(systemName: "chevron.down").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
-                                }
-                                .buttonStyle(.borderless)
-                                .disabled(index == list.count - 1)
-                                .accessibilityLabel(L10n.tr("Descendre \(p.name)", en: "Move \(p.name) down"))
-                            }
-                            .padding(.vertical, 3)
-                            .padding(.horizontal, 6)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(targeted ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.06)))
-                            .overlay(alignment: .top) {
-                                if targeted {
-                                    RoundedRectangle(cornerRadius: 1).fill(Color.accentColor).frame(height: 2).padding(.horizontal, 4)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                            .draggable(p.rawValue)
-                            .dropDestination(for: String.self) { items, _ in
-                                dropTarget.targetedID = nil
-                                guard let dragged = items.first else { return false }
-                                accounts.moveProvider(id: dragged, before: p.rawValue)
-                                return true
-                            } isTargeted: { isOver in
-                                if isOver {
-                                    dropTarget.targetedID = p.rawValue
-                                } else if dropTarget.targetedID == p.rawValue {
-                                    dropTarget.targetedID = nil
-                                }
-                            }
-                        }
-                    }
-                    if accounts.customOrder != nil {
-                        Button(L10n.tr("Réinitialiser l’ordre", en: "Reset order")) { accounts.resetProviderOrder() }
-                            .font(.caption)
-                    }
-                } else {
-                    Text(L10n.tr("Les cartes avec les limites les plus élevées apparaissent en premier.", en: "Cards with the highest usage appear first."))
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
             Text(L10n.tr("Cartes affichées", en: "Visible cards")).font(.headline)
             Text(L10n.tr("Masquer une carte la retire du panneau et de la barre ; son quota reste suivi.", en: "Hiding a card removes it from the panel and menu bar. Its quota is still tracked."))
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
