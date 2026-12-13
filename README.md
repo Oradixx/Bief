@@ -16,7 +16,7 @@ The app’s interface is available in **English** and **French** (follows your m
 
 ## What you get
 
-**In the panel.** The **Essentiel** tab shows your main provider first (or all cards in your chosen order / sorted by highest usage), your checked providers with their subscription plan badge next to their name, optional **Modèles locaux** status, and your Mac’s free memory with a warning when it runs hot. The **Abonnements** (subscriptions) tab shows your budget, the remaining providers, and groups those still at 0%. A **Compact** mode (`320 pt`), configurable **Lanceurs rapides** at the bottom for installed AI apps that are closed, and **Copier une image du panneau** (without buttons, amounts or local servers; check before sharing) are built in.
+**In the panel.** The **Essential** tab offers three clear modes in **Settings → Display**: **My choices** (custom order), **By usage** (highest limits first), or **Priority** (only limits at risk of running out or with unused quota before reset, including a compact single-card view). Checked providers show their subscription plan badge next to their name, alongside optional **Local models** controls and Mac memory/thermal status. The **Subscriptions** tab shows your budget, the remaining providers, and groups those still at 0%. A **Compact** mode (`320 pt`), configurable **Quick launchers** for installed AI apps that are closed, and **Copy panel image** (without buttons, amounts or local servers; check before sharing) are built in.
 
 **Refresh cadence.** Background checks default to every 15 minutes (pick **5 min**, **15 min**, **30 min**, **1 h** or **Manuel** in **Réglages → Affichage**), and opening the panel triggers an automatic refresh with a one-minute debounce.
 
@@ -40,7 +40,7 @@ Choose one of the two methods below. Both are free and compile the same app on y
 
 ### From the Finder
 
-**[Download Bief 0.4.0 for macOS (ZIP to build)][archive-macos]**
+**[Download Bief 0.4.1 for macOS (ZIP to build)][archive-macos]**
 
 1. Unzip the archive and open **Install.command**. If Apple’s tools are missing, accept their installation (**Install.command** asks in French; press **Return** to say yes), then run **Install.command** again. Apple may ask for an administrator account.
 2. The script installs **Bief.app** in your personal Applications folder and opens it.
@@ -160,4 +160,4 @@ Bief’s code is available under the [MIT License](LICENSE), including the code 
 
 Provider icons come from [OpenUsage](https://github.com/robinebers/openusage) and the [Mistral Vibe repository](https://github.com/mistralai/mistral-vibe). See [icon sources and notices](Notices/README.md). Bief is an independent app, not affiliated with or endorsed by these projects or providers. Names and logos belong to their owners.
 
-[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.4.0/Bief-0.4.0-installation.zip
+[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.4.1/Bief-0.4.1-installation.zip
