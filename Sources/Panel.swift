@@ -57,6 +57,8 @@ final class PanelModel: ObservableObject {
         didSet { defaults.set(logoContrast.rawValue, forKey: "panelLogoContrast") }
     }
     @Published var showBudget: Bool { didSet { defaults.set(showBudget, forKey: "showBudget") } }
+    /// Indices d’arbitrage : quota qui va se perdre, équivalent API, abonnement inutilisé.
+    @Published var showArbitrage: Bool { didSet { defaults.set(showArbitrage, forKey: Arbitrage.settingKey) } }
     @Published var showMacStatus: Bool { didSet { defaults.set(showMacStatus, forKey: "showMacStatus") } }
     @Published private(set) var mac: MacStatus
     @Published var copied = false  // image du panneau copiée, signalée quelques secondes
@@ -75,6 +77,7 @@ final class PanelModel: ObservableObject {
         compact = defaults.bool(forKey: "compactPanel")
         logoContrast = defaults.string(forKey: "panelLogoContrast").flatMap(PanelLogoContrast.init(rawValue:)) ?? .strong
         showBudget = defaults.object(forKey: "showBudget") as? Bool ?? true
+        showArbitrage = defaults.object(forKey: Arbitrage.settingKey) as? Bool ?? true
         showMacStatus = defaults.object(forKey: "showMacStatus") as? Bool ?? true
         self.mac = mac
     }
@@ -304,7 +307,8 @@ struct QuotasPanel: View {
         let unused = others.filter { accounts.isUnused($0, now: now) }
         // Les montants restent hors de l’image partagée.
         if panel.showBudget && !shared {
-            BudgetCard(budget: budget, open: open, compact: panel.compact)
+            BudgetCard(budget: budget, open: open, compact: panel.compact,
+                       arbitrage: panel.showArbitrage ? ArbitrageInput(monthly: shares.monthly) : nil)
         }
         ForEach(others.filter { !unused.contains($0) }) { card($0) }
         if !unused.isEmpty {
@@ -363,7 +367,7 @@ struct QuotasPanel: View {
             }
             if let sample {
                 ForEach(sample.value.limits) { quota in
-                    QuotaRow(quota: quota, compact: panel.compact, showWarningIcon: panel.tab == .essential,
+                    QuotaRow(quota: quota, arbitrage: panel.showArbitrage && !shared, compact: panel.compact, showWarningIcon: panel.tab == .essential,
                              compactTitle: panel.compact ? p.compactTitle(for: quota) : nil)
                     if !shared { ResumeWatchButton(provider: p, quota: quota, compact: panel.compact) }
                     if quota.id == trendQuota?.id {

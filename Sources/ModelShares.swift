@@ -573,6 +573,12 @@ final class SharesModel: ObservableObject {
     private let defaults: UserDefaults
     private let scanner: TokenScanner
     private var running = false
+    /// Répartition sur 30 jours pour l’équivalent API d’`Arbitrage` : indépendante de la carte, calculée seulement si
+    /// `wantsMonthly` le demande.
+    @Published private(set) var monthly: ModelShares?
+    var wantsMonthly: () -> Bool = { false }
+    private var monthlyRunning = false
+    private var monthlyComputed: Date?
     private var computed: Date?
 
     init(defaults: UserDefaults = .standard, scanner: TokenScanner = TokenScanner()) {
@@ -597,6 +603,7 @@ final class SharesModel: ObservableObject {
 
     /// Au plus une lecture par minute pour une même période.
     func refresh(now: Date = Date()) {
+        refreshMonthly(now: now)
         guard shown, !running else { return }
         if shares?.days == days, let computed, now.timeIntervalSince(computed) < 60 { return }
         running = true
@@ -607,6 +614,27 @@ final class SharesModel: ObservableObject {
             shares = result
             computed = now
             if self.days != days { refresh() }  // période changée pendant la lecture
+        }
+    }
+}
+
+extension SharesModel {
+    /// Au plus une lecture toutes les 10 minutes ; le résultat est effacé quand l’équivalent n’est plus demandé.
+    func refreshMonthly(now: Date = Date()) {
+        guard wantsMonthly() else {
+            if monthly != nil { monthly = nil }
+            return
+        }
+        guard !monthlyRunning else { return }
+        if monthly != nil, let monthlyComputed, now.timeIntervalSince(monthlyComputed) < 600 { return }
+        monthlyRunning = true
+        let scanner = scanner
+        Task {
+            // Seul le coût de Claude compte ici : pas de sources ajoutées.
+            let result = await Task.detached(priority: .utility) { scanner.shares(days: 30, now: now) }.value
+            monthlyRunning = false
+            monthly = result
+            monthlyComputed = now
         }
     }
 }

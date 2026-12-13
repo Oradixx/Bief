@@ -121,6 +121,11 @@ final class Bief: NSObject, NSApplicationDelegate {
         budget.detectedPlan = { [weak accounts] key in
             Provider(rawValue: key).flatMap { accounts?.readings[$0]?.value.plan }
         }
+        // Équivalent API : lu seulement avec un abonnement Claude payant déclaré et les indices activés.
+        shares.wantsMonthly = { [weak self] in
+            guard let self else { return false }
+            return self.panelModel.showArbitrage && (self.budget.payment(BuiltinProvider.claude.rawValue)?.monthly ?? 0) > 0
+        }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
         item.button?.action = #selector(togglePanel)

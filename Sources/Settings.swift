@@ -394,6 +394,16 @@ private struct DisplaySettings: View {
                 Text(L10n.tr("Mon budget dans Abonnements", en: "My budget in Subscriptions")).frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
+            Toggle(isOn: $panel.showArbitrage) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.tr("Indices d’arbitrage", en: "Arbitrage hints"))
+                    Text(L10n.tr("Quota qui va se perdre, équivalent API estimé, abonnement inutilisé. Lit les journaux de Claude Code sur ce Mac.",
+                                 en: "Quota about to be lost, estimated API equivalent, unused subscription. Reads Claude Code logs on this Mac."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
             if ExtensionSlots.usesBuiltinLocalModels && !localModels.servers.isEmpty {
                 Toggle(isOn: $localModels.showCard) {
                     Text(L10n.tr("Modèles locaux dans Essentiel", en: "Local models in Essential")).frame(maxWidth: .infinity, alignment: .leading)

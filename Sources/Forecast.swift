@@ -53,9 +53,11 @@ enum Forecast {
         var paceMark: Double?
         var pace: Double?
         var useItOrLoseIt: String?
+        var useItHelp: String?
     }
 
-    static func analyze(_ quota: Quota, now: Date, calendar: Calendar = .current) -> Analysis {
+    /// `arbitrage` : l’indice « quota qui va se perdre » d’`Arbitrage` remplace l’ancien « repart à zéro ».
+    static func analyze(_ quota: Quota, now: Date, calendar: Calendar = .current, arbitrage: Bool = false) -> Analysis {
         var analysis = Analysis(used: used(quota, now: now))
         guard let period = period(quota, calendar: calendar), period.end > now, let used = quota.used else {
             return analysis
@@ -72,7 +74,12 @@ enum Forecast {
                 analysis.pace = used - 100 * mark
             }
         }
-        if let used = analysis.used, used < 50, period.span > 86400, left < 86400 {
+        if arbitrage {
+            if let soon = Arbitrage.useSoon(quota, now: now, calendar: calendar) {
+                analysis.useItOrLoseIt = soon.text(now: now)
+                analysis.useItHelp = soon.help
+            }
+        } else if let used = analysis.used, used < 50, period.span > 86400, left < 86400 {
             let left = L10n.percent(Int((100 - used).rounded()))
             analysis.useItOrLoseIt = L10n.tr("Repart à zéro dans moins de 24 h : \(left) encore utilisables",
                                              en: "Resets in under 24 h: \(left) still usable")
@@ -168,6 +175,7 @@ enum Forecast {
                                  en: "Mark: where steady usage reaching 100% at reset would be"))
         }
         if let message { lines.append(message) }
+        if let hint = analysis.useItHelp { lines.append(hint) }
         return lines.joined(separator: "\n")
     }
 }
@@ -238,13 +246,14 @@ extension Quota {
 
 struct QuotaRow: View {
     let quota: Quota
+    var arbitrage = false
     var compact = false
     var showWarningIcon = true
     var compactTitle: String? = nil
 
     var body: some View {
         let now = Date()
-        let analysis = Forecast.analyze(quota, now: now)
+        let analysis = Forecast.analyze(quota, now: now, arbitrage: arbitrage)
         let message = Forecast.message(analysis.projection, now: now)
         if compact {
             compactRow(analysis, message: message, now: now)

@@ -18,6 +18,7 @@ build_test providers "${library[@]}" Tests/ProvidersTests.swift
 build_test panel-height Sources/PanelLayout.swift Tests/PanelHeightTests.swift
 build_test budget "${library[@]}" Tests/HistoryBudgetTests.swift
 build_test forecast "${library[@]}" Tests/ForecastTests.swift
+build_test arbitrage "${library[@]}" Tests/ArbitrageTests.swift
 build_test shares "${library[@]}" Tests/ModelSharesTests.swift
 build_test catalog "${library[@]}" Tests/CatalogTests.swift
 build_test panel "${library[@]}" Tests/PanelTests.swift

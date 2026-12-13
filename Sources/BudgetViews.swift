@@ -3,11 +3,17 @@
 
 import SwiftUI
 
+/// Données d’arbitrage de la carte ; `nil` : indices désactivés.
+struct ArbitrageInput {
+    var monthly: ModelShares?
+}
+
 struct BudgetCard: View {
     @ObservedObject private var languageStore = LanguageStore.shared
     @ObservedObject var budget: BudgetModel
     let open: (SettingsPane) -> Void
     var compact = false
+    var arbitrage: ArbitrageInput?
 
     var body: some View {
         let payments = budget.journal.payments
@@ -39,7 +45,7 @@ struct BudgetCard: View {
                 })
                 let peaks = budget.journal.subscriptionPeaks(for: paidProviders, now: Date())
                 VStack(alignment: .leading, spacing: compact ? 5 : 8) {
-                    ForEach(keys, id: \.self) { line($0, payments[$0]!, peak: peaks[$0]) }
+                    ForEach(keys, id: \.self) { line($0, payments[$0]!, peak: peaks[$0], hints: hints(for: $0, payments[$0]!)) }
                 }
                 Divider()
                 Button { open(.overview) } label: {
@@ -55,7 +61,25 @@ struct BudgetCard: View {
         }
     }
 
-    @ViewBuilder private func line(_ key: String, _ payment: UsageJournal.Payment, peak: UsageJournal.Peak?) -> some View {
+    /// Indices de rentabilité d’un abonnement : équivalent API (Claude) et inutilisation, avec leur info-bulle.
+    private func hints(for key: String, _ payment: UsageJournal.Payment) -> [(text: String, help: String)] {
+        guard let arbitrage, payment.monthly > 0 else { return [] }
+        var hints: [(String, String)] = []
+        if key == BuiltinProvider.claude.rawValue,
+           let equivalent = Arbitrage.equivalent(arbitrage.monthly, payment: payment) {
+            var text = equivalent.text
+            if let ratio = equivalent.ratio { text += " · ×" + ratio.formatted(.number.precision(.fractionLength(ratio < 10 ? 1 : 0)).locale(Values.locale)) }
+            hints.append((text, Arbitrage.Equivalent.help(ClaudePrices.date)))
+        }
+        if Provider(rawValue: key) != nil,
+           let idle = Arbitrage.idle(budget.journal.samples.filter { $0.provider == key }, now: Date()) {
+            hints.append((idle.text, idle.help))
+        }
+        return hints
+    }
+
+    @ViewBuilder private func line(_ key: String, _ payment: UsageJournal.Payment, peak: UsageJournal.Peak?,
+                                   hints: [(text: String, help: String)]) -> some View {
         let followsUsage = compact && peak != nil
         let expanded = budget.expandedCompactPeaks.contains(key)
         VStack(alignment: .leading, spacing: 3) {
@@ -81,6 +105,12 @@ struct BudgetCard: View {
                 Button { open(.subscription(key)) } label: { paymentLabel(key, payment) }
                     .buttonStyle(.plain)
                     .help(payment.plan ?? "")
+            }
+            ForEach(hints.indices, id: \.self) { index in
+                Text(hints[index].text)
+                    .font(.caption2).monospacedDigit().foregroundStyle(.blue)
+                    .fixedSize(horizontal: false, vertical: true).padding(.leading, 20)
+                    .help(hints[index].help)
             }
             if let peak, !compact || expanded {
                 Text(peak.text)
