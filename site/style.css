@@ -264,6 +264,45 @@ h2 { font-size: clamp(3rem, 5.25vw, 5.2rem); text-wrap: balance; margin-bottom: 
 .deep .spread { padding-block: clamp(2.5rem, 5vw, 5rem) }
 .deep p { color: #d3e2e8 }
 .deep em { color: var(--foam) }
+.deep p strong { color: var(--foam) }
+.model-preview { margin-top: 1.65rem; max-width: 29rem }
+.model-row {
+  display: flex;
+  align-items: center;
+  gap: .9rem;
+  padding: .8rem 1.15rem;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 1rem;
+  font-size: .9rem;
+  font-weight: 650;
+}
+.model-row strong { display: block; font-size: 1.18rem }
+.model-row [role="status"] { margin-left: auto; color: var(--teal) }
+.model-row button {
+  position: relative;
+  width: 3.25rem;
+  height: 2.8rem;
+  flex: none;
+  border-radius: 1.5rem;
+}
+.model-row button::before, .model-row button::after {
+  content: "";
+  position: absolute;
+  inset: .5rem 0;
+  border-radius: 1rem;
+  background: var(--text);
+}
+.model-row button::after {
+  inset: .7rem auto .7rem .2rem;
+  width: 1.4rem;
+  background: white;
+}
+.model-row [aria-checked="true"]::before { background: var(--teal) }
+.model-row [aria-checked="true"]::after { transform: translateX(1.45rem) }
+.model-row [aria-disabled] { cursor: progress }
+.model-row [aria-disabled]::after { transform: translateX(.725rem) }
+.model-preview figcaption { margin-top: .75rem; font-size: .85rem; color: #d3e2e8 }
 .demo { text-align: center; color: var(--foam); font-weight: 650 }
 .dial { display: block; width: min(22rem, 100%); height: auto; margin: -1rem auto 1rem }
 .dial use[href="#arc"] { fill: none; stroke: currentColor; stroke-width: 6; stroke-linecap: round }
@@ -428,6 +467,7 @@ footer .brand { margin-right: auto; font-size: 1.5rem }
   .panel { transition: transform .24s var(--ease), opacity .24s var(--ease) }
   .reading { transition: stroke-dasharray .22s var(--ease) }
   .water { transition: transform .22s var(--ease) }
+  .model-row button::after { transition: transform .22s var(--ease) }
   .mac { animation: settle .8s var(--ease) }
   @keyframes settle { from { transform: translateY(14px); opacity: .65 } }
 

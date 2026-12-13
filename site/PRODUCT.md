@@ -22,7 +22,9 @@ Help visitors decide which subscriptions to keep and when a local model might be
 
 Cloud quotas and local model status share a panel with Mac memory and thermal information. The optional token breakdown spans five tools. Users can compare the prices they enter with published plans and track offer end dates.
 
-Quick Launch opens selected, installed applications from the panel while they are closed. The website simulates this behavior with three examples. In 0.3.0 the local model list reports server and model status and has no controls to start a model.
+Quick Launch opens selected, installed applications from the panel while they are closed. The website simulates this behavior with three examples.
+
+The downloadable 0.3.0 release monitors local models in read-only mode. Present per-model loading and unloading as a planned 0.4.0 feature until a published release confirms availability and server support. The website simulates the switch without connecting to any server.
 
 The budget view pairs paid plans with a peak weekly quota reading when at least three of the past four completed weeks have enough data. The separate history view keeps up to eight weeks. A local JSON file or script can supply a custom quota.
 
