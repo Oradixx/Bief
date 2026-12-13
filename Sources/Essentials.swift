@@ -24,4 +24,19 @@ enum Essentials {
         provider != .claude && !reading.limits.isEmpty
             && reading.limits.allSatisfy { Forecast.used($0, now: now).map { $0 < 0.5 } ?? false }
     }
+
+    /// Pour Antigravity, les limites « Claude et GPT » sont déplacées vers l’onglet Abonnements lorsque la carte est
+    /// dans Essentiel, afin de garder Essentiel léger. S’il n’y a que ces limites, elles restent affichées.
+    static func essentialLimits(for provider: Provider, in limits: [Quota]) -> [Quota] {
+        guard provider == .antigravity else { return limits }
+        let kept = limits.filter { !$0.id.hasPrefix("claude-et-gpt.") }
+        return kept.isEmpty ? limits : kept
+    }
+
+    static func subscriptionOverflowLimits(for provider: Provider, in limits: [Quota]) -> [Quota] {
+        guard provider == .antigravity else { return [] }
+        let kept = limits.filter { !$0.id.hasPrefix("claude-et-gpt.") }
+        guard !kept.isEmpty else { return [] }
+        return limits.filter { $0.id.hasPrefix("claude-et-gpt.") }
+    }
 }

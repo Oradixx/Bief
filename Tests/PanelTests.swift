@@ -127,6 +127,21 @@ enum PanelTests {
 
         let counter = Quota.counter(id: "requetes", title: "7 jours", value: "127 requêtes")
         expect(!Essentials.isUnused(.kiro, Reading(plan: nil, limits: [counter]), now: now), "compteurs seuls : pas inutilisé")
+
+        let agyLimits = [
+            Quota(id: "gemini.5-heures", title: "Gemini · 5 heures", used: 12, reset: nil, weekly: false),
+            Quota(id: "gemini.semaine", title: "Gemini · semaine", used: 71, reset: nil, weekly: true),
+            Quota(id: "claude-et-gpt.5-heures", title: "Claude et GPT · 5 heures", used: 0, reset: nil, weekly: false),
+            Quota(id: "claude-et-gpt.semaine", title: "Claude et GPT · semaine", used: 67, reset: nil, weekly: true),
+        ]
+        expect(Essentials.essentialLimits(for: .antigravity, in: agyLimits).map(\.id) == ["gemini.5-heures", "gemini.semaine"],
+               "Antigravity Essentiel : uniquement Gemini")
+        expect(Essentials.subscriptionOverflowLimits(for: .antigravity, in: agyLimits).map(\.id) == ["claude-et-gpt.5-heures", "claude-et-gpt.semaine"],
+               "Antigravity Abonnements : Claude et GPT")
+        let onlyCG = Array(agyLimits.suffix(2))
+        expect(Essentials.essentialLimits(for: .antigravity, in: onlyCG).count == 2
+               && Essentials.subscriptionOverflowLimits(for: .antigravity, in: onlyCG).isEmpty,
+               "Antigravity sans Gemini : Claude et GPT restent dans Essentiel")
         expect(!Essentials.isUnused(.kiro, Reading(plan: nil, limits: reading(0).limits + [counter]), now: now),
                "compteur à côté d’un quota à 0 % : la carte reste")
 

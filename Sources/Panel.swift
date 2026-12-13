@@ -319,7 +319,7 @@ struct QuotasPanel: View {
         let now = Date()
         let items: [(id: String, provider: Provider, quota: Quota, priority: QuotaPriority, used: Double, rank: Int)] =
             providers.enumerated().flatMap { pOffset, provider in
-                (accounts.readings[provider]?.value.limits ?? []).enumerated().compactMap { qOffset, quota in
+                Essentials.essentialLimits(for: provider, in: accounts.readings[provider]?.value.limits ?? []).enumerated().compactMap { qOffset, quota in
                     guard let priority = BarMetrics.priority(quota, now: now) else { return nil }
                     let used = Forecast.used(quota, now: now) ?? 0
                     return (provider.rawValue + "/" + quota.id, provider, quota, priority, used, -(pOffset * 100 + qOffset))
@@ -399,33 +399,47 @@ struct QuotasPanel: View {
     @ViewBuilder private func subscriptions(_ others: [Provider]) -> some View {
         let now = Date()
         let unused = others.filter { accounts.isUnused($0, now: now) }
+        let antigravityOverflow: [Quota] = {
+            guard !others.contains(.antigravity), accounts.enabled.contains(.antigravity), !accounts.isHidden(.antigravity),
+                  let sample = accounts.readings[.antigravity] else { return [] }
+            return Essentials.subscriptionOverflowLimits(for: .antigravity, in: sample.value.limits)
+        }()
         // Les montants restent hors de l’image partagée.
         if panel.showBudget && !shared {
             BudgetCard(budget: budget, open: open, compact: panel.compact,
                        arbitrage: panel.showArbitrage ? ArbitrageInput(monthly: shares.monthly) : nil)
         }
+        if !antigravityOverflow.isEmpty {
+            card(.antigravity, limits: antigravityOverflow)
+        }
         ForEach(others.filter { !unused.contains($0) }) { card($0) }
         if !unused.isEmpty {
             UnusedCard(providers: unused, accounts: accounts, compact: panel.compact)
         }
-        if others.isEmpty {
+        if others.isEmpty && antigravityOverflow.isEmpty {
             Text(accounts.monitored.isEmpty ? L10n.tr("Aucun fournisseur suivi.", en: "No providers tracked.")
                  : L10n.tr("Tous tes fournisseurs affichés sont dans Essentiel (Réglages → Affichage).", en: "All visible providers are in Essential (Settings → Display)."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func card(_ p: Provider) -> some View {
+    private func card(_ p: Provider, limits overrideLimits: [Quota]? = nil) -> some View {
         let sample = accounts.readings[p]
-        let primary = accounts.primary == p
-        let displayedLimits = sample.map {
-            panel.priorityOnly && panel.tab == .essential ? BarMetrics.priorityQuotas(in: $0.value.limits, now: Date()) : $0.value.limits
-        } ?? []
+        let isOverflow = overrideLimits != nil
+        let primary = !isOverflow && accounts.primary == p
+        let displayedLimits: [Quota] = {
+            if let overrideLimits { return overrideLimits }
+            guard let sample else { return [] }
+            let scoped = panel.tab == .essential ? Essentials.essentialLimits(for: p, in: sample.value.limits) : sample.value.limits
+            return panel.priorityOnly && panel.tab == .essential ? BarMetrics.priorityQuotas(in: scoped, now: Date()) : scoped
+        }()
         let trendQuota = primary && !shared ? TrendDisclosure.anchor(in: displayedLimits) : nil
         let fallbackPlan = shared ? nil : budget.payment(p.rawValue)?.plan
-        let badge = panel.compact
-            ? p.compactBadge(in: sample?.value, fallbackPlan: fallbackPlan)
-            : p.planBadge(in: sample?.value, fallbackPlan: fallbackPlan)
+        let badge = isOverflow
+            ? L10n.tr("Claude et GPT", en: "Claude & GPT")
+            : (panel.compact
+                ? p.compactBadge(in: sample?.value, fallbackPlan: fallbackPlan)
+                : p.planBadge(in: sample?.value, fallbackPlan: fallbackPlan))
         return Card(compact: panel.compact) {
             let help = sample.map { readingHelp($0, provider: p) } ?? accounts.status(p)
             if panel.compact {

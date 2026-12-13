@@ -230,7 +230,8 @@ final class Accounts: ObservableObject {
     /// prioritaire (triés par urgence décroissante, sans fixer de principal) ; Abonnements garde les autres.
     func prioritySections(now: Date = Date(), calendar: Calendar = .current) -> (essential: [Provider], others: [Provider]) {
         let ranked = shown.enumerated().compactMap { offset, provider -> (provider: Provider, score: Double, isRisk: Int, used: Double, rank: Int)? in
-            guard let limits = readings[provider]?.value.limits else { return nil }
+            guard let rawLimits = readings[provider]?.value.limits else { return nil }
+            let limits = Essentials.essentialLimits(for: provider, in: rawLimits)
             let prioritized = BarMetrics.priorityQuotas(in: limits, now: now, calendar: calendar)
             guard let top = prioritized.first, let p = BarMetrics.priority(top, now: now, calendar: calendar) else { return nil }
             return (provider, p.score, p.isRisk ? 1 : 0, Forecast.used(top, now: now) ?? 0, -offset)
