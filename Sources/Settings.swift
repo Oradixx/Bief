@@ -275,7 +275,7 @@ private struct DisplaySettings: View {
                         }
                     }
                 )
-                Picker(L10n.tr("Affichage", en: "Mode"), selection: mode) {
+                Picker(L10n.tr("Mode", en: "Mode"), selection: mode) {
                     Text(L10n.tr("Mes choix", en: "My choices")).tag(0)
                     Text(L10n.tr("Par charge", en: "By usage")).tag(1)
                     Text(L10n.tr("Prioritaires", en: "Priority")).tag(2)
@@ -289,8 +289,8 @@ private struct DisplaySettings: View {
                     Picker(L10n.tr("Fournisseur principal", en: "Primary provider"), selection: Binding(get: { accounts.primary }, set: { accounts.select($0) })) {
                         ForEach(accounts.monitored) { Text($0.name).tag(Provider?.some($0)) }
                     }
-                    .help(L10n.tr("La barre des menus affiche son logo et sa limite la plus chargée ; il reste en tête d’Essentiel.",
-                                  en: "The menu bar shows its logo and highest-used limit. It stays at the top of Essential."))
+                    .help(L10n.tr("La barre des menus affiche son logo et sa limite la plus chargée ; il reste toujours dans Essentiel.",
+                                  en: "The menu bar shows its logo and highest-used limit. It always stays in Essential."))
                     if accounts.monitored.count > 1 {
                         Text(L10n.tr("Aussi dans Essentiel", en: "Also in Essential"))
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {

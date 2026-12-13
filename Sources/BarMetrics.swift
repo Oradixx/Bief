@@ -86,8 +86,8 @@ enum BarMetrics {
                 return (quota, priority, Forecast.used(quota, now: now) ?? 0, -offset)
             }
             .sorted {
-                ($0.priority.score, $0.priority.isRisk ? 1 : 0, $0.used, $0.rank)
-                    > ($1.priority.score, $1.priority.isRisk ? 1 : 0, $1.used, $1.rank)
+                ($0.priority.isRisk ? 1 : 0, $0.priority.score, $0.used, $0.rank)
+                    > ($1.priority.isRisk ? 1 : 0, $1.priority.score, $1.used, $1.rank)
             }
             .map(\.quota)
     }
@@ -109,8 +109,8 @@ enum BarMetrics {
                 }
                 .filter { $0.used < 100 }
                 .sorted { a, b in
-                    let aKey = (a.priority != nil ? 1 : 0, a.priority?.score ?? a.risk, a.priority?.isRisk ?? true ? 1 : 0, a.used, a.rank)
-                    let bKey = (b.priority != nil ? 1 : 0, b.priority?.score ?? b.risk, b.priority?.isRisk ?? true ? 1 : 0, b.used, b.rank)
+                    let aKey = (a.priority != nil ? 1 : 0, a.priority?.isRisk ?? false ? 1 : 0, a.priority?.score ?? a.risk, a.used, a.rank)
+                    let bKey = (b.priority != nil ? 1 : 0, b.priority?.isRisk ?? false ? 1 : 0, b.priority?.score ?? b.risk, b.used, b.rank)
                     return aKey > bKey
                 }
             // Toutes épuisées : plutôt que l’icône générique, celles qui se renouvellent le plus tôt.

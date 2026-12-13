@@ -235,7 +235,7 @@ final class Accounts: ObservableObject {
             guard let top = prioritized.first, let p = BarMetrics.priority(top, now: now, calendar: calendar) else { return nil }
             return (provider, p.score, p.isRisk ? 1 : 0, Forecast.used(top, now: now) ?? 0, -offset)
         }
-        .sorted { ($0.score, $0.isRisk, $0.used, $0.rank) > ($1.score, $1.isRisk, $1.used, $1.rank) }
+        .sorted { ($0.isRisk, $0.score, $0.used, $0.rank) > ($1.isRisk, $1.score, $1.used, $1.rank) }
         .map(\.provider)
         let prioritizedSet = Set(ranked)
         return (ranked, shown.filter { !prioritizedSet.contains($0) })

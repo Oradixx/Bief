@@ -81,19 +81,19 @@ enum PanelTests {
         let pickedMixed = BarMetrics.pick(["auto"], from: [gauge(.claude, "haut", 60), toFinishWeekly, shortCalm,
                                                            gauge(.codex, "vite", 40, left: 14_400)],
                                           primary: .claude, now: now)
-        expect(pickedMixed.map(\.quota.id) == ["vite", "semaine", "haut"],
-               "mode auto : mélange à risque et à finir triés par urgence, calme écarté")
+        expect(pickedMixed.map(\.quota.id) == ["vite", "haut", "semaine"],
+               "mode auto : les risques d’épuisement passent avant « à finir », calme écarté")
         expect(BarMetrics.pick(["auto"], from: [gauge(.claude, "haut", 60), toFinishWeekly, shortCalm,
                                                 gauge(.codex, "vite", 40, left: 14_400)],
                                primary: .claude, now: now, automaticLimit: 1).map(\.quota.id) == ["vite"],
                "mode auto limité à 1 jauge : seule la plus prioritaire")
-        expect(pickedMixed[1].summary.contains("à finir avant renouvellement"),
+        expect(pickedMixed[2].summary.contains("à finir avant renouvellement"),
                "info-bulle barre : signale le quota à finir")
-        expect(auto([toFinishZero, gauge(.claude, "vite", 40, left: 14_400)]) == ["vite", "zero"],
-               "à score 100 égal, le risque d’épuisement passe avant « à finir »")
+        expect(auto([toFinishZero, gauge(.claude, "haut", 60)]) == ["haut", "zero"],
+               "un risque d’épuisement passe toujours devant un quota « à finir »")
         expect(BarMetrics.priorityQuotas(in: [shortCalm.quota, gauge(.claude, "haut", 60).quota, toFinishWeekly.quota],
-                                         now: now).map(\.id) == ["semaine", "haut"],
-               "priorityQuotas filtre les calmes et trie par urgence")
+                                         now: now).map(\.id) == ["haut", "semaine"],
+               "priorityQuotas filtre les calmes et place les risques avant « à finir »")
 
         let prioSuite = "Bief-prio-" + UUID().uuidString
         let prioDefaults = UserDefaults(suiteName: prioSuite)!
@@ -112,8 +112,8 @@ enum PanelTests {
         prioAccounts.refreshDue()
         try await wait { prioAccounts.readings.count == 3 }
         let prioSplit = prioAccounts.prioritySections(now: now)
-        expect(prioSplit.essential == [.codex, .kiro] && prioSplit.others == [.claude],
-               "mode prioritaires panneau : le principal calme n’est pas forcé dans Essentiel")
+        expect(prioSplit.essential == [.kiro, .codex] && prioSplit.others == [.claude],
+               "mode prioritaires panneau : risque avant à finir, principal calme hors Essentiel")
         let prioPanel = PanelModel(defaults: prioDefaults, closedApps: { [] })
         expect(!prioPanel.priorityOnly, "priorityOnly désactivé par défaut")
         prioPanel.priorityOnly = true

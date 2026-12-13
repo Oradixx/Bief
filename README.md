@@ -30,7 +30,7 @@ The app’s interface is available in **English** and **French** (follows your m
 
 **Plans and budget.** Enter what you really pay, with an optional renewal date and end of offer. Bief compares it with the public plans it ships for Claude, ChatGPT, GitHub Copilot, Kiro, Google AI and Mistral, including student offers if you ask for them, and you can add other subscriptions by name. Totals are kept per currency, without conversion. Prices carry the date they were checked and may be out of date.
 
-**Settings.** **Réglages…** opens one window for providers, display (cadence, card order/visibility, launchers), the menu bar, local models and subscriptions. For the menu bar, tick up to three of: the most used limit of your main provider, the most used limit overall, or any specific limit. **Automatique** shows, on its own, the limits expected to reach at least 50% by their reset (or the single most at risk), leaving out those already used up.
+**Settings.** **Settings…** opens one window for providers, display (cadence, Essential mode, launchers), the menu bar, local models and subscriptions. For the menu bar, tick up to three of: the most used limit of your main provider, the most used limit overall, or any specific limit. **Automatic** shows up to 1, 2 or 3 priority limits (exhaustion risk first, then unused quotas to finish before reset or expiring credits), falling back to the earliest-resetting limits if all are exhausted.
 
 <a id="installer-bief"></a>
 

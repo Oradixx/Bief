@@ -326,8 +326,8 @@ struct QuotasPanel: View {
                 }
             }
             .sorted {
-                ($0.priority.score, $0.priority.isRisk ? 1 : 0, $0.used, $0.rank)
-                    > ($1.priority.score, $1.priority.isRisk ? 1 : 0, $1.used, $1.rank)
+                ($0.priority.isRisk ? 1 : 0, $0.priority.score, $0.used, $0.rank)
+                    > ($1.priority.isRisk ? 1 : 0, $1.priority.score, $1.used, $1.rank)
             }
         return Card(compact: true) {
             VStack(alignment: .leading, spacing: 7) {
@@ -340,7 +340,7 @@ struct QuotasPanel: View {
     }
 
     private func compactPriorityRow(provider: Provider, quota: Quota, priority: QuotaPriority, now: Date) -> some View {
-        let analysis = Forecast.analyze(quota, now: now)
+        let analysis = Forecast.analyze(quota, now: now, arbitrage: panel.showArbitrage && !shared)
         let message = Forecast.message(analysis.projection, now: now)
         let expiry = Forecast.expiry(quota, now: now)
         let used = analysis.used ?? 0
@@ -349,8 +349,7 @@ struct QuotasPanel: View {
         let help = [
             "\(provider.name) · \(quota.title)",
             Forecast.help(analysis, message: message?.text),
-            expiry,
-            analysis.useItHelp ?? analysis.useItOrLoseIt
+            expiry
         ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
 
         return VStack(alignment: .leading, spacing: 3) {
@@ -375,9 +374,7 @@ struct QuotasPanel: View {
                     .lineLimit(1).fixedSize()
                     .frame(minWidth: 38, alignment: .trailing)
             }
-            if case .toFinish = priority {
-                let caption = expiry ?? analysis.useItOrLoseIt ?? L10n.tr("\(Int((100 - used).rounded())) % à utiliser avant reset",
-                                                                          en: "\(Int((100 - used).rounded()))% left before reset")
+            if case .toFinish = priority, let caption = expiry ?? analysis.useItOrLoseIt {
                 HStack(spacing: 4) {
                     Image(systemName: "clock.arrow.circlepath").accessibilityHidden(true)
                     Text(caption).lineLimit(1)
@@ -395,6 +392,8 @@ struct QuotasPanel: View {
         }
         .contentShape(Rectangle())
         .help(help)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(provider.name), \(quota.title), \(L10n.percent(Int(used.rounded())))")
     }
 
     @ViewBuilder private func subscriptions(_ others: [Provider]) -> some View {

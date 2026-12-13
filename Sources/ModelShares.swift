@@ -180,7 +180,7 @@ final class TokenScanner: @unchecked Sendable {
         vibeRoot = home.appendingPathComponent(".vibe/logs/session/unified")
     }
 
-    func shares(days: Int, now: Date, extra: [TokenSource] = []) -> ModelShares {
+    func shares(days: Int, now: Date, extra: [TokenSource] = [], claudeOnly: Bool = false) -> ModelShares {
         let since = now.addingTimeInterval(-Double(days) * 86400)
         var counts: [String: TokenCount] = [:]
         func add(_ count: TokenCount) {
@@ -198,20 +198,24 @@ final class TokenScanner: @unchecked Sendable {
             add(TokenCount(key: "claude/" + message.model, tokens: message.tokens))
             if let value = message.cost { cost += value } else if message.tokens > 0 { unpriced.insert(message.model) }
         }
-        scanCumulative(horizon: now.addingTimeInterval(-Double(ModelShares.choices.max()!) * 86400))
-        // Un événement recopié dans une session reprise (même instant, mêmes cumuls) n’est compté qu’une fois.
-        var counted = Set<EventKey>()
-        for (_, stream) in streams.sorted(by: { $0.key < $1.key }) {
-            for event in stream.events where event.date >= since && counted.insert(event.key).inserted {
-                add(TokenCount(key: stream.source + "/" + event.model, tokens: event.tokens))
+        if !claudeOnly {
+            scanCumulative(horizon: now.addingTimeInterval(-Double(ModelShares.choices.max()!) * 86400))
+            // Un événement recopié dans une session reprise (même instant, mêmes cumuls) n’est compté qu’une fois.
+            var counted = Set<EventKey>()
+            for (_, stream) in streams.sorted(by: { $0.key < $1.key }) {
+                for event in stream.events where event.date >= since && counted.insert(event.key).inserted {
+                    add(TokenCount(key: stream.source + "/" + event.model, tokens: event.tokens))
+                }
             }
         }
         var issues = Dictionary(uniqueKeysWithValues: unreadableSources.map { ($0, Set([TokenSourceIssue.unreadable])) })
         lock.unlock()
-        for source in extra {
-            let reading = source.read(since, days)
-            reading.counts.forEach(add)
-            if !reading.issues.isEmpty { issues[source.name, default: []].formUnion(reading.issues) }
+        if !claudeOnly {
+            for source in extra {
+                let reading = source.read(since, days)
+                reading.counts.forEach(add)
+                if !reading.issues.isEmpty { issues[source.name, default: []].formUnion(reading.issues) }
+            }
         }
         let list = counts.values.filter { $0.tokens > 0 }
             .sorted { $0.tokens == $1.tokens ? $0.key < $1.key : $0.tokens > $1.tokens }
@@ -627,7 +631,7 @@ extension SharesModel {
         }
         guard !monthlyRunning else { return }
         if monthly != nil, let monthlyComputed, now.timeIntervalSince(monthlyComputed) < 600 { return }
-        if days == 30, let shares, let computed, now.timeIntervalSince(computed) < 600 {
+        if let shares, shares.days == 30, let computed, now.timeIntervalSince(computed) < 600 {
             monthly = shares
             monthlyComputed = computed
             return
@@ -635,8 +639,8 @@ extension SharesModel {
         monthlyRunning = true
         let scanner = scanner
         Task {
-            // Seul le coût de Claude compte ici : pas de sources ajoutées.
-            let result = await Task.detached(priority: .utility) { scanner.shares(days: 30, now: now) }.value
+            // Seul le coût de Claude compte ici : ne lit pas les journaux Codex ni Vibe.
+            let result = await Task.detached(priority: .utility) { scanner.shares(days: 30, now: now, claudeOnly: true) }.value
             monthlyRunning = false
             monthly = result
             monthlyComputed = now
