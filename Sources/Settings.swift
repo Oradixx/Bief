@@ -205,6 +205,9 @@ private struct DisplaySettings: View {
     @ObservedObject var panel: PanelModel
     @ObservedObject private var localModels = LocalModelsStore.shared
     @StateObject private var dropTarget = DropTargetState()
+    @AppStorage(StatusOptions.enabledKey) private var statusJSON = true
+    @AppStorage(StatusOptions.budgetKey) private var statusJSONBudget = false
+    @AppStorage(StatusOptions.localModelsKey) private var statusJSONLocalModels = false
 
     var body: some View {
         Card {
@@ -375,6 +378,33 @@ private struct DisplaySettings: View {
             }
             ForEach(ExtensionSlots.displaySettings.indices, id: \.self) { index in
                 ExtensionSlots.displaySettings[index]()
+            }
+        }
+        Card {
+            Toggle(isOn: $statusJSON) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.tr("Écrire status.json pour les scripts", en: "Write status.json for scripts"))
+                    Text(L10n.tr(
+                        "À chaque relevé, écrit l’état des fournisseurs dans le dossier de l’application (lecture par "
+                            + "l’utilisateur seul, sans clé, jeton ni chemin). Lisible avec « Bief --json ».",
+                        en: "After each reading, writes provider status to the app folder (owner-only, no key, token or "
+                            + "path). Readable with “Bief --json”."))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            Toggle(isOn: $statusJSONBudget) {
+                Text(L10n.tr("Inclure les montants de mon budget", en: "Include my budget amounts"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch).disabled(!statusJSON)
+            if ExtensionSlots.usesBuiltinLocalModels {
+                Toggle(isOn: $statusJSONLocalModels) {
+                    Text(L10n.tr("Inclure l’état des modèles locaux", en: "Include local model status"))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch).disabled(!statusJSON)
             }
         }
         Text(L10n.tr("Lanceurs rapides", en: "Quick launchers")).font(.headline)

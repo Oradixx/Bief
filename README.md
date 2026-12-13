@@ -105,7 +105,32 @@ Two features go further, and you should know what they do:
 - **Local models**, only if you configure servers: Bief sends read-only `GET` requests (`/api/ps`, `/v1/models`, without cookies or redirects) only to the local server endpoints you explicitly add.
 - **Price check**, off by default: turn on **Vérifier les prix en ligne** in **Réglages → Abonnements et budget**, and, only if you follow Kiro or GitHub Copilot or entered a payment for them, about once a week Bief downloads the public pricing pages of that service (`kiro.dev`, `docs.github.com`), without account, cookie or redirect. Those servers see your IP address and the fixed name `Bief`. While it is off, no request is made and the prices shipped with the app are used. A downloaded amount is kept only if it stays between half and three times the shipped price of the same plan. Only the amounts and the check date are stored; if a page changes shape, the shipped prices stay.
 
-Everything Bief writes is in `~/Library/Application Support/io.github.oradixx.M5Bar/`: `usage-history.json`, `payments.json`, `plan-prices.json` and `custom-providers.json`.
+Everything Bief writes is in `~/Library/Application Support/io.github.oradixx.M5Bar/`: `usage-history.json`, `payments.json`, `plan-prices.json`, `custom-providers.json` and `status.json` (see below). The folder is named after the app's bundle identifier, so a differently packaged edition writes to its own folder.
+
+## Scripts and agents
+
+After each reading, Bief writes `status.json` in that folder (atomically, mode `0600`, no server and no daemon). It holds, per provider, its id and name, state (`ready`, `signedOut`, `failed`, `loading`, `idle`), plan, reading date and quota windows (`usedPercent`, `resetsAt`). It never contains a key, token, path, server address or error message. **Réglages → Affichage** can turn the file off, and adds, only if you tick them, your monthly budget amounts (`budget`) and local model status (`localModels`). Unknown values are omitted, never `null`. The `version` field changes when the schema breaks.
+
+~~~json
+{
+  "version": 1,
+  "app": "Bief",
+  "generatedAt": "2027-01-15T08:00:00Z",
+  "providers": [
+    { "id": "claude", "name": "Claude", "state": "ready", "plan": "Pro", "readAt": "2027-01-15T07:59:00Z",
+      "windows": [{ "id": "5h", "title": "Session", "usedPercent": 42, "resetsAt": "2027-01-15T09:00:00Z", "weekly": false }] }
+  ]
+}
+~~~
+
+`Bief.app/Contents/MacOS/Bief --json` prints the latest `status.json` on standard output and exits, without opening the interface (exit code 1 if there is none yet). Add `--refresh` to read the followed providers first (up to 90 s). A symbolic link makes it handy:
+
+~~~sh
+ln -s /Applications/Bief.app/Contents/MacOS/Bief ~/.local/bin/bief
+bief --json | jq -r '.providers[] | "\(.name): \(.windows | map(.usedPercent // 0) | max)%"'
+# Terminal bar (e.g. tmux status-right): the most used window across providers
+bief --json | jq -r '[.providers[].windows[].usedPercent // 0] | max | "AI \(.)%"'
+~~~
 
 ## Build and test
 

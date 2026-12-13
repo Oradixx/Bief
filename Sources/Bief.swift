@@ -38,6 +38,7 @@ final class Bief: NSObject, NSApplicationDelegate {
     private var observer: AnyCancellable?
     private var styleObserver: AnyCancellable?
     private var extensionObserver: AnyCancellable?
+    private var statusObserver: AnyCancellable?
     private var timer: Timer?
     private var fastTimer: Timer?
     private var lastBarSignature: BarRenderSignature?
@@ -53,12 +54,62 @@ final class Bief: NSObject, NSApplicationDelegate {
         }
         ProviderRegistry.registerDefault(OpenCodeProvider.definition)
         CustomProviderStore.shared.loadAndRegister()
+        if StatusCommand.requested(CommandLine.arguments) {
+            ProviderRegistry.seal()
+            runStatusCommand(refresh: CommandLine.arguments.contains("--refresh"))
+        }
         let app = NSApplication.shared
         ProviderRegistry.seal()
         let delegate = Bief()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
         withExtendedLifetime(delegate) { app.run() }
+    }
+
+    private var statusFile: URL { AppIdentity.dataDirectory.appendingPathComponent(StatusExport.fileName) }
+    private lazy var statusWriter = StatusWriter(file: statusFile)
+
+    private func scheduleStatusExport() {
+        guard StatusOptions().enabled else { return }
+        statusWriter.schedule { [weak self] in
+            guard let self else { return nil }
+            let options = StatusOptions()
+            guard options.enabled else { return nil }
+            let servers = LocalModelsStore.shared.enabledServers.map { ($0, LocalModelsStore.shared.status(for: $0)) }
+            return accounts.statusSnapshot(app: AppIdentity.name, options: options,
+                                           payments: accounts.journal.payments,
+                                           localServers: ExtensionSlots.usesBuiltinLocalModels ? servers : [])
+        }
+    }
+
+    /// `Bief --json` : affiche le dernier `status.json` puis quitte, sans interface. `--refresh` relit d’abord les
+    /// fournisseurs suivis (au plus 90 s), sans toucher au journal d’historique de l’application.
+    private static func runStatusCommand(refresh: Bool) -> Never {
+        let file = AppIdentity.dataDirectory.appendingPathComponent(StatusExport.fileName)
+        if refresh {
+            let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("bief-refresh-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: scratch) }
+            let accounts = Accounts(journal: UsageJournal(directory: scratch))
+            let targets = accounts.monitored
+            targets.forEach { accounts.refresh($0) }
+            let deadline = Date().addingTimeInterval(90)
+            while Date() < deadline, targets.contains(where: { accounts.states[$0] == .loading }) {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            }
+            let options = StatusOptions()
+            let servers = LocalModelsStore.shared.enabledServers.map { ($0, LocalModelsStore.shared.status(for: $0)) }
+            let snapshot = accounts.statusSnapshot(
+                app: AppIdentity.name, options: options, payments: UsageJournal(directory: AppIdentity.dataDirectory).payments,
+                localServers: options.includeLocalModels && ExtensionSlots.usesBuiltinLocalModels ? servers : [])
+            if let data = try? StatusExport.encode(snapshot) { try? StatusExport.write(data, to: file) }
+        }
+        let result = StatusCommand.output(file: file)
+        if let data = result.data {
+            FileHandle.standardOutput.write(data)
+            FileHandle.standardOutput.write(Data("\n".utf8))
+        }
+        if let error = result.error { fputs(error, stderr) }
+        exit(result.code)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -85,6 +136,12 @@ final class Bief: NSObject, NSApplicationDelegate {
                 self?.barExtensionVersion &+= 1
                 self?.scheduleIconUpdate()
             }
+        statusObserver = Publishers.MergeMany([
+            accounts.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            accounts.journal.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            LocalModelsStore.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).map { _ in () }.eraseToAnyPublisher(),
+        ]).receive(on: RunLoop.main).sink { [weak self] in self?.scheduleStatusExport() }
         updateIcon()
         accounts.refreshDue()
         refreshPlans()
