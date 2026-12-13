@@ -10,6 +10,23 @@ struct TokenCount: Sendable {
     let tokens: Int
     var name: String? = nil  // à défaut, tiré de la clé
     var color: Color? = nil
+    var inputTokens: Int? = nil  // hors cache
+    var outputTokens: Int? = nil
+    var cacheWriteTokens: Int? = nil
+    var reasoningTokens: Int? = nil  // si le journal les distingue des tokens de sortie
+
+    func adding(_ previous: TokenCount?) -> TokenCount {
+        func sum(_ a: Int?, _ b: Int?) -> Int? {
+            guard let a, let b else { return a ?? b }
+            return TokenMath.add(a, b)
+        }
+        return TokenCount(key: key, tokens: TokenMath.add(previous?.tokens ?? 0, tokens),
+                          name: name ?? previous?.name, color: color ?? previous?.color,
+                          inputTokens: sum(inputTokens, previous?.inputTokens),
+                          outputTokens: sum(outputTokens, previous?.outputTokens),
+                          cacheWriteTokens: sum(cacheWriteTokens, previous?.cacheWriteTokens),
+                          reasoningTokens: sum(reasoningTokens, previous?.reasoningTokens))
+    }
 }
 
 enum TokenSourceIssue: Hashable, Sendable {
@@ -60,8 +77,12 @@ struct ModelShares: Sendable {
     let days: Int
     let list: [TokenCount]  // le plus gros d’abord
     var claudeCost = 0.0  // journaux Claude au prix public de l’API, en dollars
-    var unpriced: [String] = []  // modèles Claude sans prix connu, hors du total
+    var unpriced: [String] = []  // clés des modèles sans prix connu
     var sourceIssues: [String: Set<TokenSourceIssue>] = [:]
+    var otherApiCost = 0.0
+    var missingTokenDetails: [String] = []
+
+    var apiCost: Double { claudeCost + otherApiCost }
 
     func sources(with issue: TokenSourceIssue) -> [String] {
         sourceIssues.keys.filter { sourceIssues[$0]?.contains(issue) == true }.sorted()
@@ -72,18 +93,76 @@ struct ModelShares: Sendable {
     var total: Int { TokenMath.sum(list.map(\.tokens)) }
 }
 
-// MARK: - Prix de l’API Claude
+// MARK: - Prix publics des API
 
-// Dollars par million de tokens, modèle reconnu au début de son nom. Un abonnement ne facture pas ces montants : simple
-// repère de grandeur.
-enum ClaudePrices {
-    static let date = "2026-11-03"
-    private static let list: [(prefix: String, input: Double, output: Double, write5m: Double, write1h: Double, read: Double)] = [
-        ("claude-opus-5-5", 4, 20, 5, 8, 0.20), ("claude-sonnet-5-5", 2, 10, 2.5, 4, 0.10),
-        ("claude-haiku-5-5", 0.10, 0.50, 0.125, 0.20, 0.01), ("claude-fable-5-2", 8, 40, 10, 16, 0.20),
+// Dollars par million de tokens. Tarif standard texte, tranche de contexte de base,
+// dernier tarif publié pour les anciens modèles.
+enum ApiPrices {
+    static let date = "2026-12-13"
+    static let claudeDate = "2026-11-03"
+    private typealias Rate = (input: Double, output: Double)
+    // https://platform.claude.com/docs/en/about-claude/pricing
+    private static let claude: [String: (input: Double, output: Double, write5m: Double, write1h: Double, read: Double)] = [
+        "claude-opus-5-5": (4, 20, 5, 8, 0.20), "claude-sonnet-5-5": (2, 10, 2.5, 4, 0.10),
+        "claude-haiku-5-5": (0.10, 0.50, 0.125, 0.20, 0.01), "claude-fable-5-2": (8, 40, 10, 16, 0.20),
+    ]
+    // https://developers.openai.com/api/docs/pricing et fiches des modèles dépréciés.
+    private static let openAI: [String: Rate] = [
+        "gpt-6.3-astra": (8, 40), "gpt-6.2-sol": (2, 10), "gpt-6.1-terra": (1, 5),
+        "gpt-5.5": (5, 30), "gpt-5.4": (2.5, 15), "gpt-5.4-mini": (0.75, 4.5),
+        "gpt-5.3-codex": (1.75, 14), "gpt-5.2-codex": (1.75, 14), "gpt-5.2": (1.75, 14),
+        "gpt-5.1": (1.25, 10), "gpt-5.1-codex": (1.25, 10), "gpt-5.1-codex-max": (1.25, 10),
+        "gpt-5.1-codex-mini": (0.25, 2), "gpt-5-codex": (1.25, 10),
+        "gpt-5": (1.25, 10), "gpt-5-mini": (0.25, 2), "gpt-5-nano": (0.05, 0.4), "gpt-5-pro": (15, 120),
+        "gpt-4.1": (2, 8), "gpt-4.1-mini": (0.4, 1.6), "gpt-4.1-nano": (0.1, 0.4),
+        "gpt-4o": (2.5, 10), "gpt-4o-mini": (0.15, 0.6),
+        "o3": (2, 8), "o3-pro": (20, 80), "o4-mini": (1.1, 4.4), "codex-mini-latest": (1.5, 6),
+    ]
+    // https://aistudio.google.com/docs/pricing
+    private static let gemini: [String: Rate] = [
+        "gemini-2.5-pro": (1.25, 10), "gemini-2.5-flash": (0.3, 2.5), "gemini-2.5-flash-lite": (0.1, 0.4),
+        "gemini-3-pro-preview": (2, 12), "gemini-3-flash-preview": (0.5, 3),
+        "gemini-3.1-pro-preview": (2, 12), "gemini-3.1-flash-lite": (0.25, 1.5),
+        "gemini-3.8-flash": (0.75, 3.75), // tarif publié jusqu’au 2026-12-31
+        "gemini-4-hydrogen": (1.5, 7.5), "gemini-4-neon": (3, 15), "gemini-4-argon": (4, 20), "gemini-4-carbon": (4, 20),
+    ]
+    // https://docs.mistral.ai/inference/pricing et https://mistral.ai/news/mistral-vibe-2-0/
+    private static let mistral: [String: Rate] = [
+        "mistral-large-latest": (0.7, 2.1), "mistral-large-4": (0.7, 2.1), "mistral-large-4-0": (0.7, 2.1),
+        "mistral-medium-latest": (1.5, 7.5), "mistral-medium-3-5": (1.5, 7.5),
+        "mistral-medium-3": (0.4, 2), "mistral-medium-2505": (0.4, 2), "mistral-medium-2508": (0.4, 2),
+        "mistral-small-latest": (0.15, 0.6), "mistral-small-4": (0.15, 0.6), "mistral-small-2603": (0.15, 0.6),
+        "codestral-latest": (0.3, 0.9), "codestral-2508": (0.3, 0.9),
+        "devstral-latest": (0.4, 2), "devstral-medium-latest": (0.4, 2),
+        "devstral-2-25-12": (0.4, 2), "devstral-2512": (0.4, 2), "devstral-medium-2507": (0.4, 2),
+        "devstral-small-latest": (0.1, 0.3), "devstral-small-2507": (0.1, 0.3), "labs-devstral-small-2512": (0.1, 0.3),
     ]
 
-    /// Les cinq compteurs d’un champ « usage » : tous absents ou valides, sinon le relevé est incohérent.
+    private static func modelID(_ name: String) -> String {
+        name.lowercased().replacingOccurrences(of: #"-(?:\d{8}|\d{4}-\d{2}-\d{2})$"#, with: "", options: .regularExpression)
+    }
+
+    /// La clé d’un relevé OpenCode commence par le fournisseur. Les fournisseurs locaux et les variantes
+    /// gratuites n’héritent pas du tarif d’un modèle public homonyme.
+    static func rate(for key: String) -> (input: Double, output: Double, write: Double)? {
+        let parts = key.split(separator: "/", maxSplits: 1)
+        guard parts.count == 2 else { return nil }
+        let model = modelID(String(parts[1]))
+        if ["claude", "anthropic", "antigravity", "opencode"].contains(parts[0]), let price = claude[model] {
+            return (price.input, price.output, price.write5m)
+        }
+        let price: Rate?
+        switch parts[0] {
+        case "codex", "openai": price = openAI[model]
+        case "antigravity", "google": price = gemini[model]
+        case "vibe", "mistral": price = mistral[model]
+        case "opencode": price = openAI[model] ?? gemini[model] ?? mistral[model]
+        default: price = nil
+        }
+        return price.map { ($0.input, $0.output, $0.input) }
+    }
+
+    /// Chaque compteur du champ « usage » est absent ou valide, sinon le relevé est incohérent.
     static func isConsistent(_ usage: [String: Any]) -> Bool {
         let detail = usage["cache_creation"] as? [String: Any] ?? [:]
         return (["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].map { usage[$0] }
@@ -92,8 +171,8 @@ enum ClaudePrices {
     }
 
     /// Coût d’un message d’après son champ « usage » ; `nil` : modèle sans prix.
-    static func cost(_ model: String, _ usage: [String: Any]) -> Double? {
-        guard let price = list.first(where: { model.hasPrefix($0.prefix) }) else { return nil }
+    static func claudeCost(_ model: String, _ usage: [String: Any]) -> Double? {
+        guard let price = claude[model] ?? claude[modelID(model)] else { return nil }
         func count(_ object: [String: Any], _ key: String) -> Double { (object[key] as? NSNumber)?.doubleValue ?? 0 }
         let writes: Double
         if let detail = usage["cache_creation"] as? [String: Any] {  // écritures de cache détaillées par durée
@@ -165,7 +244,7 @@ final class TokenScanner: @unchecked Sendable {
 
     private let lock = NSLock()  // protège tout ce qui suit
     private var cursors: [String: Cursor] = [:]  // lecture des journaux Claude
-    private var messages: [String: (model: String, date: Date, tokens: Int, cost: Double?)] = [:]  // par message.id
+    private var messages: [String: (date: Date, count: TokenCount, cost: Double?)] = [:]  // par message.id
     private var unreadableSources = Set<String>()
     private var streams: [String: TokenStream] = [:]  // cumuls Codex (un journal) et Vibe (une session) déjà lus
 
@@ -183,20 +262,32 @@ final class TokenScanner: @unchecked Sendable {
     func shares(days: Int, now: Date, extra: [TokenSource] = [], claudeOnly: Bool = false) -> ModelShares {
         let since = now.addingTimeInterval(-Double(days) * 86400)
         var counts: [String: TokenCount] = [:]
+        var claudeCost = 0.0, otherApiCost = 0.0
+        var unpriced = Set<String>(), missingTokenDetails = Set<String>()
+        var rates: [String: (input: Double, output: Double, write: Double)?] = [:]
         func add(_ count: TokenCount) {
-            let previous = counts[count.key]
-            counts[count.key] = TokenCount(key: count.key, tokens: TokenMath.add(previous?.tokens ?? 0, count.tokens),
-                                           name: count.name ?? previous?.name, color: count.color ?? previous?.color)
+            counts[count.key] = count.adding(counts[count.key])
         }
-        var cost = 0.0
-        var unpriced = Set<String>()
+        func estimate(_ count: TokenCount, key: String) {
+            guard count.tokens > 0 else { return }
+            let rate = rates[key] ?? ApiPrices.rate(for: key)
+            rates[key] = .some(rate)
+            guard let rate else { unpriced.insert(key); return }
+            guard let input = count.inputTokens, let output = count.outputTokens else {
+                missingTokenDetails.insert(key)
+                return
+            }
+            otherApiCost += (Double(input) * rate.input + (Double(output) + Double(count.reasoningTokens ?? 0)) * rate.output
+                             + Double(count.cacheWriteTokens ?? 0) * rate.write) / 1e6
+        }
         lock.lock()
         unreadableSources.removeAll()
         // Toujours lus sur la plus longue période : un changement de période ne relit rien.
         scanClaude(since: now.addingTimeInterval(-Double(ModelShares.choices.max()!) * 86400))
         for message in messages.values where message.date >= since {
-            add(TokenCount(key: "claude/" + message.model, tokens: message.tokens))
-            if let value = message.cost { cost += value } else if message.tokens > 0 { unpriced.insert(message.model) }
+            add(message.count)
+            if let value = message.cost { claudeCost += value }
+            else if message.count.tokens > 0 { unpriced.insert(message.count.key) }
         }
         if !claudeOnly {
             scanCumulative(horizon: now.addingTimeInterval(-Double(ModelShares.choices.max()!) * 86400))
@@ -204,7 +295,8 @@ final class TokenScanner: @unchecked Sendable {
             var counted = Set<EventKey>()
             for (_, stream) in streams.sorted(by: { $0.key < $1.key }) {
                 for event in stream.events where event.date >= since && counted.insert(event.key).inserted {
-                    add(TokenCount(key: stream.source + "/" + event.model, tokens: event.tokens))
+                    add(event.count)
+                    estimate(event.count, key: event.priceKey)
                 }
             }
         }
@@ -213,13 +305,17 @@ final class TokenScanner: @unchecked Sendable {
         if !claudeOnly {
             for source in extra {
                 let reading = source.read(since, days)
-                reading.counts.forEach(add)
+                for count in reading.counts {
+                    add(count)
+                    estimate(count, key: count.key)
+                }
                 if !reading.issues.isEmpty { issues[source.name, default: []].formUnion(reading.issues) }
             }
         }
         let list = counts.values.filter { $0.tokens > 0 }
             .sorted { $0.tokens == $1.tokens ? $0.key < $1.key : $0.tokens > $1.tokens }
-        return ModelShares(days: days, list: list, claudeCost: cost, unpriced: unpriced.sorted(), sourceIssues: issues)
+        return ModelShares(days: days, list: list, claudeCost: claudeCost, unpriced: unpriced.sorted(), sourceIssues: issues,
+                           otherApiCost: otherApiCost, missingTokenDetails: missingTokenDetails.sorted())
     }
 
     private func recordReadError(_ error: Error, source: String) {
@@ -294,11 +390,18 @@ final class TokenScanner: @unchecked Sendable {
                           let id = message["id"] as? String, let usage = message["usage"] as? [String: Any],
                           let stamp = object["timestamp"] as? String,
                           let date = Values.timestamp(stamp), date >= since,
-                          ClaudePrices.isConsistent(usage)  // relevé incohérent : écarté
+                          ApiPrices.isConsistent(usage)  // relevé incohérent : écarté
                     else { return }
-                    let tokens = TokenMath.sum(["input_tokens", "cache_creation_input_tokens", "output_tokens"]
-                        .map { TokenMath.value(usage[$0]) ?? 0 })
-                    messages[id] = (model, date, tokens, ClaudePrices.cost(model, usage))
+                    let input = TokenMath.value(usage["input_tokens"]) ?? 0
+                    let output = TokenMath.value(usage["output_tokens"]) ?? 0
+                    let detail = usage["cache_creation"] as? [String: Any]
+                    let writes = TokenMath.value(usage["cache_creation_input_tokens"])
+                        ?? TokenMath.sum(["ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"].map {
+                            TokenMath.value(detail?[$0]) ?? 0
+                        })
+                    let count = TokenCount(key: "claude/" + model, tokens: TokenMath.sum([input, output, writes]),
+                                           inputTokens: input, outputTokens: output, cacheWriteTokens: writes)
+                    messages[id] = (date, count, ApiPrices.claudeCost(model, usage))
                 }
                 cursors[url.path] = cursor
             }
@@ -332,7 +435,7 @@ final class TokenScanner: @unchecked Sendable {
                     .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
                 let model = (meta?["config"] as? [String: Any])?["active_model"] as? String
                 update("vibe:" + directory.path, source: "vibe", files: files, horizon: horizon,
-                       defaultModel: model.map(Self.vibeModel), fallback: date, line: vibeReading)
+                       defaultModel: model, fallback: date, line: vibeReading)
             }
         }
         streams = streams.filter { live.contains($0.key) }  // journaux disparus ou trop anciens
@@ -377,7 +480,7 @@ final class TokenScanner: @unchecked Sendable {
             else { return nil }  // absent ou incohérent : écarté
             let key = EventKey(source: "codex", milliseconds: Int64(date.timeIntervalSince1970 * 1000), input: input,
                                cached: cached, output: output)
-            return CumulativeReading(date: date, cumulative: max(0, input - cached) + output, key: key)
+            return CumulativeReading(date: date, key: key)
         default:
             return nil
         }
@@ -387,7 +490,7 @@ final class TokenScanner: @unchecked Sendable {
     // et « completion » donne le modèle. Lecture sur les octets : certaines lignes pèsent des centaines de kilo-octets.
     private func vibeReading(_ line: Data, _ stream: TokenStream, _ fallback: Date) -> CumulativeReading? {
         if let model = Self.text(after: #""completion":{"#, before: #""model":""#, in: line) {
-            stream.model = Self.vibeModel(model)
+            stream.model = model
         }
         guard let marker = line.range(of: Data(#""tokenUsage":{"#.utf8), options: .backwards) else { return nil }
         let rest = line[marker.upperBound...].prefix(400)
@@ -407,11 +510,7 @@ final class TokenScanner: @unchecked Sendable {
         }
         let key = EventKey(source: "vibe", milliseconds: Int64(date.timeIntervalSince1970 * 1000), input: input,
                            cached: cached, output: output)
-        return CumulativeReading(date: date, cumulative: max(0, input - cached) + output, key: key)
-    }
-
-    private static func vibeModel(_ model: String) -> String {
-        model.hasPrefix("mistral-medium") ? "mistral-medium-latest" : model  // un même modèle sous deux noms
+        return CumulativeReading(date: date, key: key)
     }
 
     /// Texte entre guillemets après `marker` puis `key` (cherché dans les 1 000 octets suivants).
@@ -442,7 +541,6 @@ final class TokenScanner: @unchecked Sendable {
 /// Relevé cumulatif d’une session.
 private struct CumulativeReading {
     let date: Date
-    let cumulative: Int
     let key: EventKey
 }
 
@@ -453,14 +551,16 @@ private struct EventKey: Hashable {
     let input: Int
     let cached: Int
     let output: Int
+
+    var uncached: Int { max(0, input - cached) }
 }
 
 /// Cumul d’une session Codex (un journal) ou Vibe (un dossier), converti en différences horodatées.
 private final class TokenStream {
     struct Event {
         let date: Date
-        let model: String
-        let tokens: Int
+        let count: TokenCount
+        let priceKey: String
         let key: EventKey
     }
 
@@ -468,7 +568,7 @@ private final class TokenStream {
     var cursors: [String: Cursor] = [:]  // lecture de chacun de ses journaux
     var defaultModel: String?  // à défaut de modèle dans le journal
     var model: String?  // modèle actif à la ligne lue
-    var last: Int?  // dernier cumul lu
+    var last: EventKey?  // dernier cumul lu
     var events: [Event] = []
     var restart = false  // un journal a été remplacé : tout relire
 
@@ -484,10 +584,16 @@ private final class TokenStream {
     /// Ajoute la différence avec le cumul précédent. Un cumul qui recule (compteur repris à zéro) devient la nouvelle
     /// base sans rien compter. Seuls les événements de la fenêtre lue sont gardés.
     func ingest(_ reading: CumulativeReading, horizon: Date) {
-        defer { last = reading.cumulative }
-        let delta = last.map { reading.cumulative >= $0 ? reading.cumulative - $0 : 0 } ?? reading.cumulative
+        defer { last = reading.key }
+        let input = reading.key.uncached - (last?.uncached ?? 0)
+        let output = reading.key.output - (last?.output ?? 0)
+        let delta = input + output
         guard delta > 0, reading.date >= horizon else { return }
-        events.append(Event(date: reading.date, model: model ?? defaultModel ?? "?", tokens: delta, key: reading.key))
+        let active = model ?? defaultModel ?? "?"
+        let displayed = source == "vibe" && active.hasPrefix("mistral-medium") ? "mistral-medium-latest" : active
+        let count = TokenCount(key: source + "/" + displayed, tokens: delta,
+                               inputTokens: input >= 0 ? input : nil, outputTokens: output >= 0 ? output : nil)
+        events.append(Event(date: reading.date, count: count, priceKey: source + "/" + active, key: reading.key))
     }
 }
 
@@ -642,6 +748,7 @@ extension SharesModel {
             // Seul le coût de Claude compte ici : ne lit pas les journaux Codex ni Vibe.
             let result = await Task.detached(priority: .utility) { scanner.shares(days: 30, now: now, claudeOnly: true) }.value
             monthlyRunning = false
+            guard wantsMonthly() else { return }
             monthly = result
             monthlyComputed = now
         }
@@ -657,7 +764,33 @@ struct SharesCard: View {
     /// Le coût au prix de l’API, ou `nil` : rien à montrer, ou image partagée (jamais de montant).
     static func showsCost(_ shares: ModelShares?, shared: Bool) -> Bool {
         guard !shared, let shares else { return false }
-        return shares.claudeCost > 0 || !shares.unpriced.isEmpty
+        return shares.apiCost > 0 || !shares.unpriced.isEmpty || !shares.missingTokenDetails.isEmpty
+    }
+
+    static func costText(_ shares: ModelShares) -> String {
+        guard shares.apiCost > 0 else {
+            return L10n.tr("Équivalent API indisponible", en: "API equivalent unavailable")
+        }
+        let total = ShareFormat.dollars(shares.apiCost)
+        return L10n.tr("≈ \(total) au prix public de l’API", en: "≈ \(total) at public API prices")
+    }
+
+    static func costHelp(_ shares: ModelShares) -> String {
+        var lines = [L10n.tr(
+            "Estimation au tarif standard des tokens de texte (\(ApiPrices.date), Claude \(ApiPrices.claudeDate)). Lectures de cache incluses pour Claude Code. Les abonnements sont facturés séparément.",
+            en: "Estimate at standard text token rates (\(ApiPrices.date), Claude \(ApiPrices.claudeDate)). Includes cache reads for Claude Code. Subscriptions are billed separately."
+        )]
+        if !shares.unpriced.isEmpty {
+            let models = shares.unpriced.joined(separator: ", ")
+            lines.append(L10n.tr("Sans tarif public connu, hors estimation · \(models)",
+                                 en: "Excluded for lack of known public pricing · \(models)"))
+        }
+        if !shares.missingTokenDetails.isEmpty {
+            let models = shares.missingTokenDetails.joined(separator: ", ")
+            lines.append(L10n.tr("Relevés exclus faute de détail entrée/sortie · \(models)",
+                                 en: "Readings excluded for lack of input/output counts · \(models)"))
+        }
+        return lines.joined(separator: "\n")
     }
 
     var body: some View {
@@ -701,11 +834,9 @@ struct SharesCard: View {
                 }
             }
             if let shares, Self.showsCost(shares, shared: shared) {
-                Text(L10n.tr("Claude au prix de l’API : ≈ \(ShareFormat.dollars(shares.claudeCost))", en: "Claude at API prices: ≈ \(ShareFormat.dollars(shares.claudeCost))"))
+                Text(Self.costText(shares))
                     .font(.caption).monospacedDigit()
-                    .help(L10n.tr("Estimation au prix public du \(ClaudePrices.date), lectures de cache comprises. Un abonnement ne facture pas ces montants.",
-                                  en: "Estimate at the public price of \(ClaudePrices.date), cache reads included. A subscription does not bill these amounts.")
-                          + (shares.unpriced.isEmpty ? "" : L10n.tr("\nSans prix connu : ", en: "\nNo known price: ") + shares.unpriced.joined(separator: ", ")))
+                    .help(Self.costHelp(shares))
             }
         }
     }

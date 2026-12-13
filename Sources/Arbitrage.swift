@@ -119,7 +119,7 @@ enum Arbitrage {
     /// pas de paiement ou gratuit, période autre que 30 jours, journaux illisibles, modèle sans prix, aucun coût.
     static func equivalent(_ shares: ModelShares?, payment: UsageJournal.Payment?) -> Equivalent? {
         guard let shares, shares.days == 30, let payment, payment.monthly > 0,
-              shares.unpriced.isEmpty, shares.sourceIssues["Claude Code"] == nil,
+              !shares.unpriced.contains(where: { $0.hasPrefix("claude/") }), shares.sourceIssues["Claude Code"] == nil,
               shares.claudeCost.isFinite, shares.claudeCost > 0 else { return nil }
         return Equivalent(api: shares.claudeCost, paid: payment.monthly, currency: payment.currency)
     }

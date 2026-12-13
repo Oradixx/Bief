@@ -69,7 +69,7 @@ struct BudgetCard: View {
            let equivalent = Arbitrage.equivalent(arbitrage.monthly, payment: payment) {
             var text = equivalent.text
             if let ratio = equivalent.ratio { text += " · ×" + ratio.formatted(.number.precision(.fractionLength(ratio < 10 ? 1 : 0)).locale(Values.locale)) }
-            hints.append((text, Arbitrage.Equivalent.help(ClaudePrices.date)))
+            hints.append((text, Arbitrage.Equivalent.help(ApiPrices.claudeDate)))
         }
         if Provider(rawValue: key) != nil,
            let idle = Arbitrage.idle(budget.journal.samples.filter { $0.provider == key }, now: Date()) {

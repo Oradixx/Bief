@@ -89,7 +89,10 @@ enum ModelSharesTests {
         expect(shares.list.map(\.key) == ["claude/claude-opus-5-5", "claude/claude-inconnu-9-20270101"], "modèles Claude")
         expect(shares.list.map(\.tokens) == [1_400_000, 15], "message dédoublonné, lectures de cache exclues")
         expect(abs(shares.claudeCost - 8) < 1e-9, "coût au prix de l’API")
-        expect(shares.unpriced == ["claude-inconnu-9-20270101"], "modèle sans prix signalé")
+        expect(shares.unpriced == ["claude/claude-inconnu-9-20270101"], "modèle sans prix signalé")
+        let opusCount = shares.list.first
+        expect(opusCount?.inputTokens == 1_000_000 && opusCount?.outputTokens == 100_000
+               && opusCount?.cacheWriteTokens == 300_000, "détail des tokens Claude")
         expect(scanner.shares(days: 1, now: now).list.map(\.key) == ["claude/claude-opus-5-5"], "période d’un jour")
 
         // La ligne incomplète est relue une fois terminée ; le reste ne l’est pas.
@@ -126,6 +129,10 @@ enum ModelSharesTests {
         expect(tokens("codex/gpt-exemple") == 1300, "Codex : cumul de chaque session récente")
         expect(tokens("vibe/mistral-medium-latest") == 418, "Vibe : cumul moins ce qui précède la période, modèle du journal")
         expect(tokens("vibe/devstral") == 50, "Vibe : modèle de meta.json à défaut de modèle dans le journal")
+        let codexCount = shares.list.first { $0.key == "codex/gpt-exemple" }
+        let vibeCount = shares.list.first { $0.key == "vibe/mistral-medium-latest" }
+        expect(codexCount?.inputTokens == 1200 && codexCount?.outputTokens == 100, "détail des cumuls Codex")
+        expect(vibeCount?.inputTokens == 399 && vibeCount?.outputTokens == 19, "détail des cumuls Vibe sur la période")
         expect(scanner.shares(days: 30, now: now).list.first { $0.key == "codex/gpt-exemple" }?.tokens == 1950,
                "période plus longue")
 
@@ -136,6 +143,9 @@ enum ModelSharesTests {
         shares = scanner.shares(days: 7, now: now, extra: [extra])
         expect(tokens("essai/m") == 7007, "source ajoutée, avec le début et la durée de la période")
         expect(tokens("vibe/mistral-medium-latest") == 498, "tokens additionnés par clé")
+        expect(abs(shares.otherApiCost - (399 * 0.4 + 19 * 2) / 1e6) < 1e-9
+               && shares.missingTokenDetails == ["vibe/mistral-medium-latest"],
+               "un relevé sans détail laisse le coût des relevés détaillés, au tarif de leur version")
         expect(shares.list.map(\.tokens) == shares.list.map(\.tokens).sorted(by: >), "du plus gros au plus petit")
 
         let unavailable = TokenSource(name: "Illisible") { _, _ in TokenSourceReading(issues: [.unreadable]) }
@@ -321,7 +331,10 @@ enum ModelSharesTests {
         let dayReading = OpenCodeProvider.rollingTokens(since: now.addingTimeInterval(-86400), days: 1,
                                                         database: dbURL, fallback: { nil })
         expect(dayReading.counts.count == 1 && dayReading.counts.first?.key == "alpha/m-un"
-                && dayReading.counts.first?.tokens == 300 && dayReading.issues.isEmpty,
+                && dayReading.counts.first?.tokens == 300 && dayReading.counts.first?.inputTokens == 180
+                && dayReading.counts.first?.outputTokens == 70 && dayReading.counts.first?.reasoningTokens == 25
+                && dayReading.counts.first?.cacheWriteTokens == 25
+                && dayReading.issues.isEmpty,
                "OpenCode 24 h glissantes : fork copié et lecture de cache exclus")
         let weekReading = OpenCodeProvider.rollingTokens(since: now.addingTimeInterval(-7 * 86400), days: 7,
                                                          database: dbURL, fallback: { nil })
@@ -337,7 +350,8 @@ enum ModelSharesTests {
         let fallbackReading = OpenCodeProvider.rollingTokens(since: now.addingTimeInterval(-86400), days: 1, database: badSchema) {
             ["alpha/repli": OpenCodeProvider.Usage(requests: 1, input: 42)]
         }
-        expect(fallbackReading.counts.first?.tokens == 42 && fallbackReading.issues == [.approximate],
+        expect(fallbackReading.counts.first?.tokens == 42 && fallbackReading.counts.first?.inputTokens == 42
+               && fallbackReading.counts.first?.outputTokens == 0 && fallbackReading.issues == [.approximate],
                "OpenCode : repli approché sur schéma inconnu")
 
         // Antigravity SQLite + protobuf sur fenêtre glissante, exclusion du cache et nettoyage du nom de modèle.
@@ -410,12 +424,50 @@ enum ModelSharesTests {
                 && agyDay.counts.first?.key == "antigravity/gemini-4-hydrogen"
                 && agyDay.counts.first?.name == "Gemini 4 Hydrogen"
                 && agyDay.counts.first?.tokens == 200
+                && agyDay.counts.first?.inputTokens == 130 && agyDay.counts.first?.outputTokens == 70
                 && agyDay.issues.isEmpty,
                "Antigravity 24 h glissantes : agrégation sans suffixe, cache exclu")
         let agyWeek = AntigravityShares.rollingTokens(since: now.addingTimeInterval(-7 * 86400), days: 7, directories: [agyDir])
         let agyWeekMap = Dictionary(uniqueKeysWithValues: agyWeek.counts.map { ($0.key, $0.tokens) })
         expect(agyWeekMap == ["antigravity/gemini-4-hydrogen": 200, "antigravity/gemini-3.8-flash-n": 500],
                "Antigravity 7 jours : étapes de la semaine comptées")
+
+        let pricedHome = home.appendingPathComponent("tarifs")
+        try write(".claude/projects/p/s.jsonl", lines(claude("p", "claude-opus-5-5", usage: opus)), in: pricedHome)
+        try write(".codex/sessions/rollout-p.jsonl",
+                  lines(turn("gpt-5.3-codex", 0.5), count(0.4, input: 1_200_000, cached: 200_000, output: 1_000_000)),
+                  in: pricedHome)
+        try write(".vibe/logs/session/unified/p/journal/000.jsonl",
+                  lines(vibeConfig("mistral-medium-3-5"), vibe(0.4, input: 1_000_000, output: 1_000_000)), in: pricedHome)
+        let publicModels = TokenSource(name: "Modèles publics") { _, _ in
+            TokenSourceReading(counts: [
+                TokenCount(key: "antigravity/gemini-4-hydrogen", tokens: 2_000_000, inputTokens: 1_000_000, outputTokens: 1_000_000),
+                TokenCount(key: "openai/gpt-4.1-mini-2025-04-14", tokens: 2_000_000, inputTokens: 1_000_000, outputTokens: 1_000_000),
+                TokenCount(key: "opencode/gpt-5.3-codex-free", tokens: 10, inputTokens: 10, outputTokens: 0),
+                TokenCount(key: "codex/gpt-5.3-codex-inconnu", tokens: 10, inputTokens: 10, outputTokens: 0),
+                TokenCount(key: "local/gpt-4.1", tokens: 10, inputTokens: 10, outputTokens: 0),
+            ])
+        }
+        let legacy = TokenCount(key: "essai/m", tokens: 42)
+        expect(legacy.inputTokens == nil && legacy.outputTokens == nil && legacy.cacheWriteTokens == nil,
+               "les extensions peuvent fournir uniquement un total")
+        let pricedScanner = TokenScanner(home: pricedHome)
+        let priced = pricedScanner.shares(days: 7, now: now, extra: [publicModels])
+        expect(abs(priced.apiCost - (8 + 15.75 + 9 + 9 + 2)) < 1e-9, "coût API Claude, Codex, Vibe, Antigravity et OpenCode")
+        expect(priced.unpriced == ["codex/gpt-5.3-codex-inconnu", "local/gpt-4.1", "opencode/gpt-5.3-codex-free"],
+               "tarif absent pour les variantes inconnues, locales et gratuites")
+        expect(abs(pricedScanner.shares(days: 30, now: now, extra: [publicModels], claudeOnly: true).apiCost - 8) < 1e-9,
+               "rafraîchissement mensuel ciblé sur Claude")
+        await MainActor.run {
+            expect(SharesCard.showsCost(priced, shared: false) && !SharesCard.showsCost(priced, shared: true),
+                   "estimation partielle visible en privé seulement")
+            expect(SharesCard.costText(priced) == "≈ 44 $ au prix public de l’API"
+                   && SharesCard.costHelp(priced).contains("local/gpt-4.1"), "estimation et exclusions en français")
+            L10n.override = .en
+            expect(SharesCard.costText(priced) == "≈ $44 at public API prices"
+                   && SharesCard.costHelp(priced).contains("Excluded for lack of known public pricing"), "estimation et exclusions en anglais")
+            L10n.override = .fr
+        }
 
         // Pas de doublon quand une extension fournit déjà OpenCode ou Antigravity.
         await MainActor.run { checkEffectiveTokenSources() }

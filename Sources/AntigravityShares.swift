@@ -120,7 +120,7 @@ enum AntigravityShares {
         }
     }
 
-    private static func parseStep(_ data: Data) -> (seconds: UInt64, enumID: UInt64?, tokens: Int)? {
+    private static func parseStep(_ data: Data) -> (seconds: UInt64, enumID: UInt64?, input: Int, output: Int)? {
         var seconds: UInt64?
         var enumID: UInt64?
         var input: UInt64 = 0
@@ -150,9 +150,8 @@ enum AntigravityShares {
 
         guard let seconds, hasUsage,
               input <= UInt64(TokenMath.limit), output <= UInt64(TokenMath.limit) else { return nil }
-        let total = TokenMath.add(Int(input), Int(output))
-        guard total > 0 else { return nil }
-        return (seconds, enumID, total)
+        guard input + output > 0 else { return nil }
+        return (seconds, enumID, Int(input), Int(output))
     }
 
     private static func lastModified(of dbFile: URL) -> Date? {
@@ -211,12 +210,14 @@ enum AntigravityShares {
             guard date >= since, date <= until else { continue }
             let info = parsed.enumID.flatMap { models[$0] } ?? ModelInfo(key: "antigravity", name: "Antigravity")
             let fullKey = "antigravity/" + info.key
-            let previous = counts[fullKey]
-            counts[fullKey] = TokenCount(
+            let count = TokenCount(
                 key: fullKey,
-                tokens: TokenMath.add(previous?.tokens ?? 0, parsed.tokens),
-                name: info.name
+                tokens: TokenMath.add(parsed.input, parsed.output),
+                name: info.name,
+                inputTokens: parsed.input,
+                outputTokens: parsed.output
             )
+            counts[fullKey] = count.adding(counts[fullKey])
         }
         return .ok(counts)
     }
@@ -241,12 +242,7 @@ enum AntigravityShares {
                 switch scanDatabase(file, since: since, until: until) {
                 case .ok(let partial):
                     for (key, item) in partial {
-                        let prev = counts[key]
-                        counts[key] = TokenCount(
-                            key: key,
-                            tokens: TokenMath.add(prev?.tokens ?? 0, item.tokens),
-                            name: item.name ?? prev?.name
-                        )
+                        counts[key] = item.adding(counts[key])
                     }
                 case .unreadable:
                     issues.insert(.unreadable)

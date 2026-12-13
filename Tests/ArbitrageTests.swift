@@ -90,8 +90,11 @@ enum ArbitrageTests {
             expect(Arbitrage.equivalent(shares, payment: UsageJournal.Payment(amount: 0, currency: "USD", annual: false)) == nil, "gratuit")
             expect(Arbitrage.equivalent(ModelShares(days: 7, list: [], claudeCost: 65), payment: payment) == nil, "autre période")
             expect(Arbitrage.equivalent(ModelShares(days: 30, list: [], claudeCost: 0), payment: payment) == nil, "aucun coût")
-            expect(Arbitrage.equivalent(ModelShares(days: 30, list: [], claudeCost: 65, unpriced: ["x"]), payment: payment) == nil,
+            expect(Arbitrage.equivalent(ModelShares(days: 30, list: [], claudeCost: 65, unpriced: ["claude/x"]), payment: payment) == nil,
                    "modèle sans prix : total faux")
+            expect(Arbitrage.equivalent(ModelShares(days: 30, list: [], claudeCost: 65, unpriced: ["codex/x"],
+                                                    otherApiCost: 25), payment: payment)?.api == 65,
+                   "l’équivalent Claude est indépendant des autres fournisseurs")
             expect(Arbitrage.equivalent(ModelShares(days: 30, list: [], claudeCost: 65, sourceIssues: ["Claude Code": [.unreadable]]),
                                         payment: payment) == nil, "journaux illisibles")
         }

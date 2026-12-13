@@ -136,7 +136,7 @@ enum OpenCodeProvider {
     }
 
     private enum DatabaseReading {
-        case absent, unsupported, unreadable, counts([String: Int])
+        case absent, unsupported, unreadable, counts([String: Usage])
     }
 
     /// Messages assistant dans la fenêtre glissante, sans l’historique recopié dans un fork ; lectures de cache exclues.
@@ -170,21 +170,23 @@ enum OpenCodeProvider {
         sqlite3_bind_int64(statement, 2, Int64(ceil(until.timeIntervalSince1970 * 1000)))
         func text(_ column: Int32) -> String? { sqlite3_column_text(statement, column).map { String(cString: $0) } }
 
-        var counts: [String: Int] = [:]
+        func count(_ column: Int32) -> Int {
+            let value = text(column).flatMap(Int.init) ?? 0
+            return (0...TokenMath.limit).contains(value) ? value : 0
+        }
+
+        var counts: [String: Usage] = [:]
         while true {
             switch sqlite3_step(statement) {
             case SQLITE_DONE: return .counts(counts)
             case SQLITE_ROW:
-                let total = TokenMath.sum((2...5).map { column in
-                    let value = text(Int32(column)).flatMap(Int.init) ?? 0
-                    return (0...TokenMath.limit).contains(value) ? value : 0
-                })
-                guard total > 0 else { continue }
+                let usage = Usage(input: count(2), output: count(3), reasoning: count(4), cacheWrite: count(5))
+                guard usage.tokens > 0 else { continue }
                 guard let provider = text(0), !provider.isEmpty, let model = text(1), !model.isEmpty else {
                     return .unsupported
                 }
                 let key = provider + "/" + model
-                counts[key] = TokenMath.add(counts[key] ?? 0, total)
+                counts[key] = (counts[key] ?? Usage()) + usage
             default: return .unreadable
             }
         }
@@ -197,7 +199,7 @@ enum OpenCodeProvider {
         fallback: () -> [String: Usage]?
     ) -> TokenSourceReading {
         let until = since.addingTimeInterval(Double(days) * 86400)
-        var totals: [String: Int] = [:]
+        var totals: [String: Usage] = [:]
         var issues = Set<TokenSourceIssue>()
         switch tokens(in: database, since: since, until: until) {
         case .counts(let counts):
@@ -208,13 +210,16 @@ enum OpenCodeProvider {
             issues.insert(.unreadable)
         case .unsupported:
             if let usage = fallback() {
-                totals = usage.mapValues(\.tokens)
+                totals = usage
                 issues.insert(.approximate)
             } else {
                 issues.insert(.unreadable)
             }
         }
-        let counts = totals.filter { $0.value > 0 }.map { TokenCount(key: $0.key, tokens: $0.value) }
+        let counts = totals.filter { $0.value.tokens > 0 }.map { key, usage in
+            TokenCount(key: key, tokens: usage.tokens, inputTokens: usage.input,
+                       outputTokens: usage.output, cacheWriteTokens: usage.cacheWrite, reasoningTokens: usage.reasoning)
+        }
         return TokenSourceReading(counts: counts, issues: issues)
     }
 
