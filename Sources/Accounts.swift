@@ -59,6 +59,14 @@ final class Accounts: ObservableObject {
     @Published var actionError: String?
     /// Limites choisies pour la barre (voir `BarMetrics`).
     @Published private(set) var barMetrics: [String]
+    /// Nombre maximal de jauges affichées en mode automatique (1 à `BarMetrics.maximum`).
+    @Published var barAutomaticLimit: Int {
+        didSet {
+            let clamped = max(1, min(BarMetrics.maximum, barAutomaticLimit))
+            if clamped != barAutomaticLimit { barAutomaticLimit = clamped; return }
+            defaults.set(clamped, forKey: "barAutomaticLimit")
+        }
+    }
     /// Identifiants cochés pour l’onglet Essentiel (réglage « essentials ») ; `nil` : jamais touché.
     @Published private(set) var checked: Set<String>?
     /// Identifiants des cartes masquées (réglage « hiddenProviders ») : le suivi continue.
@@ -89,6 +97,8 @@ final class Accounts: ObservableObject {
         self.customProbe = probe
         self.defaults = defaults
         barMetrics = BarMetrics.load(defaults)
+        let storedAutoLimit = defaults.integer(forKey: "barAutomaticLimit")
+        barAutomaticLimit = (1...BarMetrics.maximum).contains(storedAutoLimit) ? storedAutoLimit : BarMetrics.maximum
         checked = defaults.stringArray(forKey: "essentials").map(Set.init)
         enabled = Set((defaults.stringArray(forKey: "providers") ?? []).compactMap(Provider.init(rawValue:)))
         hidden = Set(defaults.stringArray(forKey: "hiddenProviders") ?? [])
@@ -214,6 +224,21 @@ final class Accounts: ObservableObject {
     var sections: (essential: [Provider], others: [Provider]) {
         let pinPrimary = cardOrderMode == .custom && customOrder == nil
         return Essentials.split(followed: shown, primary: primary, checked: checked, pinPrimary: pinPrimary)
+    }
+
+    /// Répartition en mode « quotas prioritaires » : Essentiel montre les fournisseurs ayant au moins une limite
+    /// prioritaire (triés par urgence décroissante, sans fixer de principal) ; Abonnements garde les autres.
+    func prioritySections(now: Date = Date(), calendar: Calendar = .current) -> (essential: [Provider], others: [Provider]) {
+        let ranked = shown.enumerated().compactMap { offset, provider -> (provider: Provider, score: Double, isRisk: Int, used: Double, rank: Int)? in
+            guard let limits = readings[provider]?.value.limits else { return nil }
+            let prioritized = BarMetrics.priorityQuotas(in: limits, now: now, calendar: calendar)
+            guard let top = prioritized.first, let p = BarMetrics.priority(top, now: now, calendar: calendar) else { return nil }
+            return (provider, p.score, p.isRisk ? 1 : 0, Forecast.used(top, now: now) ?? 0, -offset)
+        }
+        .sorted { ($0.score, $0.isRisk, $0.used, $0.rank) > ($1.score, $1.isRisk, $1.used, $1.rank) }
+        .map(\.provider)
+        let prioritizedSet = Set(ranked)
+        return (ranked, shown.filter { !prioritizedSet.contains($0) })
     }
 
     /// Le fournisseur principal ne se masque pas : il reste en tête d’Essentiel.
@@ -468,7 +493,8 @@ final class Accounts: ObservableObject {
     var barPresentation: (gauges: [BarGauge], fallback: Provider?) {
         let now = Date()
         let candidates = shown.flatMap { gauges(of: $0, now: now) }
-        let gauges = BarMetrics.pick(barMetrics, from: candidates, primary: primary, now: now)
+        let gauges = BarMetrics.pick(barMetrics, from: candidates, primary: primary, now: now,
+                                     automaticLimit: barAutomaticLimit)
         // Quand la barre attend le quota du principal mais n’a aucun pourcentage à montrer, afficher son logo seul.
         if gauges.isEmpty, barMetrics.contains(BarMetrics.primaryMax), let primary, enabled.contains(primary) {
             return (gauges, primary)

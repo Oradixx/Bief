@@ -264,10 +264,21 @@ private struct DisplaySettings: View {
             if accounts.monitored.isEmpty {
                 Text(L10n.tr("Suis d’abord un fournisseur (volet Fournisseurs).", en: "Follow a provider first in Providers.")).foregroundStyle(.secondary)
             } else {
+                Toggle(isOn: $panel.priorityOnly) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.tr("Quotas prioritaires uniquement", en: "Priority quotas only"))
+                        Text(L10n.tr("N’affiche dans Essentiel que les limites à risque d’épuisement ou à finir avant renouvellement, sans fixer de fournisseur principal.",
+                                     en: "Show only limits at risk of running out or to finish before reset in Essential, without pinning a primary provider."))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch)
                 Picker(L10n.tr("Fournisseur principal", en: "Primary provider"), selection: Binding(get: { accounts.primary }, set: { accounts.select($0) })) {
                     ForEach(accounts.monitored) { Text($0.name).tag(Provider?.some($0)) }
                 }
-                .help(L10n.tr("La barre des menus affiche son logo et sa limite la plus chargée ; il reste toujours dans Essentiel.", en: "The menu bar shows its logo and highest-used limit. It always appears in Essential."))
+                .help(L10n.tr("La barre des menus affiche son logo et sa limite la plus chargée ; il reste dans Essentiel hors mode prioritaires.",
+                              en: "The menu bar shows its logo and highest-used limit. It stays in Essential unless priority mode is enabled."))
                 if accounts.monitored.count > 1 {
                     Text(L10n.tr("Aussi dans Essentiel", en: "Also in Essential"))
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
@@ -278,7 +289,7 @@ private struct DisplaySettings: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .toggleStyle(.checkbox)
-                            .disabled(accounts.isHidden(p))
+                            .disabled(panel.priorityOnly || accounts.isHidden(p))
                         }
                     }
                     .help(L10n.tr("Les fournisseurs cochés s’affichent dans Essentiel ; les autres vont dans Abonnements.", en: "Checked providers appear in Essential. The others appear in Subscriptions."))
@@ -522,7 +533,8 @@ private struct BarSettings: View {
 
     var body: some View {
         Text(L10n.tr("Limites affichées", en: "Visible limits")).font(.headline)
-        Text(L10n.tr("Jusqu’à \(BarMetrics.maximum) jauges côte à côte. Le mode automatique montre les limites qui risquent de s’épuiser.", en: "Show up to \(BarMetrics.maximum) gauges side by side. Automatic mode shows the limits most likely to run out."))
+        Text(L10n.tr("Jusqu’à \(BarMetrics.maximum) jauges côte à côte. Le mode automatique montre les limites prioritaires : à risque d’épuisement ou à finir avant renouvellement.",
+                     en: "Show up to \(BarMetrics.maximum) gauges side by side. Automatic mode shows priority limits: at risk of running out or to finish before reset."))
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Card {
             ForEach(accounts.barOptions, id: \.id) { option in
@@ -532,6 +544,15 @@ private struct BarSettings: View {
                 }
                 .toggleStyle(.checkbox)
                 .disabled(!on && accounts.barMetrics.count >= BarMetrics.maximum && option.id != BarMetrics.automatic)
+            }
+            if accounts.barMetrics.contains(BarMetrics.automatic) {
+                Divider()
+                Picker(L10n.tr("Jauges en mode automatique", en: "Gauges in automatic mode"), selection: $accounts.barAutomaticLimit) {
+                    Text(L10n.tr("1 max", en: "Max 1")).tag(1)
+                    Text(L10n.tr("2 max", en: "Max 2")).tag(2)
+                    Text(L10n.tr("3 max", en: "Max 3")).tag(3)
+                }
+                .pickerStyle(.segmented)
             }
         }
         Text(L10n.tr("Apparence", en: "Appearance")).font(.headline)

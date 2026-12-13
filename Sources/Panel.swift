@@ -53,6 +53,7 @@ struct PanelSymbol: View {
 final class PanelModel: ObservableObject {
     @Published var tab: PanelTab { didSet { defaults.set(tab.rawValue, forKey: "tab") } }
     @Published var compact: Bool { didSet { defaults.set(compact, forKey: "compactPanel") } }
+    @Published var priorityOnly: Bool { didSet { defaults.set(priorityOnly, forKey: "priorityOnly") } }
     @Published var logoContrast: PanelLogoContrast {
         didSet { defaults.set(logoContrast.rawValue, forKey: "panelLogoContrast") }
     }
@@ -75,6 +76,7 @@ final class PanelModel: ObservableObject {
         self.defaults = defaults
         tab = PanelTab(rawValue: defaults.integer(forKey: "tab")) ?? .essential
         compact = defaults.bool(forKey: "compactPanel")
+        priorityOnly = defaults.bool(forKey: "priorityOnly")
         logoContrast = defaults.string(forKey: "panelLogoContrast").flatMap(PanelLogoContrast.init(rawValue:)) ?? .strong
         showBudget = defaults.object(forKey: "showBudget") as? Bool ?? true
         showArbitrage = defaults.object(forKey: Arbitrage.settingKey) as? Bool ?? true
@@ -127,7 +129,7 @@ struct QuotasPanel: View {
     private let spacing = PanelLayout.spacing
 
     var body: some View {
-        let sections = accounts.sections
+        let sections = panel.priorityOnly ? accounts.prioritySections() : accounts.sections
         let providers = panel.tab == .essential ? sections.essential : sections.others
         Group {
             if shared {
@@ -249,6 +251,7 @@ struct QuotasPanel: View {
                             ForEach(BarStyle.allCases) { Text($0.name).tag($0) }
                         }
                         Toggle("Compact", isOn: $panel.compact)
+                        Toggle(L10n.tr("Quotas prioritaires", en: "Priority quotas"), isOn: $panel.priorityOnly)
                         Button(L10n.tr("Copier une image du panneau", en: "Copy panel image")) { DispatchQueue.main.async { copyPicture() } }
                         Divider()
                         Button(L10n.tr("Quitter \(AppIdentity.name)", en: "Quit \(AppIdentity.name)")) { ExtensionSlots.quit() }
@@ -290,8 +293,18 @@ struct QuotasPanel: View {
         if accounts.monitored.isEmpty {
             Text(L10n.tr("Quel quota veux-tu suivre ?", en: "Which quota do you want to track?")).font(.title3.bold())
             Button(L10n.tr("Choisir un fournisseur…", en: "Choose a provider…")) { open(.providers) }
+        } else if panel.priorityOnly && providers.isEmpty {
+            Card(compact: panel.compact) {
+                Text(L10n.tr("Aucun quota prioritaire", en: "No priority quotas")).fontWeight(.medium)
+                Text(L10n.tr("Les limites à risque d’épuisement ou à finir avant renouvellement apparaîtront ici automatiquement.",
+                             en: "Limits at risk of running out or with unused quota before reset will appear here automatically."))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        } else if panel.compact && panel.priorityOnly {
+            compactPriorityCard(providers)
+        } else {
+            ForEach(providers) { card($0) }
         }
-        ForEach(providers) { card($0) }
         ForEach(ExtensionSlots.panelCards.indices, id: \.self) {
             ExtensionSlots.panelCards[$0](PanelCardContext(shared: shared, compact: panel.compact,
                                                           showMacStatus: panel.showMacStatus))
@@ -300,6 +313,88 @@ struct QuotasPanel: View {
             LocalModelsCard(model: localModels, mac: panel.mac, compact: panel.compact, showMacStatus: panel.showMacStatus)
         }
         if shares.shown { SharesCard(model: shares, shared: shared, compact: panel.compact) }
+    }
+
+    private func compactPriorityCard(_ providers: [Provider]) -> some View {
+        let now = Date()
+        let items: [(id: String, provider: Provider, quota: Quota, priority: QuotaPriority, used: Double, rank: Int)] =
+            providers.enumerated().flatMap { pOffset, provider in
+                (accounts.readings[provider]?.value.limits ?? []).enumerated().compactMap { qOffset, quota in
+                    guard let priority = BarMetrics.priority(quota, now: now) else { return nil }
+                    let used = Forecast.used(quota, now: now) ?? 0
+                    return (provider.rawValue + "/" + quota.id, provider, quota, priority, used, -(pOffset * 100 + qOffset))
+                }
+            }
+            .sorted {
+                ($0.priority.score, $0.priority.isRisk ? 1 : 0, $0.used, $0.rank)
+                    > ($1.priority.score, $1.priority.isRisk ? 1 : 0, $1.used, $1.rank)
+            }
+        return Card(compact: true) {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { Divider().opacity(0.45) }
+                    compactPriorityRow(provider: item.provider, quota: item.quota, priority: item.priority, now: now)
+                }
+            }
+        }
+    }
+
+    private func compactPriorityRow(provider: Provider, quota: Quota, priority: QuotaPriority, now: Date) -> some View {
+        let analysis = Forecast.analyze(quota, now: now)
+        let message = Forecast.message(analysis.projection, now: now)
+        let expiry = Forecast.expiry(quota, now: now)
+        let used = analysis.used ?? 0
+        let countdown = quota.reset.map { Forecast.countdown(to: $0, now: now) } ?? ""
+        let periodLabel = quota.period ?? provider.compactTitle(for: quota) ?? quota.compactLabel.title
+        let help = [
+            "\(provider.name) · \(quota.title)",
+            Forecast.help(analysis, message: message?.text),
+            expiry,
+            analysis.useItOrLoseIt
+        ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                ProviderLogo(provider: provider, size: 13, compact: true).panelLogoStyle()
+                HStack(spacing: 4) {
+                    Text(provider.compactName).font(.caption.weight(.semibold)).lineLimit(1)
+                    Text(periodLabel).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(width: 90, alignment: .leading)
+                QuotaBar(used: used, mark: analysis.paceMark, compact: true)
+                    .frame(minWidth: 44, maxWidth: .infinity)
+                    .accessibilityHidden(true)
+                Text(L10n.percent(Int(used.rounded())))
+                    .font(.caption.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(usageColor(used))
+                    .lineLimit(1).fixedSize()
+                    .frame(minWidth: 34, alignment: .trailing)
+                Text(countdown)
+                    .font(.caption2.weight(priority.isRisk ? .regular : .medium)).monospacedDigit()
+                    .foregroundStyle(priority.isRisk ? (message?.warn == true ? Color.orange : Color.secondary) : Color.blue)
+                    .lineLimit(1).fixedSize()
+                    .frame(minWidth: 38, alignment: .trailing)
+            }
+            if case .toFinish = priority {
+                let caption = expiry ?? L10n.tr("\(Int((100 - used).rounded())) % à utiliser avant reset",
+                                                en: "\(Int((100 - used).rounded()))% left before reset")
+                HStack(spacing: 4) {
+                    Image(systemName: "clock.arrow.circlepath").accessibilityHidden(true)
+                    Text(caption).lineLimit(1)
+                }
+                .font(.caption2).foregroundStyle(.blue)
+                .padding(.leading, 19)
+            } else if let warning = message?.compactWarning {
+                HStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+                    Text(warning).lineLimit(1)
+                }
+                .font(.caption2).foregroundStyle(.orange)
+                .padding(.leading, 19)
+            }
+        }
+        .contentShape(Rectangle())
+        .help(help)
     }
 
     @ViewBuilder private func subscriptions(_ others: [Provider]) -> some View {
@@ -324,7 +419,10 @@ struct QuotasPanel: View {
     private func card(_ p: Provider) -> some View {
         let sample = accounts.readings[p]
         let primary = accounts.primary == p
-        let trendQuota = primary && !shared ? TrendDisclosure.anchor(in: sample?.value.limits ?? []) : nil
+        let displayedLimits = sample.map {
+            panel.priorityOnly && panel.tab == .essential ? BarMetrics.priorityQuotas(in: $0.value.limits, now: Date()) : $0.value.limits
+        } ?? []
+        let trendQuota = primary && !shared ? TrendDisclosure.anchor(in: displayedLimits) : nil
         let fallbackPlan = shared ? nil : budget.payment(p.rawValue)?.plan
         let badge = panel.compact
             ? p.compactBadge(in: sample?.value, fallbackPlan: fallbackPlan)
@@ -366,7 +464,7 @@ struct QuotasPanel: View {
                 Text(accounts.status(p)).foregroundStyle(.secondary).font(.caption)
             }
             if let sample {
-                ForEach(sample.value.limits) { quota in
+                ForEach(displayedLimits) { quota in
                     QuotaRow(quota: quota, arbitrage: panel.showArbitrage && !shared, compact: panel.compact, showWarningIcon: panel.tab == .essential,
                              compactTitle: panel.compact ? p.compactTitle(for: quota) : nil)
                     if !shared { ResumeWatchButton(provider: p, quota: quota, compact: panel.compact) }

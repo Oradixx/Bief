@@ -64,6 +64,65 @@ enum PanelTests {
         expect(BarMetrics.pick(["max", "claude/a", "codex/b"], from: [gauge(.claude, "a", 70), gauge(.codex, "b", 30)],
                                primary: .claude, now: now).map(\.quota.id) == ["a", "b"], "une limite n’apparaît qu’une fois")
 
+        // Prioritaires : à risque + à finir (use-it-or-lose-it et crédits expirant bientôt).
+        let day: TimeInterval = 86_400
+        let toFinishWeekly = BarGauge(provider: .codex, quota: Quota(id: "semaine", title: "7 jours", used: 20,
+                                                                     reset: now.addingTimeInterval(day / 2), weekly: true))
+        let toFinishZero = BarGauge(provider: .kiro, quota: Quota(id: "zero", title: "7 jours", used: 0,
+                                                                  reset: now.addingTimeInterval(day / 3), weekly: true))
+        let expiringSoon = BarGauge(provider: .kiro, quota: Quota(id: "bonus", title: "Bonus", used: 30, reset: nil,
+                                                                  weekly: false, expiresIn: 2))
+        let shortCalm = gauge(.claude, "court", 10, left: 3600)
+        expect(BarMetrics.priority(toFinishWeekly.quota, now: now) == .toFinish(80), "hebdo < 50 % sous 24 h : à finir (80)")
+        expect(BarMetrics.priority(expiringSoon.quota, now: now) == .toFinish(70), "crédit expirant sous 3 j : à finir (70)")
+        expect(BarMetrics.priority(shortCalm.quota, now: now) == nil, "fenêtre 5 h calme : jamais à finir")
+        let pickedMixed = BarMetrics.pick(["auto"], from: [gauge(.claude, "haut", 60), toFinishWeekly, shortCalm,
+                                                           gauge(.codex, "vite", 40, left: 14_400)],
+                                          primary: .claude, now: now)
+        expect(pickedMixed.map(\.quota.id) == ["vite", "semaine", "haut"],
+               "mode auto : mélange à risque et à finir triés par urgence, calme écarté")
+        expect(BarMetrics.pick(["auto"], from: [gauge(.claude, "haut", 60), toFinishWeekly, shortCalm,
+                                                gauge(.codex, "vite", 40, left: 14_400)],
+                               primary: .claude, now: now, automaticLimit: 1).map(\.quota.id) == ["vite"],
+               "mode auto limité à 1 jauge : seule la plus prioritaire")
+        expect(pickedMixed[1].summary.contains("à finir avant renouvellement"),
+               "info-bulle barre : signale le quota à finir")
+        expect(auto([toFinishZero, gauge(.claude, "vite", 40, left: 14_400)]) == ["vite", "zero"],
+               "à score 100 égal, le risque d’épuisement passe avant « à finir »")
+        expect(BarMetrics.priorityQuotas(in: [shortCalm.quota, gauge(.claude, "haut", 60).quota, toFinishWeekly.quota],
+                                         now: now).map(\.id) == ["semaine", "haut"],
+               "priorityQuotas filtre les calmes et trie par urgence")
+
+        let prioSuite = "Bief-prio-" + UUID().uuidString
+        let prioDefaults = UserDefaults(suiteName: prioSuite)!
+        let prioDir = FileManager.default.temporaryDirectory.appendingPathComponent(prioSuite)
+        defer { prioDefaults.removePersistentDomain(forName: prioSuite); try? FileManager.default.removeItem(at: prioDir) }
+        prioDefaults.set(["claude", "codex", "kiro"], forKey: "providers")
+        prioDefaults.set("claude", forKey: "primary")
+        let prioReadings: [Provider: Reading] = [
+            .claude: Reading(plan: nil, limits: [shortCalm.quota]),
+            .codex: Reading(plan: nil, limits: [shortCalm.quota, toFinishWeekly.quota]),
+            .kiro: Reading(plan: nil, limits: [gauge(.kiro, "haut", 60).quota]),
+        ]
+        let prioAccounts = Accounts(defaults: prioDefaults, journal: UsageJournal(directory: prioDir),
+                                    locate: { _, _ in URL(fileURLWithPath: "/source/factice") },
+                                    probe: { p, _ in .available(prioReadings[p]!) })
+        prioAccounts.refreshDue()
+        try await wait { prioAccounts.readings.count == 3 }
+        let prioSplit = prioAccounts.prioritySections(now: now)
+        expect(prioSplit.essential == [.codex, .kiro] && prioSplit.others == [.claude],
+               "mode prioritaires panneau : le principal calme n’est pas forcé dans Essentiel")
+        let prioPanel = PanelModel(defaults: prioDefaults, closedApps: { [] })
+        expect(!prioPanel.priorityOnly, "priorityOnly désactivé par défaut")
+        prioPanel.priorityOnly = true
+        expect(PanelModel(defaults: prioDefaults, closedApps: { [] }).priorityOnly, "priorityOnly persisté")
+        expect(prioAccounts.barAutomaticLimit == 3, "barAutomaticLimit par défaut à 3")
+        prioAccounts.barAutomaticLimit = 1
+        expect(Accounts(defaults: prioDefaults, journal: UsageJournal(directory: prioDir),
+                        locate: { _, _ in URL(fileURLWithPath: "/source/factice") },
+                        probe: { p, _ in .available(prioReadings[p]!) }).barAutomaticLimit == 1,
+               "barAutomaticLimit persisté à 1")
+
         let counter = Quota.counter(id: "requetes", title: "7 jours", value: "127 requêtes")
         expect(!Essentials.isUnused(.kiro, Reading(plan: nil, limits: [counter]), now: now), "compteurs seuls : pas inutilisé")
         expect(!Essentials.isUnused(.kiro, Reading(plan: nil, limits: reading(0).limits + [counter]), now: now),
