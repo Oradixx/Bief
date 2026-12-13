@@ -31,6 +31,8 @@ struct LocalModelItem: Equatable, Sendable {
     let name: String
     let state: State
     var memoryBytes: UInt64? = nil
+    /// Identifiants des instances chargées (LM Studio les exige pour décharger).
+    var instanceIDs: [String] = []
 }
 
 enum LocalServerStatus: Equatable, Sendable {
@@ -42,7 +44,7 @@ enum LocalServerStatus: Equatable, Sendable {
 }
 
 enum LocalServerProbe {
-    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    final class NoRedirect: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
             completionHandler(nil)
@@ -127,17 +129,13 @@ enum LocalServerProbe {
         }
     }
 
+    static func inspect(_ config: LocalServerConfig) async -> LocalServerInfo {
+        guard let base = normalizedBaseURL(config.baseURL) else { return .invalid }
+        return await LocalServerControl.inspect(base: base, get: get)
+    }
+
     static func probe(_ config: LocalServerConfig) async -> LocalServerStatus {
-        guard let base = normalizedBaseURL(config.baseURL) else { return .invalidURL }
-        if let data = await get(base.appendingPathComponent("api/ps")),
-           let models = parseOllamaPS(data) {
-            return models.isEmpty ? .idle : .active(models)
-        }
-        if let data = await get(base.appendingPathComponent("v1/models")),
-           let status = parseOpenAIModels(data) {
-            return status
-        }
-        return .offline
+        await inspect(config).status
     }
 }
 
@@ -154,6 +152,12 @@ final class LocalModelsStore: ObservableObject {
         didSet { defaults.set(showCard, forKey: Self.showCardKey) }
     }
     @Published var expanded = false
+    @Published private(set) var infos: [UUID: LocalServerInfo] = [:]
+    /// Modèles en cours de chargement ou de déchargement (`serveur|modèle`) : bloque le double clic.
+    @Published private(set) var busy: Set<String> = []
+    @Published private(set) var errors: [UUID: String] = [:]
+    @Published var longLists: Set<UUID> = []
+    private var lastKinds: [UUID: LocalServerKind] = [:]
 
     private let defaults: UserDefaults
     private var refreshing = false
@@ -194,15 +198,15 @@ final class LocalModelsStore: ObservableObject {
         refreshing = true
         let targets = enabledServers
         Task {
-            let results = await withTaskGroup(of: (UUID, LocalServerStatus).self) { group in
+            let results = await withTaskGroup(of: (UUID, LocalServerInfo).self) { group in
                 for server in targets {
-                    group.addTask { (server.id, await LocalServerProbe.probe(server)) }
+                    group.addTask { (server.id, await LocalServerProbe.inspect(server)) }
                 }
-                var map: [UUID: LocalServerStatus] = [:]
-                for await (id, status) in group { map[id] = status }
+                var map: [UUID: LocalServerInfo] = [:]
+                for await (id, info) in group { map[id] = info }
                 return map
             }
-            for (id, status) in results { statuses[id] = status }
+            for (id, info) in results where servers.contains(where: { $0.id == id }) { apply(info, to: id) }
             refreshing = false
         }
     }
@@ -235,15 +239,60 @@ final class LocalModelsStore: ObservableObject {
     func remove(_ id: UUID) {
         servers.removeAll { $0.id == id }
         statuses[id] = nil
+        infos[id] = nil
+        errors[id] = nil
+        lastKinds[id] = nil
         persist()
     }
 
     func test(_ config: LocalServerConfig) async -> LocalServerStatus {
-        let status = await LocalServerProbe.probe(config)
-        if servers.contains(where: { $0.id == config.id }) {
-            statuses[config.id] = status
+        let info = await LocalServerProbe.inspect(config)
+        if servers.contains(where: { $0.id == config.id }) { apply(info, to: config.id) }
+        return info.status
+    }
+
+    private func apply(_ info: LocalServerInfo, to id: UUID) {
+        statuses[id] = info.status
+        infos[id] = info
+        if let kind = info.kind { lastKinds[id] = kind }
+    }
+
+    /// Modèles à afficher avec un interrupteur : chargés ou en cours d'abord, puis disponibles.
+    func controllableModels(for server: LocalServerConfig) -> [LocalModelItem]? {
+        guard let info = infos[server.id], let kind = info.kind, kind.canControl, !info.models.isEmpty else { return nil }
+        return info.models.filter { $0.state != .available } + info.models.filter { $0.state == .available }
+    }
+
+    func isBusy(_ server: LocalServerConfig, _ item: LocalModelItem) -> Bool {
+        busy.contains(server.id.uuidString + "|" + item.name)
+    }
+
+    func openableApp(for server: LocalServerConfig) -> (name: String, url: URL)? {
+        LocalServerApp.installedURL(baseURL: server.baseURL, lastKind: lastKinds[server.id])
+    }
+
+    /// Charge ou décharge un modèle, puis relit l'état du serveur et rafraîchit la barre des menus.
+    func setLoaded(_ server: LocalServerConfig, _ item: LocalModelItem, _ load: Bool) {
+        let key = server.id.uuidString + "|" + item.name
+        guard ExtensionSlots.usesBuiltinLocalModels, !busy.contains(key),
+              let kind = infos[server.id]?.kind, let base = LocalServerProbe.normalizedBaseURL(server.baseURL),
+              let requests = LocalServerControl.requests(kind: kind, base: base, model: item, load: load) else { return }
+        busy.insert(key)
+        errors[server.id] = nil
+        Task {
+            let message = await LocalServerControl.perform(requests, load: load, send: LocalServerControl.send)
+            let info = await LocalServerProbe.inspect(server)
+            busy.remove(key)
+            if servers.contains(where: { $0.id == server.id }) {
+                apply(info, to: server.id)
+                errors[server.id] = message
+            }
+            ExtensionSlots.refreshBar()
+            if message != nil {
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                if errors[server.id] == message { errors[server.id] = nil }
+            }
         }
-        return status
     }
 
     private func persist() {
@@ -353,7 +402,9 @@ struct LocalModelsCard: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityHint(server.baseURL)
-            if case .active(let items) = status {
+            if let models = model.controllableModels(for: server) {
+                controllableList(server, models)
+            } else if case .active(let items) = status {
                 ForEach(items.prefix(3), id: \.name) { item in
                     HStack(spacing: 4) {
                         Text(item.name).lineLimit(1).truncationMode(.middle)
@@ -374,8 +425,57 @@ struct LocalModelsCard: View {
                         .font(.caption2).foregroundStyle(.secondary).padding(.leading, 13)
                 }
             }
+            if status == .offline, let app = model.openableApp(for: server) {
+                Button(L10n.tr("Ouvrir \(app.name)", en: "Open \(app.name)")) {
+                    NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) { _, _ in
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 3_000_000_000)
+                            model.refresh()
+                        }
+                    }
+                }
+                .controlSize(.small).padding(.leading, 13)
+                .help(L10n.tr("Ouvrir \(app.name) pour démarrer le serveur", en: "Open \(app.name) to start the server"))
+            }
         }
         .help(server.baseURL)
+    }
+
+    @ViewBuilder
+    private func controllableList(_ server: LocalServerConfig, _ models: [LocalModelItem]) -> some View {
+        let all = model.longLists.contains(server.id)
+        ForEach(all ? models : Array(models.prefix(3)), id: \.name) { item in
+            HStack(spacing: 4) {
+                Text(item.name).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                if let bytes = item.memoryBytes {
+                    Text("≈ \(MacStatus.gigabytes(bytes))").monospacedDigit()
+                } else if item.state == .loading {
+                    Text(L10n.tr("chargement…", en: "loading…"))
+                }
+                if model.isBusy(server, item) {
+                    ProgressView().controlSize(.mini).accessibilityLabel(L10n.tr("Opération en cours pour \(item.name)", en: "Operation in progress for \(item.name)"))
+                } else {
+                    Toggle("", isOn: Binding(get: { item.state != .available },
+                                             set: { model.setLoaded(server, item, $0) }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                        .disabled(item.state == .loading)
+                        .accessibilityLabel(L10n.tr("Charger \(item.name)", en: "Load \(item.name)"))
+                }
+            }
+            .font(.caption2).foregroundStyle(.secondary).padding(.leading, 13)
+        }
+        if models.count > 3 {
+            let remaining = models.count - 3
+            let suffix = remaining > 1 ? "s" : ""
+            Button(all ? L10n.tr("Réduire", en: "Show less") : L10n.tr("+ \(remaining) autre\(suffix)", en: "+ \(remaining) more")) {
+                if all { model.longLists.remove(server.id) } else { model.longLists.insert(server.id) }
+            }
+            .buttonStyle(.plain).font(.caption2).foregroundStyle(.secondary).padding(.leading, 13)
+        }
+        if let error = model.errors[server.id] {
+            Text(error).font(.caption2).foregroundStyle(.red).padding(.leading, 13)
+        }
     }
 
     private func statusBadge(_ status: LocalServerStatus) -> (String, Color) {

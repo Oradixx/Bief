@@ -21,6 +21,7 @@ build_test forecast "${library[@]}" Tests/ForecastTests.swift
 build_test shares "${library[@]}" Tests/ModelSharesTests.swift
 build_test catalog "${library[@]}" Tests/CatalogTests.swift
 build_test panel "${library[@]}" Tests/PanelTests.swift
+build_test local-control "${library[@]}" Tests/LocalControlTests.swift
 build_test onboarding "${library[@]}" Tests/Onboarding.swift
 build_test localization "${library[@]}" Tests/LocalizationTests.swift
 # Optimisé : sans cela, les refus du registre arrêtent le programme (assertionFailure) au lieu de rendre `false`.
