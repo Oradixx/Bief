@@ -144,11 +144,12 @@ final class Bief: NSObject, NSApplicationDelegate {
         ]).receive(on: RunLoop.main).sink { [weak self] in self?.scheduleStatusExport() }
         updateIcon()
         accounts.refreshDue()
+        ResumeAlerts.shared.attach(accounts)
         refreshPlans()
         DispatchQueue.main.async { [weak self] in self?.panelModel.refresh() }
         if accounts.enabled.isEmpty && !UserDefaults.standard.bool(forKey: "welcomed") { showSettings(.providers) }
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.accounts.refreshDue(); self?.refreshPlans(); self?.updateIcon() }
+            Task { @MainActor in self?.accounts.refreshDue(); ResumeAlerts.shared.check(); self?.refreshPlans(); self?.updateIcon() }
         }
         // Un complément relu plus vite que chaque minute : seules les relectures échues partent, le reste attend.
         let beat = Accounts.heartbeat()

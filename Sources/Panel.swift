@@ -365,6 +365,7 @@ struct QuotasPanel: View {
                 ForEach(sample.value.limits) { quota in
                     QuotaRow(quota: quota, compact: panel.compact, showWarningIcon: panel.tab == .essential,
                              compactTitle: panel.compact ? p.compactTitle(for: quota) : nil)
+                    if !shared { ResumeWatchButton(provider: p, quota: quota, compact: panel.compact) }
                     if quota.id == trendQuota?.id {
                         TrendDisclosure(provider: p, journal: accounts.journal, quota: quota, compact: panel.compact)
                     }

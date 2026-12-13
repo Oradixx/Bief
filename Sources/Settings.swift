@@ -204,6 +204,7 @@ private struct DisplaySettings: View {
     @ObservedObject var shares: SharesModel
     @ObservedObject var panel: PanelModel
     @ObservedObject private var localModels = LocalModelsStore.shared
+    @ObservedObject private var resumeAlerts = ResumeAlerts.shared
     @StateObject private var dropTarget = DropTargetState()
     @AppStorage(StatusOptions.enabledKey) private var statusJSON = true
     @AppStorage(StatusOptions.budgetKey) private var statusJSONBudget = false
@@ -234,6 +235,29 @@ private struct DisplaySettings: View {
             }
             Text(L10n.tr("Les quotas s’actualisent aussi automatiquement à l’ouverture du panneau (anti-rebond 1 min).", en: "Quotas also refresh when you open the panel, at most once per minute."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        Text(L10n.tr("Notifications de reprise", en: "Resume notifications")).font(.headline)
+        Card {
+            if accounts.monitored.isEmpty {
+                Text(L10n.tr("Suis d’abord un fournisseur (volet Fournisseurs).", en: "Follow a provider first in Providers.")).foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
+                    ForEach(accounts.monitored) { p in
+                        Toggle(isOn: Binding(get: { resumeAlerts.isEnabled(p) }, set: { resumeAlerts.setEnabled(p, $0) })) {
+                            Text(p.name).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .toggleStyle(.checkbox)
+                    }
+                }
+                Text(L10n.tr("Une notification quand une limite saturée (90 % ou plus) se réinitialise. L’autorisation de macOS n’est demandée qu’à la première case cochée.",
+                             en: "A notification when a nearly exhausted limit (90% or more) resets. macOS permission is requested only when you tick the first box."))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if resumeAlerts.denied {
+                    Text(L10n.tr("Notifications refusées : autorise Bief dans Réglages Système › Notifications.",
+                                 en: "Notifications denied: allow Bief in System Settings › Notifications."))
+                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
         Text(L10n.tr("Onglet Essentiel", en: "Essential tab")).font(.headline)
         Card {

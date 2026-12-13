@@ -25,6 +25,7 @@ build_test local-control "${library[@]}" Tests/LocalControlTests.swift
 build_test onboarding "${library[@]}" Tests/Onboarding.swift
 build_test localization "${library[@]}" Tests/LocalizationTests.swift
 build_test status "${library[@]}" Tests/StatusExportTests.swift
+build_test resume "${library[@]}" Tests/ResumeAlertsTests.swift
 # Optimisé : sans cela, les refus du registre arrêtent le programme (assertionFailure) au lieu de rendre `false`.
 build_test extensions -O "${library[@]}" Tests/ExtensionsTests.swift
 
