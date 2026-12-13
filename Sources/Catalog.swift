@@ -15,9 +15,14 @@ struct PlanOffer: Codable, Equatable, Identifiable, Sendable {
     var studentEnd: Date? = nil  // fin exclusive de la souscription à une promotion
     var condition: String? = nil  // condition du prix étudiant
     let perks: String
+    var avantageEn: String? = nil
+    var conditionEn: String? = nil
+
+    var localizedBenefit: String { L10n.isFrench ? perks : avantageEn ?? perks }
+    var localizedCondition: String? { L10n.isFrench ? condition : conditionEn ?? condition }
 
     enum CodingKeys: String, CodingKey {
-        case id, condition
+        case id, condition, avantageEn, conditionEn
         case name = "nom", price = "montant", currency = "devise", student = "etudiant"
         case studentOnly = "reserveEtudiants", studentEnd = "finEtudiant", perks = "avantage"
     }
@@ -96,6 +101,7 @@ enum PlanCatalog {
             for index in list.offers.indices where list.offers[index].studentEnd.map({ now >= $0 }) == true {
                 list.offers[index].student = nil
                 list.offers[index].condition = nil
+                list.offers[index].conditionEn = nil
             }
             return list
         }

@@ -73,14 +73,26 @@ enum Forecast {
             }
         }
         if let used = analysis.used, used < 50, period.span > 86400, left < 86400 {
-            analysis.useItOrLoseIt = "Repart à zéro dans moins de 24 h : \(Int((100 - used).rounded())) % encore utilisables"
+            let left = L10n.percent(Int((100 - used).rounded()))
+            analysis.useItOrLoseIt = L10n.tr("Repart à zéro dans moins de 24 h : \(left) encore utilisables",
+                                             en: "Resets in under 24 h: \(left) still usable")
         }
         return analysis
     }
 
-    private static let time: Date.FormatString = "vers \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
-    private static let weekday: Date.FormatString = "\(weekday: .wide) vers \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
-    private static let monthDay: Date.FormatString = "le \(day: .defaultDigits) \(month: .wide)"
+    private static var time: Date.FormatString {
+        L10n.isFrench
+            ? "vers \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
+            : "around \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
+    }
+    private static var weekday: Date.FormatString {
+        L10n.isFrench
+            ? "\(weekday: .wide) vers \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
+            : "\(weekday: .wide) around \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
+    }
+    private static var monthDay: Date.FormatString {
+        L10n.isFrench ? "le \(day: .defaultDigits) \(month: .wide)" : "\(month: .wide) \(day: .defaultDigits)"
+    }
 
     struct Message {
         let text: String
@@ -92,18 +104,21 @@ enum Forecast {
     static func message(_ projection: Projection?, now: Date, calendar: Calendar = .current) -> Message? {
         guard let projection else { return nil }
         guard projection.secondsToLimit < projection.left else {
-            return Message(text: "Au rythme actuel : ≈ \(Int(projection.atReset.rounded())) % au renouvellement")
+            let atReset = L10n.percent(Int(projection.atReset.rounded()))
+            return Message(text: L10n.tr("Au rythme actuel : ≈ \(atReset) au renouvellement",
+                                         en: "At the current pace: ≈ \(atReset) at reset"))
         }
         let hit = now.addingTimeInterval(projection.secondsToLimit)
         let distant = hit.timeIntervalSince(now) >= 6 * 86400
         let format = calendar.isDate(hit, inSameDayAs: now) ? time : distant ? monthDay : weekday
         func formatted(_ format: Date.FormatString) -> String {
-            hit.formatted(Date.VerbatimFormatStyle(format: format, locale: Values.french,
+            hit.formatted(Date.VerbatimFormatStyle(format: format, locale: Values.locale,
                                                   timeZone: calendar.timeZone, calendar: calendar))
         }
         let when = formatted(format)
         let compact = distant ? when + " " + formatted(time) : when
-        return Message(text: "Au rythme actuel : limite atteinte " + when, compactWarning: "limite " + compact)
+        return Message(text: L10n.tr("Au rythme actuel : limite atteinte ", en: "At the current pace: limit reached ") + when,
+                       compactWarning: L10n.tr("limite ", en: "limit ") + compact)
     }
 
     /// Crédits encore utilisables qui expirent dans 3 jours au plus ; plus rien une fois l’échéance passée.
@@ -119,12 +134,14 @@ enum Forecast {
             return nil
         }
         guard days <= 3, let used = used(quota, now: now), used < 100 else { return nil }
-        let when = days <= 0 ? "aujourd’hui" : "dans \(days) j"
-        return "\(quota.title) expire \(when) : \(Int((100 - used).rounded())) % encore utilisables"
+        let when = days <= 0 ? L10n.tr("aujourd’hui", en: "today") : L10n.tr("dans \(days) j", en: "in \(days) d")
+        let left = L10n.percent(Int((100 - used).rounded()))
+        return L10n.tr("\(quota.title) expire \(when) : \(left) encore utilisables",
+                       en: "\(quota.title) expires \(when): \(left) still usable")
     }
 
     static func countdown(to reset: Date, now: Date) -> String {
-        guard reset > now else { return "réinit." }
+        guard reset > now else { return L10n.tr("réinit.", en: "resets") }
         let minutes = Int(reset.timeIntervalSince(now) / 60)
         let hours = minutes / 60
         let days = hours / 24
@@ -134,17 +151,21 @@ enum Forecast {
             return rest == 0 ? "\(hours) h" : "\(hours) h \(String(format: "%02d", rest))"
         }
         let rest = hours % 24
-        return rest == 0 || days >= 7 ? "\(days) j" : "\(days) j \(rest) h"
+        let d = L10n.tr("j", en: "d")
+        return rest == 0 || days >= 7 ? "\(days) \(d)" : "\(days) \(d) \(rest) h"
     }
 
     /// Texte de l’info-bulle d’un quota.
     static func help(_ analysis: Analysis, message: String?) -> String {
         var lines: [String] = []
         if let pace = analysis.pace {
-            lines.append("Rythme : \(pace >= 0 ? "+" : "−")\(Int(abs(pace).rounded())) points par rapport à un usage régulier")
+            let points = "\(pace >= 0 ? "+" : "−")\(Int(abs(pace).rounded()))"
+            lines.append(L10n.tr("Rythme : \(points) points par rapport à un usage régulier",
+                                 en: "Pace: \(points) pts vs. steady usage"))
         }
         if analysis.paceMark != nil {
-            lines.append("Trait : où en serait un usage régulier qui atteindrait 100 % au renouvellement")
+            lines.append(L10n.tr("Trait : où en serait un usage régulier qui atteindrait 100 % au renouvellement",
+                                 en: "Mark: where steady usage reaching 100% at reset would be"))
         }
         if let message { lines.append(message) }
         return lines.joined(separator: "\n")
@@ -201,14 +222,15 @@ extension Quota {
         var label = title
         var badge: String?
         var shorten = false
-        if label.hasPrefix("Forfait "), let separator = label.range(of: " · ") {
-            badge = String(label[..<separator.lowerBound].dropFirst(8)).replacingOccurrences(of: "Kiro ", with: "")
+        let planPrefix = ["Forfait ", "Plan "].first { label.hasPrefix($0) }
+        if let planPrefix, let separator = label.range(of: " · ") {
+            badge = String(label[..<separator.lowerBound].dropFirst(planPrefix.count)).replacingOccurrences(of: "Kiro ", with: "")
             label = String(label[separator.upperBound...])
             shorten = true
         }
-        if label.hasSuffix(" · 7 jours") {
-            label.removeLast(" · 7 jours".count)
-            badge = "7 jours"
+        if let week = [" · 7 jours", " · 7 days"].first(where: { label.hasSuffix($0) }) {
+            label.removeLast(week.count)
+            badge = L10n.tr("7 jours", en: "7 days")
         }
         return (shorten ? label.prefix(1).uppercased() + label.dropFirst() : label, badge)
     }
@@ -237,7 +259,7 @@ struct QuotaRow: View {
         let forecast = Forecast.help(analysis, message: message?.text)
         let help = [quota.title, quota.detail, reset, forecast, expiry, analysis.useItOrLoseIt]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
-        let valueDescription = quota.value ?? analysis.used.map { "\(Int($0.rounded())) % consommés" }
+        let valueDescription = quota.value ?? analysis.used.map { L10n.tr("\(Int($0.rounded())) % consommés", en: "\(Int($0.rounded()))% used") }
         let accessibleValue = [valueDescription, quota.detail, reset]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
         return VStack(alignment: .leading, spacing: 4) {
@@ -292,7 +314,7 @@ struct QuotaRow: View {
         }
         .font(.caption2).foregroundStyle(.orange)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(showWarningIcon ? message : "Avertissement : \(message)")
+        .accessibilityLabel(showWarningIcon ? message : L10n.tr("Avertissement : \(message)", en: "Warning: \(message)"))
     }
 
     @ViewBuilder private func amount(_ used: Double?) -> some View {
@@ -300,17 +322,18 @@ struct QuotaRow: View {
             Text(value).monospacedDigit()
         } else if let used {
             if compact {
-                Text("\(Int(used.rounded())) %").monospacedDigit()
+                Text(L10n.percent(Int(used.rounded()))).monospacedDigit()
             } else {
-                Text(used / 100, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                Text(L10n.percent(Int(used.rounded()))).monospacedDigit()
             }
         }
     }
 
     private func resetText(now: Date) -> String? {
         quota.reset.map { reset in
-            reset <= now ? "Renouvelé depuis le relevé"
-                : "Renouvellement \(reset.formatted(date: .abbreviated, time: .shortened))"
+            let date = reset.formatted(.dateTime.day().month(.abbreviated).year().hour().minute().locale(Values.locale))
+            return reset <= now ? L10n.tr("Renouvelé depuis le relevé", en: "Renewed since the reading")
+                : L10n.tr("Renouvellement \(date)", en: "Renews \(date)")
         }
     }
 
@@ -327,7 +350,7 @@ struct QuotaRow: View {
                     QuotaBar(used: used, mark: analysis.paceMark)
                         .accessibilityElement()
                         .accessibilityLabel(quota.title)
-                        .accessibilityValue("\(Int(used.rounded())) % consommés")
+                        .accessibilityValue(L10n.tr("\(Int(used.rounded())) % consommés", en: "\(Int(used.rounded()))% used"))
                         .accessibilityHint(forecastHelp)
                 }
                 if let detail = quota.detail {

@@ -9,8 +9,9 @@ struct BarGauge: Identifiable, Equatable {
     var oldAge: String? = nil
     var id: String { provider.rawValue + "/" + quota.id }
     var summary: String {
-        let usage = "\(provider.name) · \(quota.title) · \(barPercent(quota.used)) % consommés"
-        return oldAge.map { usage + " · ancien relevé " + $0 } ?? usage
+        let usage = L10n.tr("\(provider.name) · \(quota.title) · \(barPercent(quota.used)) % consommés",
+                            en: "\(provider.name) · \(quota.title) · \(barPercent(quota.used))% used")
+        return oldAge.map { usage + L10n.tr(" · ancien relevé ", en: " · old reading ") + $0 } ?? usage
     }
 }
 
@@ -19,9 +20,11 @@ enum BarMetrics {
     static let primaryMax = "primary_max"  // la plus chargée du fournisseur principal
     static let highest = "max"  // la plus chargée de tous les fournisseurs
     static let maximum = 3
-    static let modes = [(id: automatic, name: "Automatique · les plus à risque"),
-                        (id: primaryMax, name: "Fournisseur principal · la plus chargée"),
-                        (id: highest, name: "Tous les fournisseurs suivis · la plus chargée")]
+    static var modes: [(id: String, name: String)] {
+        [(id: automatic, name: L10n.tr("Automatique · les plus à risque", en: "Automatic · most at risk")),
+         (id: primaryMax, name: L10n.tr("Fournisseur principal · la plus chargée", en: "Main provider · highest usage")),
+         (id: highest, name: L10n.tr("Tous les fournisseurs suivis · la plus chargée", en: "All tracked providers · highest usage"))]
+    }
 
     /// Sans « barMetrics », l’ancien réglage « barSource » est repris tel quel, sans rien écrire.
     static func load(_ defaults: UserDefaults) -> [String] {

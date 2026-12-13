@@ -42,14 +42,14 @@ func quotaPeriod(in label: String) -> String? {
     for part in label.lowercased().components(separatedBy: " · ") {
         let words = part.split(separator: " ")
         switch part {
-        case "semaine": return "sem."
-        case "mois": return "mois"
-        case "jour": return "jour"
+        case "semaine", "week": return L10n.tr("sem.", en: "wk")
+        case "mois", "month": return L10n.tr("mois", en: "month")
+        case "jour", "day": return L10n.tr("jour", en: "day")
         default:
             guard words.count == 2, Int(words[0]) != nil else { continue }
             switch words[1] {
-            case "heure", "heures": return words[0] + " h"
-            case "jours": return words[0] + " j"
+            case "heure", "heures", "hour", "hours": return words[0] + " h"
+            case "jours", "days": return words[0] + L10n.tr(" j", en: " d")
             case "min": return words[0] + " min"
             default: continue
             }
@@ -176,7 +176,7 @@ enum BuiltinProvider: String, CaseIterable, Sendable {
 
     /// `timeout` couvre l'ensemble des commandes d'un relevé.
     func probe(at executable: URL, timeout: TimeInterval) -> ProbeResult {
-        guard isExecutableFile(executable.path) else { return .failed("Client \(name) introuvable ou non exécutable.") }
+        guard isExecutableFile(executable.path) else { return .failed(L10n.tr("Client \(name) introuvable ou non exécutable.", en: "Client \(name) not found or not executable.")) }
         let session = Session(executable: executable, deadline: uptime() + timeout)
         do {
             switch self {
@@ -188,13 +188,13 @@ enum BuiltinProvider: String, CaseIterable, Sendable {
             case .mistral: return try probeMistral(session)
             }
         } catch ClientError.timeout {
-            return .failed("\(name) n'a pas répondu à temps.")
+            return .failed(L10n.tr("\(name) n’a pas répondu à temps.", en: "\(name) did not respond in time."))
         } catch ClientError.overflow {
-            return .failed("Réponse anormalement longue de \(name).")
+            return .failed(L10n.tr("Réponse anormalement longue de \(name).", en: "Abnormally long response from \(name)."))
         } catch ClientError.launch {
-            return .failed("Impossible de lancer le client \(name).")
+            return .failed(L10n.tr("Impossible de lancer le client \(name).", en: "Unable to launch the \(name) client."))
         } catch {
-            return .failed("Le client \(name) s'est arrêté sans réponse exploitable.")
+            return .failed(L10n.tr("Le client \(name) s’est arrêté sans réponse exploitable.", en: "The \(name) client stopped without a usable response."))
         }
     }
 }
@@ -229,7 +229,7 @@ private func probeClaude(_ session: Session) throws -> ProbeResult {
             tokenSource = (body?["account"] as? [String: Any])?["tokenSource"] as? String
         case "usage":
             if loggedIn == nil, tokenSource == "none" { return .signedOut }
-            guard let body else { return .failed("Claude n'a pas fourni le quota. Une mise à jour du client peut aider.") }
+            guard let body else { return .failed(L10n.tr("Claude n’a pas fourni le quota. Une mise à jour du client peut aider.", en: "Claude did not provide the quota. Updating the client may help.")) }
             return claudeReading(body, plan: plan)
         default: continue
         }
@@ -241,22 +241,22 @@ func claudeReading(_ body: [String: Any], plan knownPlan: String?) -> ProbeResul
     guard let rates = body["rate_limits"] as? [String: Any] else {
         // Compte sans quota d'abonnement (clé d'API, fournisseur tiers) ; sinon la lecture a échoué.
         if body["rate_limits_available"] as? Bool == false { return .available(Reading(plan: plan, limits: [])) }
-        return .failed("Quota Claude momentanément indisponible.")
+        return .failed(L10n.tr("Quota Claude momentanément indisponible.", en: "Claude quota temporarily unavailable."))
     }
     var limits: [Quota] = []
-    for (id, title, weekly) in [("five_hour", "5 heures", false), ("seven_day", "Semaine", true)] {
+    for (id, title, weekly) in [("five_hour", L10n.tr("5 heures", en: "5 hours"), false), ("seven_day", L10n.tr("Semaine", en: "Week"), true)] {
         let span = QuotaWindow.duration(weekly ? 7 * 86400 : 5 * 3600)
         if let window = rates[id] as? [String: Any], let used = Values.percent(window["utilization"]) {
             limits.append(Quota(id: id, title: title, used: used, reset: Values.isoDate(window["resets_at"]), weekly: weekly,
-                                window: span, period: weekly ? "sem." : "5 h"))
+                                window: span, period: weekly ? L10n.tr("sem.", en: "wk") : "5 h"))
         } else if rates[id] is NSNull {  // rien de consommé depuis la réinitialisation
-            limits.append(Quota(id: id, title: title, used: 0, reset: nil, weekly: weekly, window: span, period: weekly ? "sem." : "5 h"))
+            limits.append(Quota(id: id, title: title, used: 0, reset: nil, weekly: weekly, window: span, period: weekly ? L10n.tr("sem.", en: "wk") : "5 h"))
         }
     }
     for window in rates["model_scoped"] as? [[String: Any]] ?? [] {
         guard let model = window["display_name"] as? String, let used = Values.percent(window["utilization"]) else { continue }
-        limits.append(Quota(id: "seven_day." + slug(model), title: "Semaine · \(model)", used: used,
-                            reset: Values.isoDate(window["resets_at"]), weekly: true, window: .duration(7 * 86400), period: "sem."))
+        limits.append(Quota(id: "seven_day." + slug(model), title: L10n.tr("Semaine · \(model)", en: "Week · \(model)"), used: used,
+                            reset: Values.isoDate(window["resets_at"]), weekly: true, window: .duration(7 * 86400), period: L10n.tr("sem.", en: "wk")))
     }
     return .available(Reading(plan: plan, limits: limits))
 }
@@ -275,10 +275,10 @@ private func probeCodex(_ session: Session) throws -> ProbeResult {
         if identity["requiresOpenaiAuth"] as? Bool == false {  // fournisseur configuré sans compte OpenAI
             return .available(Reading(plan: nil, limits: []))
         }
-        return .failed("Format du compte Codex non reconnu.")
+        return .failed(L10n.tr("Format du compte Codex non reconnu.", en: "Codex account format not recognized."))
     }
     switch account["type"] as? String {
-    case "apiKey": return .available(Reading(plan: "Clé API", limits: []))
+    case "apiKey": return .available(Reading(plan: L10n.tr("Clé API", en: "API key"), limits: []))
     case "amazonBedrock": return .available(Reading(plan: "Amazon Bedrock", limits: []))
     case "gcp": return .available(Reading(plan: "Vertex AI", limits: []))
     default: break
@@ -291,7 +291,7 @@ private func probeCodex(_ session: Session) throws -> ProbeResult {
 }
 
 func codexReading(_ result: [String: Any], plan knownPlan: String?) -> ProbeResult {
-    guard let main = result["rateLimits"] as? [String: Any] else { return .failed("Format du quota Codex non reconnu.") }
+    guard let main = result["rateLimits"] as? [String: Any] else { return .failed(L10n.tr("Format du quota Codex non reconnu.", en: "Codex quota format not recognized.")) }
     let mainID = main["limitId"] as? String
     var buckets: [(prefix: String, name: String?, value: [String: Any])] = [("", nil, main)]
     let others = result["rateLimitsByLimitId"] as? [String: [String: Any]] ?? [:]
@@ -314,28 +314,32 @@ func codexReading(_ result: [String: Any], plan knownPlan: String?) -> ProbeResu
     if let credits = main["credits"] as? [String: Any], credits["unlimited"] as? Bool != true,
        let balance = Values.number(credits["balance"]) ?? (credits["balance"] as? String).flatMap(Double.init),
        balance.isFinite, balance >= 0 {
-        limits.append(.counter(id: "credits", title: "Crédits",
-                               value: (creditBalanceFormatter.string(from: NSNumber(value: balance)) ?? "\(Int(balance))") + " restants",
-                               detail: "Solde, sans date d’expiration connue"))
+        limits.append(.counter(id: "credits", title: L10n.tr("Crédits", en: "Credits"),
+                               value: (creditBalanceFormatter().string(from: NSNumber(value: balance)) ?? "\(Int(balance))")
+                                   + L10n.tr(" restants", en: " left"),
+                               detail: L10n.tr("Solde, sans date d’expiration connue", en: "Balance, no known expiry date")))
     }
     return .available(Reading(plan: knownPlan ?? planName(main["planType"]), limits: limits))
 }
 
-private let creditBalanceFormatter: NumberFormatter = {
+private func creditBalanceFormatter() -> NumberFormatter {
     let formatter = NumberFormatter()
-    formatter.locale = Values.french
+    formatter.locale = Values.locale
     formatter.numberStyle = .decimal
     formatter.maximumFractionDigits = 0
     return formatter
-}()
+}
 
 private func windowLabels(minutes: Int) -> (title: String, period: String?) {
     if minutes <= 0 { return ("Quota", nil) }
-    if minutes == 10_080 { return ("Semaine", "sem.") }
-    if minutes == 1_440 { return ("Jour", "jour") }
-    if minutes % 1_440 == 0 { return ("\(minutes / 1_440) jours", "\(minutes / 1_440) j") }
-    if minutes == 60 { return ("1 heure", "1 h") }
-    if minutes % 60 == 0 { return ("\(minutes / 60) heures", "\(minutes / 60) h") }
+    if minutes == 10_080 { return (L10n.tr("Semaine", en: "Week"), L10n.tr("sem.", en: "wk")) }
+    if minutes == 1_440 { return (L10n.tr("Jour", en: "Day"), L10n.tr("jour", en: "day")) }
+    if minutes % 1_440 == 0 {
+        return (L10n.tr("\(minutes / 1_440) jours", en: "\(minutes / 1_440) days"),
+                "\(minutes / 1_440)" + L10n.tr(" j", en: " d"))
+    }
+    if minutes == 60 { return (L10n.tr("1 heure", en: "1 hour"), "1 h") }
+    if minutes % 60 == 0 { return (L10n.tr("\(minutes / 60) heures", en: "\(minutes / 60) hours"), "\(minutes / 60) h") }
     return ("\(minutes) min", "\(minutes) min")
 }
 
@@ -347,29 +351,31 @@ private func probeCopilot(_ session: Session) throws -> ProbeResult {
     if output.status == 0 { return copilotReading(output.out) }
     // 4 : code de GitHub CLI pour « authentification requise ».
     if output.status == 4 || output.err.contains("HTTP 401") { return .signedOut }
-    if output.err.contains("HTTP 404") { return .failed("GitHub ne fournit pas de quota Copilot pour ce compte.") }
-    return .failed("Quota Copilot momentanément indisponible.")
+    if output.err.contains("HTTP 404") { return .failed(L10n.tr("GitHub ne fournit pas de quota Copilot pour ce compte.", en: "GitHub does not provide a Copilot quota for this account.")) }
+    return .failed(L10n.tr("Quota Copilot momentanément indisponible.", en: "Copilot quota temporarily unavailable."))
 }
 
 func copilotReading(_ text: String) -> ProbeResult {
-    guard let object = jsonObject(text) else { return .failed("Format du quota Copilot non reconnu.") }
+    guard let object = jsonObject(text) else { return .failed(L10n.tr("Format du quota Copilot non reconnu.", en: "Copilot quota format not recognized.")) }
     let sku = object["access_type_sku"] as? String ?? ""
     let plan = sku.contains("educational") ? "Student" : sku.contains("free") ? "Free" : planName(object["copilot_plan"])
     let snapshots = object["quota_snapshots"] as? [String: Any]
-    guard plan != nil || snapshots != nil else { return .failed("Format du quota Copilot non reconnu.") }
+    guard plan != nil || snapshots != nil else { return .failed(L10n.tr("Format du quota Copilot non reconnu.", en: "Copilot quota format not recognized.")) }
     let utcReset = Values.isoDate(object["quota_reset_date_utc"])
     let reset = utcReset ?? dayDate(object["quota_reset_date"])
     let zone = utcReset == nil ? nil : TimeZone(identifier: "UTC")  // un jour sans fuseau suit le Mac
-    let titles = ["premium_interactions": "Requêtes premium · mois", "chat": "Chat · mois",
-                  "completions": "Complétions · mois"]
+    let titles = ["premium_interactions": L10n.tr("Requêtes premium · mois", en: "Premium requests · month"),
+                  "chat": L10n.tr("Chat · mois", en: "Chat · month"),
+                  "completions": L10n.tr("Complétions · mois", en: "Completions · month")]
+    let month = L10n.tr("mois", en: "month")
     var limits: [Quota] = []
     for (id, value) in (snapshots ?? [:]).sorted(by: { $0.key > $1.key }) {  // premium en premier
         guard let quota = value as? [String: Any], quota["unlimited"] as? Bool != true,
               let total = Values.number(quota["entitlement"]), total > 0,
               let left = Values.number(quota["quota_remaining"]) ?? Values.number(quota["remaining"]) else { continue }
-        limits.append(Quota(id: id, title: titles[id] ?? "\(id) · mois", used: Values.clamp((total - left) / total * 100),
+        limits.append(Quota(id: id, title: titles[id] ?? "\(id) · \(month)", used: Values.clamp((total - left) / total * 100),
                             reset: reset, weekly: false, window: .month,
-                            period: titles[id] == nil ? quotaPeriod(in: id) ?? "mois" : "mois", detail: creditsLeft(used: total - left, of: total), timeZone: zone))
+                            period: titles[id] == nil ? quotaPeriod(in: id) ?? month : month, detail: creditsLeft(used: total - left, of: total), timeZone: zone))
     }
     return .available(Reading(plan: plan, limits: limits))
 }
@@ -380,13 +386,13 @@ private func probeKiro(_ session: Session) throws -> ProbeResult {
     // Avant 3.4, « /usage » n'est pas garanti comme commande locale : il pourrait partir comme message au modèle.
     let version = try session.run(["--version"])
     guard version.status == 0, atLeast(version.out, [3, 4, 0]) else {
-        return .failed("Mettez à jour Kiro CLI (3.4 ou plus récent) pour lire le quota.")
+        return .failed(L10n.tr("Mettez à jour Kiro CLI (3.4 ou plus récent) pour lire le quota.", en: "Update Kiro CLI (3.4 or newer) to read the quota."))
     }
     let identity = try session.run(["whoami", "--format", "json"])
     if let object = jsonObject(identity.out), object["account"] is NSNull { return .signedOut }
-    guard identity.status == 0 else { return .failed("Impossible de vérifier le compte Kiro.") }
+    guard identity.status == 0 else { return .failed(L10n.tr("Impossible de vérifier le compte Kiro.", en: "Unable to verify the Kiro account.")) }
     let output = try session.run(["chat", "--no-interactive", "--trust-tools=", "/usage"])
-    guard output.status == 0 else { return .failed("Quota Kiro momentanément indisponible.") }
+    guard output.status == 0 else { return .failed(L10n.tr("Quota Kiro momentanément indisponible.", en: "Kiro quota temporarily unavailable.")) }
     return kiroReading(output.out + "\n" + output.err)
 }
 
@@ -414,11 +420,11 @@ func kiroReading(_ text: String) -> ProbeResult {
                                 detail: creditsLeft(used: used, of: total), expiresIn: Int(found[3])))
         } else if let found = groups(line, #"^Credits \(([\d.]+) of ([\d.]+) covered in plan\)"#),
                   let used = Double(found[0]), let total = Double(found[1]), total > 0 {
-            limits.append(Quota(id: "plan", title: "Crédits · mois", used: Values.clamp(used / total * 100), reset: reset,
-                                weekly: false, window: .month, period: "mois", detail: creditsLeft(used: used, of: total)))
+            limits.append(Quota(id: "plan", title: L10n.tr("Crédits · mois", en: "Credits · month"), used: Values.clamp(used / total * 100), reset: reset,
+                                weekly: false, window: .month, period: L10n.tr("mois", en: "month"), detail: creditsLeft(used: used, of: total)))
         }
     }
-    if plan == nil, limits.isEmpty { return .failed("Format du quota Kiro non reconnu.") }
+    if plan == nil, limits.isEmpty { return .failed(L10n.tr("Format du quota Kiro non reconnu.", en: "Kiro quota format not recognized.")) }
     return .available(Reading(plan: plan, limits: limits))
 }
 
@@ -428,7 +434,7 @@ private func probeAntigravity(_ session: Session) throws -> ProbeResult {
     // La sous-commande `usage` (1.5.22) ne démarre aucune conversation.
     let version = try session.run(["--version"])
     guard version.status == 0, atLeast(version.out, [1, 5, 22]) else {
-        return .failed("Mettez à jour Antigravity CLI (1.5.22 ou plus récent) pour lire le quota.")
+        return .failed(L10n.tr("Mettez à jour Antigravity CLI (1.5.22 ou plus récent) pour lire le quota.", en: "Update Antigravity CLI (1.5.22 or newer) to read the quota."))
     }
     let output = try session.run(["usage"])
     if output.status == 0 { return antigravityReading(output.out) }
@@ -438,9 +444,9 @@ private func probeAntigravity(_ session: Session) throws -> ProbeResult {
         return .signedOut
     }
     if output.status == 2, text.contains("API key") || text.contains("API_KEY") {
-        return .available(Reading(plan: "Clé API", limits: []))
+        return .available(Reading(plan: L10n.tr("Clé API", en: "API key"), limits: []))
     }
-    return .failed("Quota Antigravity momentanément indisponible.")
+    return .failed(L10n.tr("Quota Antigravity momentanément indisponible.", en: "Antigravity quota temporarily unavailable."))
 }
 
 // Une ligne par fenêtre : « groupe ⇥ fenêtre Remaining ⇥ N % ⇥ date ISO ».
@@ -452,22 +458,25 @@ func antigravityReading(_ text: String) -> ProbeResult {
             .split(separator: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
         guard fields.count >= 3, fields[1].hasSuffix("Remaining"), fields[2].hasSuffix("%"),
               let left = Double(fields[2].dropLast().trimmingCharacters(in: .whitespaces)), left.isFinite else { continue }
-        let group = fields[0].replacingOccurrences(of: " models", with: "", options: .caseInsensitive)
-            .replacingOccurrences(of: " and ", with: " et ")
+        // Identifiant canonique (français, stable pour l’historique et la barre) ; le titre suit la langue choisie.
+        let englishGroup = fields[0].replacingOccurrences(of: " models", with: "", options: .caseInsensitive)
+        let group = englishGroup.replacingOccurrences(of: " and ", with: " et ")
+        let displayGroup = L10n.isFrench ? group : englishGroup
         let label = fields[1].dropLast("Remaining".count).trimmingCharacters(in: .whitespaces)
         let lower = label.lowercased()
         let weekly = lower.contains("week")
         let short = lower.contains("five") || lower.contains("5")
         let window = weekly ? "semaine" : short ? "5 heures" : label
+        let displayWindow = weekly ? L10n.tr("semaine", en: "week") : short ? L10n.tr("5 heures", en: "5 hours") : label
         let groupIndex = groups[group] ?? { let next = groups.count; groups[group] = next; return next }()
         let rank = short ? 0 : weekly ? 1 : 2
-        let quota = Quota(id: slug(group) + "." + slug(window), title: "\(group) · \(window)", used: Values.clamp(100 - left),
+        let quota = Quota(id: slug(group) + "." + slug(window), title: "\(displayGroup) · \(displayWindow)", used: Values.clamp(100 - left),
                           reset: fields.count > 3 ? Values.isoDate(fields[3]) : nil, weekly: weekly,
                           window: weekly ? .duration(7 * 86400) : short ? .duration(5 * 3600) : nil,
-                          period: weekly ? "sem." : short ? "5 h" : quotaPeriod(in: label))
+                          period: weekly ? L10n.tr("sem.", en: "wk") : short ? "5 h" : quotaPeriod(in: label))
         entries.append((groupIndex, rank, entries.count, quota))
     }
-    if entries.isEmpty { return .failed("Format du quota Antigravity non reconnu.") }
+    if entries.isEmpty { return .failed(L10n.tr("Format du quota Antigravity non reconnu.", en: "Antigravity quota format not recognized.")) }
     // Fenêtre courte (5 heures) avant la semaine dans chaque groupe, comme Claude et Codex.
     let limits = entries.sorted { ($0.group, $0.rank, $0.index) < ($1.group, $1.rank, $1.index) }.map(\.quota)
     return .available(Reading(plan: nil, limits: limits))
@@ -478,7 +487,7 @@ func antigravityReading(_ text: String) -> ProbeResult {
 // Le quota vient du serveur applicatif livré avec Vibe, par une session éphémère sans aucun tour.
 private func probeMistral(_ session: Session) throws -> ProbeResult {
     guard let server = vibeServer(near: session.executable) else {
-        return .failed("vibe-app-server introuvable à côté de Vibe. Mettez à jour Mistral Vibe.")
+        return .failed(L10n.tr("vibe-app-server introuvable à côté de Vibe. Mettez à jour Mistral Vibe.", en: "vibe-app-server not found next to Vibe. Update Mistral Vibe."))
     }
     let client = try session.start([], executable: server)
     defer { client.stop() }
@@ -488,7 +497,7 @@ private func probeMistral(_ session: Session) throws -> ProbeResult {
     if opened.error?["code"] as? String == "unauthorized" { return .signedOut }
     let state = try opened.result()["state"] as? [String: Any]
     guard let id = (state?["session"] as? [String: Any])?["id"] as? String else {
-        return .failed("Format de session Vibe non reconnu.")
+        return .failed(L10n.tr("Format de session Vibe non reconnu.", en: "Vibe session format not recognized."))
     }
     let reply = try client.call(3, "account/read", ["sessionId": id])
     if reply.error?["code"] as? String == "unauthorized" { return .signedOut }
@@ -504,7 +513,7 @@ private func vibeServer(near executable: URL) -> URL? {
 
 func mistralReading(_ result: [String: Any]) -> ProbeResult {
     guard let account = result["account"] as? [String: Any], let status = account["status"] as? String else {
-        return .failed("Format du compte Vibe non reconnu.")
+        return .failed(L10n.tr("Format du compte Vibe non reconnu.", en: "Vibe account format not recognized."))
     }
     let details = account["plan"] as? [String: Any]
     let plan = details?["title"] as? String ?? planName(details?["name"])
@@ -512,12 +521,13 @@ func mistralReading(_ result: [String: Any]) -> ProbeResult {
     case "missing_key", "unauthorized": return .signedOut
     case "ready": break
     case "unavailable" where plan != nil: break
-    default: return .failed("Compte Vibe momentanément indisponible.")
+    default: return .failed(L10n.tr("Compte Vibe momentanément indisponible.", en: "Vibe account temporarily unavailable."))
     }
     var limits: [Quota] = []
     if let budget = account["budget"] as? [String: Any], let used = Values.percent(budget["usagePercentage"]) {
         let reset = Values.isoDate(budget["resetAt"])
-        limits.append(Quota(id: "monthly", title: "Mois", used: used, reset: reset, weekly: false, window: .month, period: "mois",
+        limits.append(Quota(id: "monthly", title: L10n.tr("Mois", en: "Month"), used: used, reset: reset, weekly: false, window: .month,
+                            period: L10n.tr("mois", en: "month"),
                             timeZone: reset == nil ? nil : TimeZone(identifier: "UTC")))
     }
     return .available(Reading(plan: plan, limits: limits))
@@ -811,7 +821,8 @@ enum CommandRunner {
 
 /// « 859 / 1000 crédits restants » : ce que les clients comptent en crédits ou en requêtes, en plus du pourcentage.
 private func creditsLeft(used: Double, of total: Double) -> String {
-    "\(Int(max(0, total - used).rounded())) / \(Int(total.rounded())) crédits restants"
+    L10n.tr("\(Int(max(0, total - used).rounded())) / \(Int(total.rounded())) crédits restants",
+            en: "\(Int(max(0, total - used).rounded())) / \(Int(total.rounded())) credits left")
 }
 
 private func jsonObject(_ text: String) -> [String: Any]? {

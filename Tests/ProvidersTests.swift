@@ -46,6 +46,7 @@ struct ProvidersTests {
     }
 
     static func main() {
+        L10n.override = .fr
         defer {
             try? FileManager.default.removeItem(at: root)
             print("\(checks - failures)/\(checks) vérifications réussies")

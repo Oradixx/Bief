@@ -11,8 +11,8 @@ struct CustomProviderConfig: Codable, Identifiable, Equatable, Sendable {
         var id: String { rawValue }
         var name: String {
             switch self {
-            case .jsonFile: "Fichier JSON"
-            case .script: "Script exécutable"
+            case .jsonFile: L10n.tr("Fichier JSON", en: "JSON file")
+            case .script: L10n.tr("Script exécutable", en: "Executable script")
             }
         }
     }
@@ -27,55 +27,60 @@ struct CustomProviderConfig: Codable, Identifiable, Equatable, Sendable {
 enum CustomProviderParser {
     private static let maxBytes = 1 << 20  // 1 Mo
 
-    static let exampleJSON = """
+    static var exampleJSON: String {
+        let hours = L10n.tr("5 heures", en: "5 hours")
+        let requests = L10n.tr("Requêtes · jour", en: "Requests · day")
+        let value = L10n.tr("42 requêtes", en: "42 requests")
+        return """
     {
       "plan": "Pro",
       "limits": [
         {
           "id": "five_hour",
-          "title": "5 heures",
+          "title": "\(hours)",
           "used": 35,
           "reset": "2030-01-01T15:00:00Z",
           "window": "5h"
         },
         {
           "id": "requests",
-          "title": "Requêtes · jour",
-          "value": "42 requêtes",
+          "title": "\(requests)",
+          "value": "\(value)",
           "detail": "12 k tokens"
         }
       ]
     }
     """
+    }
 
     static func parse(_ data: Data, fallbackObservedAt: Date? = nil, source: String? = nil) -> ProbeResult {
         guard data.count <= maxBytes else {
-            return .failed("Réponse JSON trop volumineuse (> 1 Mo).")
+            return .failed(L10n.tr("Réponse JSON trop volumineuse (> 1 Mo).", en: "JSON response too large (> 1 MB)."))
         }
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            return .failed("Format JSON invalide (objet attendu).")
+            return .failed(L10n.tr("Format JSON invalide (objet attendu).", en: "Invalid JSON format (object expected)."))
         }
         if object["signedOut"] as? Bool == true { return .signedOut }
         let plan = (object["plan"] as? String).flatMap { trimmed($0) }
         let observedAt = Values.isoDate(object["observedAt"]) ?? fallbackObservedAt
         let readingSource = (object["source"] as? String).flatMap { trimmed($0) } ?? source
         guard let rawLimits = object["limits"] as? [[String: Any]] else {
-            return .failed("Champ « limits » manquant ou invalide.")
+            return .failed(L10n.tr("Champ « limits » manquant ou invalide.", en: "Missing or invalid “limits” field."))
         }
         var limits: [Quota] = []
         var seen = Set<String>()
         for item in rawLimits {
             guard let id = (item["id"] as? String).flatMap(trimmed),
                   let title = (item["title"] as? String).flatMap(trimmed) else {
-                return .failed("Chaque limite doit contenir « id » et « title ».")
+                return .failed(L10n.tr("Chaque limite doit contenir « id » et « title ».", en: "Each limit must contain “id” and “title”."))
             }
             guard seen.insert(id).inserted else {
-                return .failed("Identifiant de limite en double : \(id).")
+                return .failed(L10n.tr("Identifiant de limite en double : \(id).", en: "Duplicate limit identifier: \(id)."))
             }
             let used: Double?
             if let rawUsed = item["used"], !(rawUsed is NSNull) {
                 guard let percent = Values.percent(rawUsed) else {
-                    return .failed("Pourcentage « used » invalide pour \(title).")
+                    return .failed(L10n.tr("Pourcentage « used » invalide pour \(title).", en: "Invalid “used” percentage for \(title)."))
                 }
                 used = percent
             } else {
@@ -83,7 +88,7 @@ enum CustomProviderParser {
             }
             let value = (item["value"] as? String).flatMap(trimmed)
             if used == nil, value == nil {
-                return .failed("« \(title) » doit fournir « used » ou « value ».")
+                return .failed(L10n.tr("« \(title) » doit fournir « used » ou « value ».", en: "“\(title)” must provide “used” or “value”."))
             }
             let detail = (item["detail"] as? String).flatMap(trimmed)
             let reset = Values.isoDate(item["reset"])
@@ -124,14 +129,14 @@ enum CustomProviderParser {
 
     private static func defaultPeriod(for window: QuotaWindow?, weekly: Bool) -> String? {
         switch window {
-        case .month: return "mois"
+        case .month: return L10n.tr("mois", en: "month")
         case .duration(let seconds):
             if abs(seconds - 5 * 3600) < 1 { return "5 h" }
-            if abs(seconds - 86_400) < 1 { return "jour" }
-            if abs(seconds - 7 * 86_400) < 1 { return "sem." }
+            if abs(seconds - 86_400) < 1 { return L10n.tr("jour", en: "day") }
+            if abs(seconds - 7 * 86_400) < 1 { return L10n.tr("sem.", en: "wk") }
             return nil
         case nil:
-            return weekly ? "sem." : nil
+            return weekly ? L10n.tr("sem.", en: "wk") : nil
         }
     }
 
@@ -155,27 +160,27 @@ enum CustomProviderParser {
         case .jsonFile:
             let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
             if let size = attributes?[.size] as? NSNumber, size.intValue > maxBytes {
-                return .failed("Fichier JSON trop volumineux (> 1 Mo).")
+                return .failed(L10n.tr("Fichier JSON trop volumineux (> 1 Mo).", en: "JSON file too large (> 1 MB)."))
             }
             guard let data = try? Data(contentsOf: url) else {
-                return .failed("Impossible de lire le fichier \(url.lastPathComponent).")
+                return .failed(L10n.tr("Impossible de lire le fichier \(url.lastPathComponent).", en: "Unable to read file \(url.lastPathComponent)."))
             }
             let modified = attributes?[.modificationDate] as? Date
-            return parse(data, fallbackObservedAt: modified, source: "Fichier JSON")
+            return parse(data, fallbackObservedAt: modified, source: L10n.tr("Fichier JSON", en: "JSON file"))
         case .script:
             guard let output = CommandRunner.run(url, arguments: [], timeout: 15) else {
-                return .failed("\(config.name) n’a pas répondu à temps.")
+                return .failed(L10n.tr("\(config.name) n’a pas répondu à temps.", en: "\(config.name) did not respond in time."))
             }
             let data = Data(output.out.utf8)
             if output.status == 0 {
-                return parse(data, source: "Script local")
+                return parse(data, source: L10n.tr("Script local", en: "Local script"))
             }
             if case .signedOut = parse(data) { return .signedOut }
             let detail = output.err.trimmingCharacters(in: .whitespacesAndNewlines)
             if !detail.isEmpty {
                 return .failed(String(detail.prefix(120)))
             }
-            return .failed("\(config.name) a quitté avec le code \(output.status).")
+            return .failed(L10n.tr("\(config.name) a quitté avec le code \(output.status).", en: "\(config.name) exited with code \(output.status)."))
         }
     }
 }
@@ -228,7 +233,7 @@ final class CustomProviderStore: ObservableObject {
         let id = config.id.hasPrefix("custom.") ? config.id : makeID(for: name)
         let clean = CustomProviderConfig(
             id: id,
-            name: name.isEmpty ? "Personnalisé" : name,
+            name: name.isEmpty ? L10n.tr("Personnalisé", en: "Custom") : name,
             kind: config.kind,
             path: path,
             refreshInterval: max(60, config.refreshInterval)
@@ -250,7 +255,7 @@ final class CustomProviderStore: ObservableObject {
     nonisolated static func test(_ config: CustomProviderConfig) async -> ProbeResult {
         await Task.detached(priority: .userInitiated) {
             guard let url = CustomProviderParser.locate(config) else {
-                return .failed(config.kind == .jsonFile ? "Fichier introuvable ou illisible." : "Script introuvable ou non exécutable.")
+                return .failed(config.kind == .jsonFile ? L10n.tr("Fichier introuvable ou illisible.", en: "File not found or unreadable.") : L10n.tr("Script introuvable ou non exécutable.", en: "Script not found or not executable."))
             }
             return CustomProviderParser.probe(config, at: url)
         }.value
@@ -268,7 +273,10 @@ final class CustomProviderStore: ObservableObject {
                 name: config.name,
                 symbol: "terminal",
                 refreshInterval: config.refreshInterval,
-                unavailableStatus: config.kind == .jsonFile ? "Fichier introuvable" : "Script introuvable",
+                unavailableText: {
+                    config.kind == .jsonFile ? L10n.tr("Fichier introuvable", en: "File not found")
+                        : L10n.tr("Script introuvable", en: "Script not found")
+                },
                 locate: { CustomProviderParser.locate(config) },
                 probe: { CustomProviderParser.probe(config, at: $0) }
             )

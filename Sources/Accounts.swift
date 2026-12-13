@@ -20,7 +20,7 @@ enum RefreshCadence: String, CaseIterable, Identifiable {
         case .minutes15: "15 min"
         case .minutes30: "30 min"
         case .hour1: "1 h"
-        case .manual: "Manuel"
+        case .manual: L10n.tr("Manuel", en: "Manual")
         }
     }
 
@@ -43,8 +43,8 @@ enum CardOrderMode: String, CaseIterable, Identifiable {
 
     var name: String {
         switch self {
-        case .custom: "Ordre personnalisé"
-        case .highestUsage: "Limites les plus élevées"
+        case .custom: L10n.tr("Ordre personnalisé", en: "Custom order")
+        case .highestUsage: L10n.tr("Limites les plus élevées", en: "Highest limits")
         }
     }
 }
@@ -250,11 +250,13 @@ final class Accounts: ObservableObject {
     func choosePath(for p: Provider) {
         guard p.builtin != nil else { return }
         let picker = NSOpenPanel()
-        picker.message = "Choisis l’exécutable \(p.executableName) installé sur ton Mac."
+        picker.message = L10n.tr("Choisis l’exécutable \(p.executableName) installé sur ton Mac.",
+                                 en: "Choose the \(p.executableName) executable installed on your Mac.")
         guard picker.runModal() == .OK, let url = picker.url else { return }
         guard url.lastPathComponent == p.executableName, FileManager.default.isExecutableFile(atPath: url.path),
               !url.hasDirectoryPath else {
-            actionError = "Sélectionne le fichier exécutable \(p.executableName)."
+            actionError = L10n.tr("Sélectionne le fichier exécutable \(p.executableName).",
+                                  en: "Select the \(p.executableName) executable file.")
             return
         }
         paths[p.rawValue] = url.path
@@ -365,7 +367,7 @@ final class Accounts: ObservableObject {
         requests[p] = nil
         lastAttempt[p] = now
         lastClientAttempt[p] = now
-        states[p] = .failed("\(p.name) n’a pas répondu à temps.")
+        states[p] = .failed(L10n.tr("\(p.name) n’a pas répondu à temps.", en: "\(p.name) did not respond in time."))
         return true
     }
 
@@ -378,7 +380,7 @@ final class Accounts: ObservableObject {
         lastAttempt[p] = now
         if official { lastClientAttempt[p] = now }
         guard let executable = clients[p] else {
-            states[p] = .failed(p.builtin == nil ? p.unavailableStatus : "Client introuvable. Vérifie son installation.")
+            states[p] = .failed(p.builtin == nil ? p.unavailableStatus : L10n.tr("Client introuvable. Vérifie son installation.", en: "Client not found. Check its installation."))
             return
         }
         let request = UUID()
@@ -425,31 +427,34 @@ final class Accounts: ObservableObject {
     /// Âge du plus ancien relevé parmi ces cartes ; `old` au-delà du seuil de la cadence. `nil` : aucune carte.
     func readingAge(of providers: [Provider], now: Date) -> (text: String, old: Bool)? {
         if providers.contains(where: { if case .loading = states[$0] { true } else { false } }) {
-            return ("Actualisation…", false)
+            return (L10n.tr("Actualisation…", en: "Refreshing…"), false)
         }
         guard !providers.isEmpty else { return nil }
         let dated = providers.compactMap { p in readings[p].map { (provider: p, date: $0.date) } }
-        guard let oldest = dated.map(\.date).min() else { return ("Aucun relevé", false) }
+        guard let oldest = dated.map(\.date).min() else { return (L10n.tr("Aucun relevé", en: "No reading"), false) }
         let age = now.timeIntervalSince(oldest)
         let old = dated.contains { isStale($0.provider, date: $0.date, now: now) }
-        return ("Relevé " + Self.age(age), old)
+        return (L10n.tr("Relevé ", en: "Read ") + Self.age(age), old)
     }
 
     nonisolated static func age(_ seconds: TimeInterval) -> String {
         let minutes = Int(max(0, seconds) / 60)
-        if minutes < 1 { return "à l’instant" }
-        if minutes < 60 { return "il y a \(minutes) min" }
-        if minutes < 48 * 60 { return "il y a \(minutes / 60) h \(String(format: "%02d", minutes % 60))" }
-        return "il y a \(minutes / 1440) j"
+        if minutes < 1 { return L10n.tr("à l’instant", en: "just now") }
+        if minutes < 60 { return L10n.tr("il y a \(minutes) min", en: "\(minutes) min ago") }
+        if minutes < 48 * 60 {
+            let hours = minutes / 60, rest = String(format: "%02d", minutes % 60)
+            return L10n.tr("il y a \(hours) h \(rest)", en: "\(hours) h \(rest) min ago")
+        }
+        return L10n.tr("il y a \(minutes / 1440) j", en: "\(minutes / 1440) d ago")
     }
 
     func status(_ p: Provider) -> String {
         guard let client = clients[p] else { return p.unavailableStatus }
         switch states[p] ?? .idle {
-        case .idle: return p.builtin == nil || !p.isClient(client) ? "Source détectée" : "Client détecté"
-        case .loading: return "Lecture du quota…"
-        case .ready: return readings[p]?.value.plan ?? "Session reconnue"
-        case .signedOut: return "Connexion requise"
+        case .idle: return p.builtin == nil || !p.isClient(client) ? L10n.tr("Source détectée", en: "Source detected") : L10n.tr("Client détecté", en: "Client detected")
+        case .loading: return L10n.tr("Lecture du quota…", en: "Reading quota…")
+        case .ready: return readings[p]?.value.plan ?? L10n.tr("Session reconnue", en: "Session recognized")
+        case .signedOut: return L10n.tr("Connexion requise", en: "Sign-in required")
         case .failed(let message): return message
         }
     }
@@ -494,7 +499,7 @@ final class Accounts: ObservableObject {
         }
         let options = BarMetrics.modes + limits
         return options + barMetrics.filter { id in !options.contains { $0.id == id } }
-            .map { (id: $0, name: "\($0) (absente)") }
+            .map { (id: $0, name: L10n.tr("\($0) (absente)", en: "\($0) (missing)")) }
     }
 
     func returnedFromLogin() {
@@ -519,7 +524,8 @@ final class Accounts: ObservableObject {
         guard let client = clients[p], p.isClient(client), let command = p.loginCommand.first else { return }
         let login = command == client.lastPathComponent ? client : client.deletingLastPathComponent().appendingPathComponent(command)
         guard FileManager.default.isExecutableFile(atPath: login.path) else {
-            actionError = "Le client de connexion \(command) est introuvable à côté de \(client.lastPathComponent)."
+            actionError = L10n.tr("Le client de connexion \(command) est introuvable à côté de \(client.lastPathComponent).",
+                                  en: "The sign-in client \(command) was not found next to \(client.lastPathComponent).")
             return
         }
         do {
@@ -535,7 +541,7 @@ final class Accounts: ObservableObject {
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
             guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
                 try? FileManager.default.removeItem(at: script)
-                actionError = "Terminal est introuvable."
+                actionError = L10n.tr("Terminal est introuvable.", en: "Terminal not found.")
                 return
             }
             awaitingLogin.insert(p)

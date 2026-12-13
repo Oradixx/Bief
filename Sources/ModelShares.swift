@@ -527,7 +527,7 @@ enum ShareFormat {
 
     static func percent(_ value: Int, of total: Int) -> String {
         let percent = Double(value) / Double(max(total, 1)) * 100
-        return percent > 0 && percent < 1 ? "< 1 %" : "\(Int(percent.rounded())) %"
+        return percent > 0 && percent < 1 ? L10n.lessThanOnePercent() : L10n.percent(Int(percent.rounded()))
     }
 
     /// Distribue les points restant après la troncature aux plus grands restes. À égalité, la première part l’emporte.
@@ -547,12 +547,15 @@ enum ShareFormat {
 
     /// Sans décimales à partir de 10 $, au centime ou plus fin en dessous.
     static func dollars(_ value: Double) -> String {
-        if value == 0 { return "0 $" }
+        if value == 0 { return L10n.isFrench ? "0 $" : "$0" }
         let digits = value >= 10 ? 0 : value < 0.1 ? 4 : 2
-        return value.formatted(.number.precision(.fractionLength(digits)).locale(Values.french)) + " $"
+        let number = value.formatted(.number.precision(.fractionLength(digits)).locale(Values.locale))
+        return L10n.isFrench ? number + " $" : "$" + number
     }
 
-    static func days(_ count: Int) -> String { "\(count) jour\(count > 1 ? "s" : "")" }
+    static func days(_ count: Int) -> String {
+        L10n.tr("\(count) jour\(count > 1 ? "s" : "")", en: "\(count) day\(count > 1 ? "s" : "")")
+    }
 }
 
 /// Calcule la répartition à la demande, hors du fil principal. Réglages : « showPie » (carte affichée, non par défaut) et
@@ -625,8 +628,8 @@ struct SharesCard: View {
         let shares = model.shares.flatMap { $0.days == model.days ? $0 : nil }
         Card(compact: compact) {
             Group {
-                let title = "Répartition · \(ShareFormat.days(model.days))"
-                let picker = CapsulePicker(options: ModelShares.choices.map { (value: $0, label: "\($0) j") }, selection: $model.days)
+                let title = L10n.tr("Répartition · \(ShareFormat.days(model.days))", en: "Breakdown · \(ShareFormat.days(model.days))")
+                let picker = CapsulePicker(options: ModelShares.choices.map { (value: $0, label: L10n.tr("\($0) j", en: "\($0) d")) }, selection: $model.days)
                 if compact {
                     CardHeader(title: title) { PanelSymbol(name: "chart.pie") } trailing: { picker }
                 } else {
@@ -637,33 +640,35 @@ struct SharesCard: View {
                     }
                 }
             }
-            .help("Tokens hors lectures de cache, d’après les journaux de ce Mac : "
+            .help(L10n.tr("Tokens hors lectures de cache, d’après les journaux de ce Mac : ", en: "Tokens excluding cache reads, from this Mac’s logs: ")
                   + (["Claude Code", "Codex", "Mistral Vibe"] + SharesModel.effectiveTokenSources.map(\.name)).joined(separator: ", ")
                   + ".")
             if let shares, !shares.list.isEmpty {
                 Pie(shares: shares)
             } else {
-                Text(shares == nil ? "Calcul en cours…" : "Aucun token compté sur \(ShareFormat.days(model.days))")
+                Text(shares == nil ? L10n.tr("Calcul en cours…", en: "Calculating…")
+                        : L10n.tr("Aucun token compté sur \(ShareFormat.days(model.days))", en: "No tokens counted over \(ShareFormat.days(model.days))"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let shares {
                 let unreadable = shares.sources(with: .unreadable)
                 let approximate = shares.sources(with: .approximate)
                 if !unreadable.isEmpty {
-                    Text("Total partiel : " + unreadable.joined(separator: ", ") + " illisible" + (unreadable.count == 1 ? "" : "s"))
+                    Text(L10n.tr("Total partiel : " + unreadable.joined(separator: ", ") + " illisible" + (unreadable.count == 1 ? "" : "s"),
+                                 en: "Partial total: " + unreadable.joined(separator: ", ") + " unreadable"))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 if !approximate.isEmpty {
-                    Text("Total approché : " + approximate.joined(separator: ", "))
+                    Text(L10n.tr("Total approché : ", en: "Approximate total: ") + approximate.joined(separator: ", "))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
             if let shares, Self.showsCost(shares, shared: shared) {
-                Text("Claude au prix de l’API : ≈ \(ShareFormat.dollars(shares.claudeCost))")
+                Text(L10n.tr("Claude au prix de l’API : ≈ \(ShareFormat.dollars(shares.claudeCost))", en: "Claude at API prices: ≈ \(ShareFormat.dollars(shares.claudeCost))"))
                     .font(.caption).monospacedDigit()
-                    .help("Estimation au prix public du \(ClaudePrices.date), lectures de cache comprises. Un abonnement ne "
-                          + "facture pas ces montants."
-                          + (shares.unpriced.isEmpty ? "" : "\nSans prix connu : " + shares.unpriced.joined(separator: ", ")))
+                    .help(L10n.tr("Estimation au prix public du \(ClaudePrices.date), lectures de cache comprises. Un abonnement ne facture pas ces montants.",
+                                  en: "Estimate at the public price of \(ClaudePrices.date), cache reads included. A subscription does not bill these amounts.")
+                          + (shares.unpriced.isEmpty ? "" : L10n.tr("\nSans prix connu : ", en: "\nNo known price: ") + shares.unpriced.joined(separator: ", ")))
             }
         }
     }
@@ -679,7 +684,7 @@ private struct Pie: View {
         let rest = TokenMath.sum(list.dropFirst(top.count).map(\.tokens))
         let slices = top.enumerated().map {
             (name: ShareFormat.name($1), tokens: $1.tokens, color: ShareFormat.color($1, rank: $0))
-        } + (rest > 0 ? [(name: "Autres (\(list.count - top.count))", tokens: rest, color: Color.secondary.opacity(0.5))] : [])
+        } + (rest > 0 ? [(name: L10n.tr("Autres (\(list.count - top.count))", en: "Others (\(list.count - top.count))"), tokens: rest, color: Color.secondary.opacity(0.5))] : [])
         let percentages = ShareFormat.apportionedPercentages(slices.map(\.tokens))
         let starts = slices.indices.map { i in Double(TokenMath.sum(slices[..<i].map(\.tokens))) / Double(max(total, 1)) }
         HStack(spacing: 14) {
@@ -687,7 +692,7 @@ private struct Pie: View {
                 ForEach(slices.indices, id: \.self) { i in
                     let end = i + 1 < slices.count ? starts[i + 1] : 1
                     Ring(start: starts[i], end: slices.count > 1 ? max(starts[i], end - 0.004) : end).fill(slices[i].color)
-                        .help("\(slices[i].name) : \(Values.tokens(slices[i].tokens)) tokens")
+                        .help(L10n.tr("\(slices[i].name) : \(Values.tokens(slices[i].tokens)) tokens", en: "\(slices[i].name): \(Values.tokens(slices[i].tokens)) tokens"))
                         .accessibilityHidden(true)
                 }
                 VStack(spacing: 0) {
@@ -695,7 +700,7 @@ private struct Pie: View {
                     Text("tokens").font(.caption2).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Total : \(Values.tokens(total)) tokens")
+                .accessibilityLabel(L10n.tr("Total : \(Values.tokens(total)) tokens", en: "Total: \(Values.tokens(total)) tokens"))
             }
             .frame(width: 86, height: 86)
             VStack(alignment: .leading, spacing: 3) {
@@ -707,7 +712,7 @@ private struct Pie: View {
                         Text(ShareFormat.percent(percentages[i], of: 100)).monospacedDigit().foregroundStyle(.secondary)
                     }
                     .font(.caption)
-                    .help("\(slices[i].name) : \(Values.tokens(slices[i].tokens)) tokens")
+                    .help(L10n.tr("\(slices[i].name) : \(Values.tokens(slices[i].tokens)) tokens", en: "\(slices[i].name): \(Values.tokens(slices[i].tokens)) tokens"))
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("\(slices[i].name), \(ShareFormat.percent(percentages[i], of: 100)), \(Values.tokens(slices[i].tokens)) tokens")
                 }

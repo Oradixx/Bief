@@ -30,6 +30,7 @@ final class Bief: NSObject, NSApplicationDelegate {
         let scale: CGFloat
         let title: String
         let extensionVersion: UInt64
+        let language: ResolvedLanguage
     }
 
     private var preparedPanelLimit: CGFloat?
@@ -75,7 +76,10 @@ final class Bief: NSObject, NSApplicationDelegate {
         if let screen = item.button?.window?.screen { preparePanel(for: screen) }
         observer = accounts.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.scheduleIconUpdate() }
         styleObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
-            .receive(on: RunLoop.main).sink { [weak self] _ in self?.scheduleIconUpdate() }
+            .receive(on: RunLoop.main).sink { [weak self] _ in
+                self?.updateSettingsTitle()
+                self?.scheduleIconUpdate()
+            }
         extensionObserver = NotificationCenter.default.publisher(for: ExtensionSlots.barNeedsUpdate)
             .receive(on: RunLoop.main).sink { [weak self] _ in
                 self?.barExtensionVersion &+= 1
@@ -123,7 +127,8 @@ final class Bief: NSObject, NSApplicationDelegate {
         if !gauges.isEmpty {
             title = gauges.map(\.summary).joined(separator: "\n")
         } else {
-            title = accounts.primary.map { "\($0.name) · \(accounts.status($0))" } ?? "Configurer les fournisseurs"
+            title = accounts.primary.map { "\($0.name) · \(accounts.status($0))" }
+                ?? L10n.tr("Configurer les fournisseurs", en: "Configure providers")
         }
         if let description = accessory?.description { title += " · \(description)" }
         let scale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
@@ -131,7 +136,7 @@ final class Bief: NSObject, NSApplicationDelegate {
             style: style, gauges: gauges, fallback: fallback,
             hasAccessory: accessory != nil, accessoryDescription: accessory?.description,
             accessoryLeading: accessory?.leading, scale: scale, title: title,
-            extensionVersion: barExtensionVersion
+            extensionVersion: barExtensionVersion, language: L10n.current
         )
         guard signature != lastBarSignature else { return }
         lastBarSignature = signature
@@ -208,7 +213,6 @@ final class Bief: NSObject, NSApplicationDelegate {
                 self?.window?.close()
             })
             let w = NSWindow(contentViewController: NSHostingController(rootView: content))
-            w.title = "Réglages · \(AppIdentity.name)"
             w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             w.setContentSize(NSSize(width: 760, height: 540))
             w.contentMinSize = NSSize(width: 710, height: 450)
@@ -216,8 +220,13 @@ final class Bief: NSObject, NSApplicationDelegate {
             w.center()
             window = w
         }
+        updateSettingsTitle()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func updateSettingsTitle() {
+        window?.title = "\(L10n.tr("Réglages", en: "Settings")) · \(AppIdentity.name)"
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

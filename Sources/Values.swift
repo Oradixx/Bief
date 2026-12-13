@@ -2,6 +2,7 @@ import Foundation
 
 enum Values {
     static let french = Locale(identifier: "fr_FR")
+    static var locale: Locale { L10n.locale }
     private static let iso = ISO8601DateFormatter()
     private static let preciseISO: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
@@ -10,7 +11,7 @@ enum Values {
     }()
 
     static func dayAndMonth(_ date: Date) -> String {
-        date.formatted(.dateTime.day().month(.abbreviated).locale(french))
+        date.formatted(.dateTime.day().month(.abbreviated).locale(locale))
     }
 
     static func timestamp(_ text: String) -> Date? {
@@ -33,7 +34,10 @@ enum Values {
     }
 
     static func tokens(_ count: Int) -> String {
-        if count >= 1_000_000 { return String(format: "%.1f M", Double(count) / 1e6).replacingOccurrences(of: ".", with: ",") }
+        if count >= 1_000_000 {
+            let text = String(format: "%.1f M", Double(count) / 1e6)
+            return L10n.isFrench ? text.replacingOccurrences(of: ".", with: ",") : text
+        }
         return count >= 1000 ? "\(count / 1000) k" : "\(count)"
     }
 }

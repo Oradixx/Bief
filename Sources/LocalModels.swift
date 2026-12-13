@@ -256,6 +256,7 @@ final class LocalModelsStore: ObservableObject {
 // MARK: - Carte du panneau
 
 struct LocalModelsCard: View {
+    @ObservedObject private var languageStore = LanguageStore.shared
     @ObservedObject var model: LocalModelsStore
     let mac: MacStatus
     var compact = false
@@ -265,27 +266,27 @@ struct LocalModelsCard: View {
         Card(compact: compact) {
             if model.allOffline && !model.expanded {
                 Button { model.expanded = true } label: {
-                    header(title: compact ? "Modèles locaux" : "Modèles locaux · arrêtés",
-                           badge: compact ? "Arrêtés" : nil,
-                           help: "Serveurs locaux arrêtés. Cliquer pour les afficher.") {
+                    header(title: compact ? L10n.tr("Modèles locaux", en: "Local Models") : L10n.tr("Modèles locaux · arrêtés", en: "Local Models · offline"),
+                           badge: compact ? L10n.tr("Arrêtés", en: "Offline") : nil,
+                           help: L10n.tr("Serveurs locaux arrêtés. Cliquer pour les afficher.", en: "Local servers are offline. Click to show them.")) {
                         Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityValue("Replié")
+                .accessibilityValue(L10n.tr("Replié", en: "Collapsed"))
             } else {
                 if model.allOffline {
                     Button { model.expanded = false } label: {
-                        header(title: "Modèles locaux", help: "Serveurs locaux configurés") {
+                        header(title: L10n.tr("Modèles locaux", en: "Local Models"), help: L10n.tr("Serveurs locaux configurés", en: "Configured local servers")) {
                             Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                                 .accessibilityHidden(true)
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityValue("Déplié")
+                    .accessibilityValue(L10n.tr("Déplié", en: "Expanded"))
                 } else {
-                    header(title: "Modèles locaux", help: "Serveurs locaux configurés") { EmptyView() }
+                    header(title: L10n.tr("Modèles locaux", en: "Local Models"), help: L10n.tr("Serveurs locaux configurés", en: "Configured local servers")) { EmptyView() }
                 }
                 ForEach(model.enabledServers) { server in
                     serverRow(server)
@@ -315,7 +316,7 @@ struct LocalModelsCard: View {
             .help(help)
             if showMacStatus, let warning = MacStatus.thermalWarning(mac.thermal) {
                 Label(warning.text, systemImage: "thermometer.medium").font(.caption2).foregroundStyle(warning.color)
-                    .help("État thermique de macOS : le Mac ralentit.")
+                    .help(L10n.tr("État thermique de macOS : le Mac ralentit.", en: "macOS thermal state: the Mac is slowing down."))
             }
         }
         .contentShape(Rectangle())
@@ -324,17 +325,19 @@ struct LocalModelsCard: View {
     @ViewBuilder private var freeMemory: some View {
         if showMacStatus {
             let pressure = MacStatus.pressureLabel(mac.pressure)
+            let free = MacStatus.gigabytes(mac.free)
             HStack(spacing: 3) {
                 if pressure != nil {
                     Image(systemName: "exclamationmark.triangle").font(.caption2).accessibilityHidden(true)
                 }
-                Text("\(MacStatus.gigabytes(mac.free)) libres").font(.caption2.monospacedDigit()).fixedSize()
+                Text(L10n.tr("\(free) libres", en: "\(free) free")).font(.caption2.monospacedDigit()).fixedSize()
             }
             .foregroundStyle(MacStatus.pressureColor(mac.pressure))
-            .help("Mémoire libre selon macOS. Orange ou rouge : pression mémoire élevée ou critique.")
+            .help(L10n.tr("Mémoire libre selon macOS. Orange ou rouge : pression mémoire élevée ou critique.", en: "Free memory reported by macOS. Orange or red indicates high or critical memory pressure."))
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(pressure.map { "\(MacStatus.gigabytes(mac.free)) de mémoire libre, pression \($0)" }
-                                ?? "\(MacStatus.gigabytes(mac.free)) de mémoire libre")
+            .accessibilityLabel(pressure.map {
+                L10n.tr("\(free) de mémoire libre, pression \($0)", en: "\(free) of free memory, \($0) pressure")
+            } ?? L10n.tr("\(free) de mémoire libre", en: "\(free) of free memory"))
         }
     }
 
@@ -358,14 +361,16 @@ struct LocalModelsCard: View {
                         if let bytes = item.memoryBytes {
                             Text("≈ \(MacStatus.gigabytes(bytes))").monospacedDigit()
                         } else if item.state == .loading {
-                            Text("chargement…")
+                            Text(L10n.tr("chargement…", en: "loading…"))
                         }
                     }
                     .font(.caption2).foregroundStyle(.secondary).padding(.leading, 13)
                     .accessibilityElement(children: .combine)
                 }
                 if items.count > 3 {
-                    Text("+ \(items.count - 3) autre\(items.count - 3 > 1 ? "s" : "")")
+                    let remaining = items.count - 3
+                    let suffix = remaining > 1 ? "s" : ""
+                    Text(L10n.tr("+ \(remaining) autre\(suffix)", en: "+ \(remaining) more"))
                         .font(.caption2).foregroundStyle(.secondary).padding(.leading, 13)
                 }
             }
@@ -375,14 +380,14 @@ struct LocalModelsCard: View {
 
     private func statusBadge(_ status: LocalServerStatus) -> (String, Color) {
         switch status {
-        case .unknown: return ("Vérification…", .secondary)
-        case .offline: return ("Arrêté", .secondary)
-        case .idle: return ("En veille", .blue)
-        case .invalidURL: return ("URL invalide", .red)
+        case .unknown: return (L10n.tr("Vérification…", en: "Checking…"), .secondary)
+        case .offline: return (L10n.tr("Arrêté", en: "Offline"), .secondary)
+        case .idle: return (L10n.tr("En veille", en: "Idle"), .blue)
+        case .invalidURL: return (L10n.tr("URL invalide", en: "Invalid URL"), .red)
         case .active(let items):
-            if items.contains(where: { $0.state == .loading }) { return ("Chargement…", .orange) }
-            if items.contains(where: { $0.state == .loaded }) { return ("Actif", .green) }
-            return ("Prêt", .green)
+            if items.contains(where: { $0.state == .loading }) { return (L10n.tr("Chargement…", en: "Loading…"), .orange) }
+            if items.contains(where: { $0.state == .loaded }) { return (L10n.tr("Actif", en: "Active"), .green) }
+            return (L10n.tr("Prêt", en: "Ready"), .green)
         }
     }
 }
@@ -393,9 +398,9 @@ struct LocalModelsCard: View {
 private final class LocalServerDraft: ObservableObject {
     @Published var name = ""
     @Published var baseURL = ""
-    @Published var error: String?
+    @Published var invalidServer = false
     @Published var testingID: UUID?
-    @Published var testNotes: [UUID: (text: String, color: Color)] = [:]
+    @Published var testStatuses: [UUID: LocalServerStatus] = [:]
 
     var canAdd: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -405,12 +410,16 @@ private final class LocalServerDraft: ObservableObject {
 
 struct LocalModelsSettings: View {
     @ObservedObject var store: LocalModelsStore
+    @ObservedObject private var languageStore = LanguageStore.shared
     @StateObject private var draft = LocalServerDraft()
 
     var body: some View {
-        Text("Ajoute des serveurs locaux compatibles OpenAI (`/v1/models`) ou Ollama (`/api/ps`) pour suivre leur état et la mémoire du Mac dans Essentiel.")
+        Text(LocalizedStringKey(L10n.tr(
+            "Ajoute des serveurs locaux compatibles OpenAI (`/v1/models`) ou Ollama (`/api/ps`) pour suivre leur état et la mémoire du Mac dans Essentiel.",
+            en: "Add local servers compatible with OpenAI (`/v1/models`) or Ollama (`/api/ps`) to see their status and Mac memory in Essential."
+        )))
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        Text("Ajouts rapides").font(.headline)
+        Text(L10n.tr("Ajouts rapides", en: "Quick setup")).font(.headline)
         HStack(spacing: 8) {
             ForEach(LocalServerConfig.presets, id: \.baseURL) { preset in
                 let targetURL = LocalServerProbe.normalizedBaseURL(preset.baseURL)?.absoluteString ?? preset.baseURL
@@ -425,32 +434,34 @@ struct LocalModelsSettings: View {
                 .disabled(alreadyAdded)
             }
         }
-        Text("Serveur personnalisé").font(.headline)
+        Text(L10n.tr("Serveur personnalisé", en: "Custom server")).font(.headline)
         Card {
             HStack(spacing: 8) {
-                TextField("Nom", text: $draft.name).textFieldStyle(.roundedBorder).frame(width: 140)
-                    .accessibilityLabel("Nom du serveur")
+                TextField(L10n.tr("Nom", en: "Name"), text: $draft.name).textFieldStyle(.roundedBorder).frame(width: 140)
+                    .accessibilityLabel(L10n.tr("Nom du serveur", en: "Server name"))
                 TextField("http://127.0.0.1:8080", text: $draft.baseURL).textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Adresse HTTP du serveur local")
-                Button("Ajouter") {
+                    .accessibilityLabel(L10n.tr("Adresse HTTP du serveur local", en: "Local server HTTP address"))
+                Button(L10n.tr("Ajouter", en: "Add")) {
                     if store.add(name: draft.name, baseURL: draft.baseURL) {
                         draft.name = ""
                         draft.baseURL = ""
-                        draft.error = nil
+                        draft.invalidServer = false
                     } else {
-                        draft.error = "Saisis un nom et une adresse HTTP locale valide."
+                        draft.invalidServer = true
                     }
                 }
                 .disabled(!draft.canAdd)
             }
-            if let error = draft.error {
-                Text(error).font(.caption).foregroundStyle(.red)
+            if draft.invalidServer {
+                Text(L10n.tr("Saisis un nom et une adresse HTTP locale valide.",
+                             en: "Enter a name and a valid local HTTP address."))
+                    .font(.caption).foregroundStyle(.red)
             }
         }
-        Text("Serveurs configurés").font(.headline)
+        Text(L10n.tr("Serveurs configurés", en: "Configured servers")).font(.headline)
         Card {
             if store.servers.isEmpty {
-                Text("Aucun serveur local configuré.").foregroundStyle(.secondary)
+                Text(L10n.tr("Aucun serveur local configuré.", en: "No local servers configured.")).foregroundStyle(.secondary)
             } else {
                 ForEach(store.servers) { server in
                     HStack(spacing: 8) {
@@ -463,20 +474,21 @@ struct LocalModelsSettings: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .toggleStyle(.switch).controlSize(.small)
-                        if let note = draft.testNotes[server.id] {
-                            Text(note.text).font(.caption).foregroundStyle(note.color)
+                        if let status = draft.testStatuses[server.id] {
+                            let (label, color) = note(for: status)
+                            Text(label).font(.caption).foregroundStyle(color)
                         }
-                        Button(draft.testingID == server.id ? "Test…" : "Tester") {
+                        Button(draft.testingID == server.id ? L10n.tr("Test…", en: "Testing…") : L10n.tr("Tester", en: "Test")) {
                             draft.testingID = server.id
                             Task {
                                 let status = await store.test(server)
                                 draft.testingID = nil
-                                draft.testNotes[server.id] = note(for: status)
+                                draft.testStatuses[server.id] = status
                             }
                         }
                         .disabled(draft.testingID != nil)
                         Button {
-                            draft.testNotes[server.id] = nil
+                            draft.testStatuses[server.id] = nil
                             store.remove(server.id)
                         } label: {
                             Image(systemName: "trash")
@@ -484,7 +496,7 @@ struct LocalModelsSettings: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel("Supprimer \(server.name)")
+                        .accessibilityLabel(L10n.tr("Supprimer \(server.name)", en: "Remove \(server.name)"))
                     }
                 }
             }
@@ -493,11 +505,13 @@ struct LocalModelsSettings: View {
 
     private func note(for status: LocalServerStatus) -> (String, Color) {
         switch status {
-        case .active(let items): ("Actif · \(items.count) modèle\(items.count > 1 ? "s" : "")", .green)
-        case .idle: ("En veille", .blue)
-        case .offline: ("Arrêté", .secondary)
-        case .invalidURL: ("URL invalide", .red)
-        case .unknown: ("Inconnu", .secondary)
+        case .active(let items):
+            let suffix = items.count > 1 ? "s" : ""
+            return (L10n.tr("Actif · \(items.count) modèle\(suffix)", en: "Active · \(items.count) model\(suffix)"), .green)
+        case .idle: return (L10n.tr("En veille", en: "Idle"), .blue)
+        case .offline: return (L10n.tr("Arrêté", en: "Offline"), .secondary)
+        case .invalidURL: return (L10n.tr("URL invalide", en: "Invalid URL"), .red)
+        case .unknown: return (L10n.tr("Inconnu", en: "Unknown"), .secondary)
         }
     }
 }

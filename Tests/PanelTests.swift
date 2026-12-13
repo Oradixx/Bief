@@ -25,6 +25,7 @@ enum PanelTests {
     }
 
     static func main() async throws {
+        L10n.override = .fr
         let all: [Provider] = [.claude, .codex, .kiro]
         func split(_ primary: Provider?, _ checked: Set<String>?) -> [[Provider]] {
             let result = Essentials.split(followed: all, primary: primary, checked: checked)

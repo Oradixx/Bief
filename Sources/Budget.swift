@@ -28,23 +28,23 @@ enum Budget {
     }
 
     static func price(_ amount: Double, _ currency: String) -> String {
-        amount.formatted(.currency(code: currency).locale(Values.french)
+        amount.formatted(.currency(code: currency).locale(Values.locale)
             .precision(.fractionLength(amount.rounded() == amount ? 0 : 2)))
     }
 
-    static func number(_ amount: Double) -> String { amount.formatted(.number.locale(Values.french).grouping(.never)) }
+    static func number(_ amount: Double) -> String { amount.formatted(.number.locale(Values.locale).grouping(.never)) }
 
     static func date(_ date: Date) -> String {
-        date.formatted(.dateTime.day().month(.abbreviated).year().locale(Values.french))
+        date.formatted(.dateTime.day().month(.abbreviated).year().locale(Values.locale))
     }
 
     /// Total mensuel confirmé, une somme par devise : aucune conversion.
     static func total(_ payments: [UsageJournal.Payment]) -> String {
-        guard !payments.isEmpty else { return "À configurer" }
+        guard !payments.isEmpty else { return L10n.tr("À configurer", en: "To configure") }
         let groups = Dictionary(grouping: payments.filter { $0.amount > 0 }, by: \.currency)
-        guard !groups.isEmpty else { return "Gratuit" }
+        guard !groups.isEmpty else { return L10n.tr("Gratuit", en: "Free") }
         return groups.keys.sorted().map { currency in
-            price(groups[currency]!.reduce(0) { $0 + $1.monthly }, currency) + "/mois"
+            price(groups[currency]!.reduce(0) { $0 + $1.monthly }, currency) + L10n.tr("/mois", en: "/mo")
         }.joined(separator: " · ")
     }
 
@@ -97,9 +97,9 @@ enum Budget {
         guard let base = paid?.monthly ?? (free ? 0 : nil),
               base == 0 || price == 0 || currency == paid?.currency else { return nil }
         let difference = price - base
-        if abs(difference) < 0.005 { return "Sans surcoût mensuel" }
+        if abs(difference) < 0.005 { return L10n.tr("Sans surcoût mensuel", en: "No extra monthly cost") }
         return (difference > 0 ? "+" : "−")
-            + self.price(abs(difference), price == 0 ? paid?.currency ?? currency : currency) + "/mois"
+            + self.price(abs(difference), price == 0 ? paid?.currency ?? currency : currency) + L10n.tr("/mois", en: "/mo")
     }
 
     /// Nom commercial de l’abonnement.

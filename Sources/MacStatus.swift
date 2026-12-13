@@ -20,21 +20,22 @@ struct MacStatus: Equatable {
     }
 
     static func gigabytes(_ bytes: UInt64) -> String {
-        String(format: "%.1f Go", Double(bytes) / 1_073_741_824).replacingOccurrences(of: ".", with: ",")
+        let text = String(format: "%.1f", Double(bytes) / 1_073_741_824)
+        return L10n.isFrench ? text.replacingOccurrences(of: ".", with: ",") + " Go" : text + " GB"
     }
 
     static func pressureColor(_ pressure: Int) -> Color { pressure >= 4 ? .red : pressure >= 2 ? .orange : .secondary }
 
     static func pressureLabel(_ pressure: Int) -> String? {
-        pressure >= 4 ? "critique" : pressure >= 2 ? "élevée" : nil
+        pressure >= 4 ? L10n.tr("critique", en: "critical") : pressure >= 2 ? L10n.tr("élevée", en: "high") : nil
     }
 
     /// `nil` quand tout va bien.
     static func thermalWarning(_ state: ProcessInfo.ThermalState) -> (text: String, color: Color)? {
         switch state {
-        case .fair: ("Mac chaud", .orange)
-        case .serious: ("Mac ralenti (chaleur)", .red)
-        case .critical: ("Mac en surchauffe", .red)
+        case .fair: (L10n.tr("Mac chaud", en: "Mac warm"), .orange)
+        case .serious: (L10n.tr("Mac ralenti (chaleur)", en: "Mac throttled (heat)"), .red)
+        case .critical: (L10n.tr("Mac en surchauffe", en: "Mac overheating"), .red)
         default: nil
         }
     }
@@ -45,16 +46,19 @@ struct MacStatusLine: View {
 
     var body: some View {
         let pressure = MacStatus.pressureLabel(status.pressure)
-        let memoryText = pressure.map { "\(MacStatus.gigabytes(status.free)) de mémoire libre · pression \($0)" }
-            ?? "\(MacStatus.gigabytes(status.free)) de mémoire libre"
+        let free = MacStatus.gigabytes(status.free)
+        let memoryText = pressure.map {
+            L10n.tr("\(free) de mémoire libre · pression \($0)", en: "\(free) free memory · \($0) pressure")
+        } ?? L10n.tr("\(free) de mémoire libre", en: "\(free) free memory")
         HStack(spacing: 10) {
             Label(memoryText, systemImage: "memorychip")
                 .foregroundStyle(MacStatus.pressureColor(status.pressure))
-                .help("Mémoire libre selon macOS. Orange ou rouge : pression mémoire élevée ou critique.")
+                .help(L10n.tr("Mémoire libre selon macOS. Orange ou rouge : pression mémoire élevée ou critique.",
+                                 en: "Free memory according to macOS. Orange or red: high or critical memory pressure."))
             Spacer(minLength: 4)
             if let warning = MacStatus.thermalWarning(status.thermal) {
                 Label(warning.text, systemImage: "thermometer.medium").foregroundStyle(warning.color)
-                    .help("État thermique de macOS : le Mac ralentit.")
+                    .help(L10n.tr("État thermique de macOS : le Mac ralentit.", en: "macOS thermal state: the Mac is slowing down."))
             }
         }
         .font(.caption2).monospacedDigit()

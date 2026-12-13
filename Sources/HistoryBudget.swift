@@ -48,12 +48,15 @@ final class UsageJournal: ObservableObject {
         nonisolated static let weeks = 4
         nonisolated static let required = 3
         var text: String {
-            (percent.map { "Pic hebdo observé \(Int($0.rounded())) %" } ?? "Pic hebdo non établi")
-                + " · \(covered)/\(Self.weeks) semaines couvertes"
+            (percent.map { L10n.tr("Pic hebdo observé \(L10n.percent(Int($0.rounded())))", en: "Weekly peak observed \(L10n.percent(Int($0.rounded())))") }
+                ?? L10n.tr("Pic hebdo non établi", en: "Weekly peak not established"))
+                + L10n.tr(" · \(covered)/\(Self.weeks) semaines couvertes", en: " · \(covered)/\(Self.weeks) weeks covered")
         }
         static var help: String {
-            "Semaines terminées. Couverte : un relevé dans les 12 h avant le renouvellement, ou 100 % atteint. "
-                + "Pic donné à partir de \(required) semaines. Un pic bas ne garantit pas qu’une offre inférieure suffise."
+            L10n.tr("Semaines terminées. Couverte : un relevé dans les 12 h avant le renouvellement, ou 100 % atteint. "
+                    + "Pic donné à partir de \(required) semaines. Un pic bas ne garantit pas qu’une offre inférieure suffise.",
+                    en: "Completed weeks. Covered: a reading within 12 h before the reset, or 100% reached. "
+                    + "Peak given from \(required) weeks. A low peak does not guarantee that a lower plan would be enough.")
         }
     }
 
@@ -343,10 +346,11 @@ struct HistoryDisclosure: View {
         DisclosureGroup(isExpanded: $disclosure.expanded) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(journal.payment(for: provider) == nil ? "Aucun montant renseigné" : budget.planName(provider.rawValue) ?? "Paiement confirmé")
+                    Text(journal.payment(for: provider) == nil ? L10n.tr("Aucun montant renseigné", en: "No amount entered")
+                         : budget.planName(provider.rawValue) ?? L10n.tr("Paiement confirmé", en: "Payment confirmed"))
                         .foregroundStyle(.secondary).lineLimit(1)
                     Spacer(minLength: 4)
-                    Button(journal.payment(for: provider) == nil ? "Ajouter…" : "Modifier…") {
+                    Button(journal.payment(for: provider) == nil ? L10n.tr("Ajouter…", en: "Add…") : L10n.tr("Modifier…", en: "Edit…")) {
                         budget.startEditing(provider.rawValue)
                         open(.subscription(provider.rawValue))
                     }
@@ -359,10 +363,10 @@ struct HistoryDisclosure: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
             HStack(spacing: 6) {
-                Text("Budget et historique")
+                Text(L10n.tr("Budget et historique", en: "Budget and history"))
                 Spacer(minLength: 4)
                 if let payment = journal.payment(for: provider) {
-                    Text(Budget.price(payment.amount, payment.currency) + (payment.annual ? "/an" : "/mois"))
+                    Text(Budget.price(payment.amount, payment.currency) + (payment.annual ? L10n.tr("/an", en: "/yr") : L10n.tr("/mois", en: "/mo")))
                         .monospacedDigit().lineLimit(1)
                 }
             }
@@ -390,7 +394,7 @@ struct TrendDisclosure: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Button { disclosure.expanded.toggle() } label: {
                         HStack(spacing: 4) {
-                            Text("Tendance et historique")
+                            Text(L10n.tr("Tendance et historique", en: "Trend and history"))
                             Image(systemName: disclosure.expanded ? "chevron.down" : "chevron.right")
                                 .font(.caption2.weight(.semibold)).imageScale(.small).accessibilityHidden(true)
                             Spacer(minLength: 0)
@@ -398,14 +402,14 @@ struct TrendDisclosure: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityValue(disclosure.expanded ? "Déplié" : "Replié")
+                    .accessibilityValue(disclosure.expanded ? L10n.tr("Déplié", en: "Expanded") : L10n.tr("Replié", en: "Collapsed"))
                     history
                 }
             } else {
                 DisclosureGroup(isExpanded: $disclosure.expanded) {
                     history.padding(.top, 4)
                 } label: {
-                    Text("Tendance et historique")
+                    Text(L10n.tr("Tendance et historique", en: "Trend and history"))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .onTapGesture { disclosure.expanded.toggle() }
@@ -435,12 +439,12 @@ struct QuotaHistory: View {
             return recent.isEmpty ? nil : (item.quota, recent)
         }
         if series.isEmpty {
-            Text("Aucun relevé récent").foregroundStyle(.secondary)
+            Text(L10n.tr("Aucun relevé récent", en: "No recent readings")).foregroundStyle(.secondary)
         } else {
             ForEach(series, id: \.quota) { item in
                 let weekly = item.samples.last?.weekly == true
                 let title = quota?.title ?? journal.title(of: item.quota, for: provider)
-                    ?? (weekly ? "Quota hebdomadaire" : "Quota")
+                    ?? (weekly ? L10n.tr("Quota hebdomadaire", en: "Weekly quota") : "Quota")
                 let weeks = weekly ? journal.weeks(for: provider.rawValue, quota: item.quota, recent: item.samples, now: now) : []
                 let trend = UsageJournal.hasTrend(item.samples)
                 VStack(alignment: .leading, spacing: 3) {
@@ -449,11 +453,11 @@ struct QuotaHistory: View {
                             Text(title).lineLimit(1)
                             Spacer(minLength: 4)
                             if !weeks.isEmpty {
-                                Text("Pics par semaine").foregroundStyle(.secondary)
+                                Text(L10n.tr("Pics par semaine", en: "Peaks per week")).foregroundStyle(.secondary)
                             } else if trend {
-                                Text(weekly ? "Sur 8 semaines" : "Sur 7 jours").foregroundStyle(.secondary)
+                                Text(weekly ? L10n.tr("Sur 8 semaines", en: "Over 8 weeks") : L10n.tr("Sur 7 jours", en: "Over 7 days")).foregroundStyle(.secondary)
                             } else if let last = item.samples.last {
-                                Text("Dernier relevé · \(Int(last.used.rounded())) %").foregroundStyle(.secondary)
+                                Text(L10n.tr("Dernier relevé · ", en: "Last reading · ") + L10n.percent(Int(last.used.rounded()))).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -465,7 +469,7 @@ struct QuotaHistory: View {
                     }
                 }
             }
-            Text("Relevés conservés sur ce Mac")
+            Text(L10n.tr("Relevés conservés sur ce Mac", en: "Readings kept on this Mac"))
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -484,10 +488,10 @@ struct QuotaHistory: View {
         return Chart(samples.indices, id: \.self) { index in
             let sample = samples[index]
             let window = windows[index]
-            LineMark(x: .value("Date", sample.date), y: .value("Utilisé", sample.used),
-                     series: .value("Fenêtre", window))
+            LineMark(x: .value(L10n.tr("Date", en: "Date"), sample.date), y: .value(L10n.tr("Utilisé", en: "Used"), sample.used),
+                     series: .value(L10n.tr("Fenêtre", en: "Window"), window))
             if counts[window] == 1 || samples.count < 3 {
-                PointMark(x: .value("Date", sample.date), y: .value("Utilisé", sample.used)).symbolSize(12)
+                PointMark(x: .value(L10n.tr("Date", en: "Date"), sample.date), y: .value(L10n.tr("Utilisé", en: "Used"), sample.used)).symbolSize(12)
             }
         }
         .chartXScale(domain: now.addingTimeInterval(-days * 86400)...now)
@@ -495,7 +499,7 @@ struct QuotaHistory: View {
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .frame(height: 36)
-        .accessibilityLabel("Historique, \(title)")
-        .accessibilityValue(samples.last.map { "Dernier relevé \(Int($0.used.rounded())) %" } ?? "")
+        .accessibilityLabel(L10n.tr("Historique, \(title)", en: "History, \(title)"))
+        .accessibilityValue(samples.last.map { L10n.tr("Dernier relevé \(L10n.percent(Int($0.used.rounded())))", en: "Last reading \(L10n.percent(Int($0.used.rounded())))") } ?? "")
     }
 }

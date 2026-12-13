@@ -68,6 +68,7 @@ enum ModelSharesTests {
     }
 
     static func main() async throws {
+        L10n.override = .fr
         defer { try? FileManager.default.removeItem(at: home) }
         let scanner = TokenScanner(home: home)
         expect(scanner.shares(days: 7, now: now).list.isEmpty, "Mac sans journaux")

@@ -8,6 +8,7 @@ private final class ConnectionsSheetState: ObservableObject {
 
 struct ConnectionsView: View {
     @AppStorage("welcomed") private var welcomed = false
+    @ObservedObject private var languageStore = LanguageStore.shared
     @ObservedObject var accounts: Accounts
     let finish: () -> Void
     @ObservedObject private var customStore = CustomProviderStore.shared
@@ -16,25 +17,35 @@ struct ConnectionsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Tes fournisseurs").font(.title2.bold())
+                Text(L10n.tr("Tes fournisseurs", en: "Your providers")).font(.title2.bold())
                 Spacer()
+                if !welcomed {
+                    Picker(L10n.tr("Langue", en: "Language"), selection: $languageStore.language) {
+                        ForEach(AppLanguage.allCases) { Text($0.name).tag($0) }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .accessibilityLabel(L10n.tr("Langue", en: "Language"))
+                }
                 Button {
                     sheet.editing = CustomProviderConfig(id: "", name: "", kind: .jsonFile, path: "")
                 } label: {
-                    Label("Ajouter…", systemImage: "plus")
-                }.help("Ajouter un fournisseur personnalisé (fichier JSON ou script local)")
+                    Label(L10n.tr("Ajouter…", en: "Add…"), systemImage: "plus")
+                }.help(L10n.tr("Ajouter un fournisseur personnalisé (fichier JSON ou script local)", en: "Add a custom provider (JSON file or local script)"))
                 Button { accounts.discover(); accounts.monitored.forEach(accounts.refresh) } label: {
-                    Label("Rechercher", systemImage: "arrow.clockwise")
-                }.help("Rechercher les clients installés et relire les quotas suivis")
+                    Label(L10n.tr("Rechercher", en: "Scan"), systemImage: "arrow.clockwise")
+                }.help(L10n.tr("Rechercher les clients installés et relire les quotas suivis", en: "Scan for installed clients and refresh tracked quotas"))
             }
-            Text("Choisis les quotas à suivre dans la barre des menus. \(AppIdentity.name) utilise la session du client officiel pour chaque fournisseur activé.")
+            Text(L10n.tr("Choisis les quotas à suivre dans la barre des menus. \(AppIdentity.name) utilise la session du client officiel pour chaque fournisseur activé.", en: "Choose the quotas to track in the menu bar. \(AppIdentity.name) uses your session in the official client for each enabled provider."))
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if accounts.clients.isEmpty {
-                        Label("Aucun client détecté sur ce Mac", systemImage: "magnifyingglass").font(.headline)
-                        Text("Installe le client de ton fournisseur, puis clique sur Rechercher. Si tu l’as déjà installé ailleurs, utilise « Choisir l’exécutable… » dans son menu.")
+                        Label(L10n.tr("Aucun client détecté sur ce Mac", en: "No clients found on this Mac"), systemImage: "magnifyingglass").font(.headline)
+                        Text(L10n.tr("Installe le client de ton fournisseur, puis clique sur Rechercher. Si tu l’as déjà installé ailleurs, utilise « Choisir l’exécutable… » dans son menu.", en: "Install your provider’s client, then click Scan. If you already installed it elsewhere, choose “Choose executable…” from its menu."))
                             .foregroundStyle(.secondary)
                     }
                     ForEach(accounts.orderedProviders.filter { accounts.clients[$0] != nil || accounts.enabled.contains($0) }) { row($0) }
@@ -42,7 +53,7 @@ struct ConnectionsView: View {
                     if !others.isEmpty {
                         if accounts.clients.isEmpty { ForEach(others) { row($0) } }
                         else {
-                            DisclosureGroup("Autres fournisseurs") {
+                            DisclosureGroup(L10n.tr("Autres fournisseurs", en: "Other providers")) {
                                 VStack(spacing: 12) { ForEach(others) { row($0) } }.padding(.top, 8)
                             }
                         }
@@ -56,10 +67,10 @@ struct ConnectionsView: View {
             }
             if !welcomed {
                 HStack {
-                    Text("Une fois cette fenêtre fermée, clique sur l’icône dans la barre des menus.")
+                    Text(L10n.tr("Une fois cette fenêtre fermée, clique sur l’icône dans la barre des menus.", en: "After closing this window, click the icon in the menu bar."))
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button(accounts.enabled.isEmpty ? "Plus tard" : "Terminer", action: finish)
+                    Button(accounts.enabled.isEmpty ? L10n.tr("Plus tard", en: "Later") : L10n.tr("Terminer", en: "Done"), action: finish)
                         .keyboardShortcut(.defaultAction)
                 }
             }
@@ -97,39 +108,39 @@ struct ConnectionsView: View {
             }
             Spacer()
             if accounts.clients[p] == nil {
-                if let url = p.installURL { Link("Installer le client", destination: url) }
+                if let url = p.installURL { Link(L10n.tr("Installer le client", en: "Install client"), destination: url) }
             } else if !accounts.enabled.contains(p) {
-                Button("Suivre le quota") { accounts.follow(p) }
+                Button(L10n.tr("Suivre le quota", en: "Track quota")) { accounts.follow(p) }
             } else {
                 switch accounts.states[p] ?? .idle {
                 case .signedOut:
-                    if accounts.canConnect(p) { Button("Se connecter…") { accounts.connect(p) } }
+                    if accounts.canConnect(p) { Button(L10n.tr("Se connecter…", en: "Sign in…")) { accounts.connect(p) } }
                 case .failed:
-                    if accounts.canConnect(p) { Button("Se connecter…") { accounts.connect(p) } }
+                    if accounts.canConnect(p) { Button(L10n.tr("Se connecter…", en: "Sign in…")) { accounts.connect(p) } }
                     Button { accounts.refresh(p) } label: { Image(systemName: "arrow.clockwise") }
-                        .help("Réessayer le relevé").accessibilityLabel("Réessayer le relevé")
+                        .help(L10n.tr("Réessayer le relevé", en: "Retry quota check")).accessibilityLabel(L10n.tr("Réessayer le relevé", en: "Retry quota check"))
                 case .idle:
-                    Button("Vérifier") { accounts.refresh(p) }
+                    Button(L10n.tr("Vérifier", en: "Check")) { accounts.refresh(p) }
                 case .loading:
                     ProgressView().controlSize(.small)
                 case .ready:
                     if accounts.primary == p {
-                        Label("Principal", systemImage: "checkmark").font(.caption)
-                    } else { Button("Définir comme principal") { accounts.select(p) } }
+                        Label(L10n.tr("Principal", en: "Primary"), systemImage: "checkmark").font(.caption)
+                    } else { Button(L10n.tr("Définir comme principal", en: "Set as primary")) { accounts.select(p) } }
                 }
             }
             Menu {
                 if accounts.clients[p] != nil {
-                    if accounts.canConnect(p) { Button("Se connecter avec le client…") { accounts.connect(p) } }
+                    if accounts.canConnect(p) { Button(L10n.tr("Se connecter avec le client…", en: "Sign in with client…")) { accounts.connect(p) } }
                     if accounts.enabled.contains(p) {
-                        Button("Vérifier la connexion") { accounts.refresh(p) }
-                        Button("Définir comme principal") { accounts.select(p) }
+                        Button(L10n.tr("Vérifier la connexion", en: "Check connection")) { accounts.refresh(p) }
+                        Button(L10n.tr("Définir comme principal", en: "Set as primary")) { accounts.select(p) }
                     }
                 }
-                if p.builtin != nil { Button("Choisir l’exécutable…") { accounts.choosePath(for: p) } }
+                if p.builtin != nil { Button(L10n.tr("Choisir l’exécutable…", en: "Choose executable…")) { accounts.choosePath(for: p) } }
                 if p.isCustom, let config = customStore.config(id: p.rawValue) {
-                    Button("Modifier…") { sheet.editing = config }
-                    Button("Supprimer", role: .destructive) {
+                    Button(L10n.tr("Modifier…", en: "Edit…")) { sheet.editing = config }
+                    Button(L10n.tr("Supprimer", en: "Remove"), role: .destructive) {
                         if accounts.enabled.contains(p) { accounts.stop(p) }
                         customStore.remove(id: p.rawValue)
                         accounts.discover()
@@ -137,27 +148,29 @@ struct ConnectionsView: View {
                 }
                 if accounts.enabled.contains(p) {
                     Divider()
-                    Button("Arrêter le suivi") { accounts.stop(p) }
+                    Button(L10n.tr("Arrêter le suivi", en: "Stop tracking")) { accounts.stop(p) }
                 }
             } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("Options de \(p.name)")
+            .accessibilityLabel(L10n.tr("Options de \(p.name)", en: "Options for \(p.name)"))
         }
         .padding(.vertical, 4)
     }
 }
 
 struct LibraryLinks: View {
+    @ObservedObject private var languageStore = LanguageStore.shared
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("Tu cherches un outil ou un skill ?")
+            Text(L10n.tr("Tu cherches un outil ou un skill ?", en: "Looking for a tool or skill?"))
                 .font(.subheadline)
             HStack(spacing: 14) {
                 Link(destination: URL(string: "https://oradixx.github.io/AI-library/")!) {
-                    Label("Explorer AI Library", systemImage: "arrow.up.right")
+                    Label(L10n.tr("Explorer AI Library", en: "Explore AI Library"), systemImage: "arrow.up.right")
                 }
                 Link(destination: URL(string: "https://oradixx.github.io/AI-library/#rayon=Skills")!) {
-                    Label("Voir les skills", systemImage: "arrow.up.right")
+                    Label(L10n.tr("Voir les skills", en: "Browse skills"), systemImage: "arrow.up.right")
                 }
             }
             .font(.caption)
@@ -167,11 +180,32 @@ struct LibraryLinks: View {
 
 @MainActor
 private final class CustomProviderDraft: ObservableObject {
+    enum TestStatus {
+        case available(Int), signedOut, failed(String)
+
+        var text: String {
+            switch self {
+            case .available(let count):
+                let suffix = count > 1 ? "s" : ""
+                return L10n.tr("OK · \(count) limite\(suffix)", en: "OK · \(count) limit\(suffix)")
+            case .signedOut:
+                return L10n.tr("OK · État « déconnecté » reçu", en: "OK · Received signed-out status")
+            case .failed(let message):
+                return message
+            }
+        }
+
+        var ok: Bool {
+            if case .failed = self { return false }
+            return true
+        }
+    }
+
     @Published var name: String
     @Published var kind: CustomProviderConfig.SourceKind
     @Published var path: String
     @Published var testing = false
-    @Published var testMessage: (text: String, ok: Bool)?
+    @Published var testMessage: TestStatus?
     @Published var copiedExample = false
 
     let id: String
@@ -196,9 +230,10 @@ private final class CustomProviderDraft: ObservableObject {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
+        panel.prompt = L10n.tr("Choisir", en: "Choose")
         panel.message = kind == .jsonFile
-            ? "Choisis le fichier JSON de quotas."
-            : "Choisis le script ou l’exécutable local."
+            ? L10n.tr("Choisis le fichier JSON de quotas.", en: "Choose the quota JSON file.")
+            : L10n.tr("Choisis le script ou l’exécutable local.", en: "Choose the local script or executable.")
         if panel.runModal() == .OK, let url = panel.url {
             path = url.path
             testMessage = nil
@@ -215,18 +250,18 @@ private final class CustomProviderDraft: ObservableObject {
             testing = false
             switch result {
             case .available(let reading):
-                let count = reading.limits.count
-                testMessage = ("OK · \(count) limite\(count > 1 ? "s" : "")", true)
+                testMessage = .available(reading.limits.count)
             case .signedOut, .signedOutKeepingReading:
-                testMessage = ("OK · État « déconnecté » reçu", true)
+                testMessage = .signedOut
             case .failed(let message):
-                testMessage = (message, false)
+                testMessage = .failed(message)
             }
         }
     }
 }
 
 private struct CustomProviderEditor: View {
+    @ObservedObject private var languageStore = LanguageStore.shared
     @StateObject private var draft: CustomProviderDraft
     let save: (CustomProviderConfig) -> Void
     let cancel: () -> Void
@@ -239,27 +274,27 @@ private struct CustomProviderEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(draft.id.isEmpty ? "Nouveau fournisseur" : "Modifier le fournisseur").font(.title3.bold())
+            Text(draft.id.isEmpty ? L10n.tr("Nouveau fournisseur", en: "New provider") : L10n.tr("Modifier le fournisseur", en: "Edit provider")).font(.title3.bold())
             VStack(alignment: .leading, spacing: 4) {
-                Text("Nom affiché").font(.caption).foregroundStyle(.secondary)
-                TextField("Ex. Mon fournisseur", text: $draft.name).textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Nom affiché")
+                Text(L10n.tr("Nom affiché", en: "Display name")).font(.caption).foregroundStyle(.secondary)
+                TextField(L10n.tr("Ex. Mon fournisseur", en: "e.g. My provider"), text: $draft.name).textFieldStyle(.roundedBorder)
+                    .accessibilityLabel(L10n.tr("Nom affiché", en: "Display name"))
             }
             Picker("Source", selection: $draft.kind) {
                 ForEach(CustomProviderConfig.SourceKind.allCases) { Text($0.name).tag($0) }
             }
             .pickerStyle(.segmented)
             VStack(alignment: .leading, spacing: 4) {
-                Text(draft.kind == .jsonFile ? "Fichier JSON" : "Script ou exécutable")
+                Text(draft.kind == .jsonFile ? L10n.tr("Fichier JSON", en: "JSON file") : L10n.tr("Script ou exécutable", en: "Script or executable"))
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     TextField(draft.kind == .jsonFile ? "~/quotas.json" : "~/bin/quota.sh", text: $draft.path)
                         .textFieldStyle(.roundedBorder)
-                        .accessibilityLabel(draft.kind == .jsonFile ? "Chemin du fichier JSON" : "Chemin du script exécutable")
-                    Button("Choisir…") { draft.browse() }
+                        .accessibilityLabel(draft.kind == .jsonFile ? L10n.tr("Chemin du fichier JSON", en: "JSON file path") : L10n.tr("Chemin du script exécutable", en: "Executable script path"))
+                    Button(L10n.tr("Choisir…", en: "Choose…")) { draft.browse() }
                 }
             }
-            DisclosureGroup("Format JSON attendu") {
+            DisclosureGroup(L10n.tr("Format JSON attendu", en: "Expected JSON format")) {
                 VStack(alignment: .leading, spacing: 6) {
                     ScrollView {
                         Text(CustomProviderParser.exampleJSON)
@@ -271,7 +306,7 @@ private struct CustomProviderEditor: View {
                     .frame(maxHeight: 200)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
                     HStack {
-                        Button(draft.copiedExample ? "Copié" : "Copier l’exemple") {
+                        Button(draft.copiedExample ? L10n.tr("Copié", en: "Copied") : L10n.tr("Copier l’exemple", en: "Copy example")) {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(CustomProviderParser.exampleJSON, forType: .string)
                             draft.copiedExample = true
@@ -288,13 +323,13 @@ private struct CustomProviderEditor: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Button("Tester") { draft.runTest() }
+                Button(L10n.tr("Tester", en: "Test")) { draft.runTest() }
                     .disabled(draft.testing || draft.path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 if draft.testing { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Annuler", action: cancel)
+                Button(L10n.tr("Annuler", en: "Cancel"), action: cancel)
                     .keyboardShortcut(.cancelAction)
-                Button("Enregistrer") { save(draft.config()) }
+                Button(L10n.tr("Enregistrer", en: "Save")) { save(draft.config()) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!draft.canSave)
             }

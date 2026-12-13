@@ -128,13 +128,14 @@ enum LauncherIcons {
 }
 
 struct LaunchersRow: View {
+    @ObservedObject private var languageStore = LanguageStore.shared
     let apps: [ClosedApp]
     var compact = false
     let opened: @MainActor () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            Text("Ouvrir").font(.caption).foregroundStyle(.secondary).fixedSize()
+            Text(L10n.tr("Ouvrir", en: "Open")).font(.caption).foregroundStyle(.secondary).fixedSize()
             if apps.count > (compact ? 3 : 5) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     icons
@@ -160,7 +161,7 @@ struct LaunchersRow: View {
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help("Ouvrir \(app.name)").accessibilityLabel("Ouvrir \(app.name)")
+                .buttonStyle(.plain).help(L10n.tr("Ouvrir \(app.name)", en: "Open \(app.name)")).accessibilityLabel(L10n.tr("Ouvrir \(app.name)", en: "Open \(app.name)"))
             }
         }
     }

@@ -39,6 +39,7 @@ enum ForecastTests {
     }
 
     static func main() {
+        L10n.override = .fr
         let day: TimeInterval = 86400
 
         // Fenêtres

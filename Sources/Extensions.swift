@@ -87,7 +87,9 @@ enum ExtensionSlots {
     static var handlesLocalModels = false
 
     static var usesBuiltinLocalModels: Bool {
-        !handlesLocalModels && !settingsSections.contains { $0.title == "Modèles locaux" }
+        !handlesLocalModels && !settingsSections.contains {
+            $0.title == "Modèles locaux" || $0.title == "Local Models"
+        }
     }
 
     /// Appelés à chaque ouverture du panneau, dans leur ordre d’ajout : de quoi relire l’état d’une carte.

@@ -17,7 +17,9 @@ struct ProviderDefinition: Sendable {
     var gaugeScale: CGFloat = 1  // taille optique du logo dans la barre
     var refreshInterval: TimeInterval = 300
     var installURL: URL? = nil  // lien « Installer le client », absent sans adresse
-    var unavailableStatus = "Source indisponible"
+    var unavailableStatus = L10n.tr("Source indisponible", en: "Source unavailable")
+    /// Si présent, remplace `unavailableStatus` et suit la langue choisie à chaque lecture.
+    var unavailableText: (@Sendable () -> String)? = nil
     /// Action « Se connecter… », absente si `nil`. Le quota est relu au retour dans l’application.
     var connect: (@MainActor @Sendable () -> Void)? = nil
     /// Ce que lit la sonde (client, fichier, dossier) ; `nil` : indisponible. Appelée souvent sur le fil principal, elle
@@ -206,7 +208,7 @@ struct Provider: Hashable, Identifiable, Sendable {
             ?? ProviderRegistry.customDefinitions.first(where: { $0.id == rawValue }) {
             return .added(added)
         }
-        return .added(ProviderDefinition(id: rawValue, name: rawValue) { _ in .failed("Fournisseur supprimé") })
+        return .added(ProviderDefinition(id: rawValue, name: rawValue) { _ in .failed(L10n.tr("Fournisseur supprimé", en: "Provider removed")) })
     }
 
     var builtin: BuiltinProvider? { BuiltinProvider(rawValue: rawValue) }
@@ -256,8 +258,8 @@ struct Provider: Hashable, Identifiable, Sendable {
 
     var unavailableStatus: String {
         switch kind {
-        case .builtin: "Client à installer"
-        case .added(let definition): definition.unavailableStatus
+        case .builtin: L10n.tr("Client à installer", en: "Client to install")
+        case .added(let definition): definition.unavailableText?() ?? definition.unavailableStatus
         }
     }
 

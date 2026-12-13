@@ -54,6 +54,7 @@ enum CatalogTests {
     }
 
     static func main() async throws {
+        L10n.override = .fr
         let file = URL(fileURLWithPath: "Resources/tarifs.json")
         let base = PlanCatalog.load(from: file, now: now)
         expect(Set(base.keys) == Set(BuiltinProvider.allCases.map(\.rawValue)),

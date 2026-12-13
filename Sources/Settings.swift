@@ -15,6 +15,7 @@ final class SettingsModel: ObservableObject {
 }
 
 struct SettingsView: View {
+    @ObservedObject private var languageStore = LanguageStore.shared
     @ObservedObject var settings: SettingsModel
     @ObservedObject var accounts: Accounts
     @ObservedObject var shares: SharesModel
@@ -29,6 +30,7 @@ struct SettingsView: View {
             content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(minWidth: 710, minHeight: 450)
+        .environment(\.locale, languageStore.locale)
     }
 
     private var sidebarSelection: Binding<SettingsPane?> {
@@ -42,19 +44,19 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             List(selection: sidebarSelection) {
                 Section {
-                    sidebarRow(.providers, "Fournisseurs") { Image(systemName: "person.crop.circle") }
-                    sidebarRow(.display, "Affichage") { Image(systemName: "rectangle.grid.2x2") }
-                    sidebarRow(.bar, "Barre de menus") { Image(systemName: "menubar.rectangle") }
+                    sidebarRow(.providers, L10n.tr("Fournisseurs", en: "Providers")) { Image(systemName: "person.crop.circle") }
+                    sidebarRow(.display, L10n.tr("Affichage", en: "Display")) { Image(systemName: "rectangle.grid.2x2") }
+                    sidebarRow(.bar, L10n.tr("Barre de menus", en: "Menu Bar")) { Image(systemName: "menubar.rectangle") }
                     if ExtensionSlots.usesBuiltinLocalModels {
-                        sidebarRow(.localModels, "Modèles locaux") { Image(systemName: "cpu") }
+                        sidebarRow(.localModels, L10n.tr("Modèles locaux", en: "Local Models")) { Image(systemName: "cpu") }
                     }
                     ForEach(ExtensionSlots.settingsSections.indices, id: \.self) { index in
                         let section = ExtensionSlots.settingsSections[index]
                         sidebarRow(.added(index), section.title) { Image(systemName: section.symbol) }
                     }
                 }
-                Section("Abonnements") {
-                    sidebarRow(.overview, "Vue d’ensemble") { Image(systemName: "wallet.pass") }
+                Section(L10n.tr("Abonnements", en: "Subscriptions")) {
+                    sidebarRow(.overview, L10n.tr("Vue d’ensemble", en: "Overview")) { Image(systemName: "wallet.pass") }
                     ForEach(budget.keys, id: \.self) { key in
                         sidebarRow(.subscription(key), budget.name(of: key)) { SubscriptionIcon(key: key) }
                     }
@@ -65,7 +67,7 @@ struct SettingsView: View {
             Button {
                 if budget.editing != BudgetModel.new { budget.startEditing(BudgetModel.new) }
                 settings.pane = .newSubscription
-            } label: { Label("Autre abonnement…", systemImage: "plus") }
+            } label: { Label(L10n.tr("Autre abonnement…", en: "Other subscription…"), systemImage: "plus") }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -86,19 +88,19 @@ struct SettingsView: View {
         case .providers:
             ConnectionsView(accounts: accounts, finish: finish)
         case .display:
-            page("Affichage") { DisplaySettings(accounts: accounts, shares: shares, panel: panel) }
+            page(L10n.tr("Affichage", en: "Display")) { DisplaySettings(accounts: accounts, shares: shares, panel: panel) }
         case .bar:
-            page("Barre de menus") { BarSettings(accounts: accounts) }
+            page(L10n.tr("Barre de menus", en: "Menu Bar")) { BarSettings(accounts: accounts) }
         case .localModels:
             if ExtensionSlots.usesBuiltinLocalModels {
-                page("Modèles locaux") { LocalModelsSettings(store: LocalModelsStore.shared) }
+                page(L10n.tr("Modèles locaux", en: "Local Models")) { LocalModelsSettings(store: LocalModelsStore.shared) }
             }
         case .added(let index):
             if ExtensionSlots.settingsSections.indices.contains(index) {
                 page(ExtensionSlots.settingsSections[index].title) { ExtensionSlots.settingsSections[index].view() }
             }
         case .overview:
-            page("Abonnements et budget", students: true) { overview }
+            page(L10n.tr("Abonnements et budget", en: "Subscriptions and Budget"), students: true) { overview }
         case .subscription(let key):
             page(budget.name(of: key), students: true) {
                 SubscriptionDetail(budget: budget, key: key) {
@@ -106,11 +108,11 @@ struct SettingsView: View {
                 }
             }
         case .newSubscription:
-            page("Autre abonnement") {
+            page(L10n.tr("Autre abonnement", en: "Other subscription")) {
                 if budget.editing == BudgetModel.new {
                     PaymentEditor(budget: budget, key: BudgetModel.new) { settings.pane = .subscription($0) }
                 } else {
-                    Button("Ajouter un abonnement…") { budget.startEditing(BudgetModel.new) }
+                    Button(L10n.tr("Ajouter un abonnement…", en: "Add a subscription…")) { budget.startEditing(BudgetModel.new) }
                 }
             }
         }
@@ -121,7 +123,7 @@ struct SettingsView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.title2.bold())
                 Spacer()
-                if students { Toggle("Offres étudiantes", isOn: $budget.students).toggleStyle(.checkbox) }
+                if students { Toggle(L10n.tr("Offres étudiantes", en: "Student offers"), isOn: $budget.students).toggleStyle(.checkbox) }
             }
             Divider()
             ScrollView {
@@ -137,27 +139,35 @@ struct SettingsView: View {
         let payments = budget.journal.payments
         Toggle(isOn: Binding(get: { budget.plans.online }, set: { budget.plans.online = $0 })) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Vérifier les prix en ligne")
-                Text("Une fois par semaine, relit les pages publiques de prix de Kiro et de GitHub Copilot (sans compte ni "
-                     + "cookie ; ces serveurs voient ton adresse IP et le nom « \(PriceCheck.userAgent) »). Désactivé, seuls "
-                     + "les tarifs livrés avec l’application servent.")
+                Text(L10n.tr("Vérifier les prix en ligne", en: "Check prices online"))
+                Text(L10n.tr(
+                    "Une fois par semaine, relit les pages publiques de prix de Kiro et de GitHub Copilot (sans compte ni "
+                        + "cookie ; ces serveurs voient ton adresse IP et le nom « \(PriceCheck.userAgent) »). Désactivé, seuls "
+                        + "les tarifs livrés avec l’application servent.",
+                    en: "Reads the public Kiro and GitHub Copilot pricing pages once a week without an account or cookies. "
+                        + "Those servers see your IP address and the name “\(PriceCheck.userAgent)”. "
+                        + "When disabled, the app uses the prices included with it."
+                ))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .toggleStyle(.checkbox)
-        Picker("Devise de mes paiements", selection: $budget.preferredCurrency) {
+        Picker(L10n.tr("Devise de mes paiements", en: "Payment currency"), selection: $budget.preferredCurrency) {
             ForEach(Budget.currencies, id: \.self) { Text($0).tag($0) }
         }
         .fixedSize()
-        Text("Devise de saisie des paiements ; les prix publics restent affichés dans leur devise d’origine, aucun "
-             + "paiement enregistré n’est converti.")
+        Text(L10n.tr(
+            "Devise de saisie des paiements ; les prix publics restent affichés dans leur devise d’origine, aucun "
+                + "paiement enregistré n’est converti.",
+            en: "Currency for entering payments. List prices appear in their original currency, and saved payments keep their currency."
+        ))
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Divider()
-        Text("Budget mensuel confirmé").foregroundStyle(.secondary)
+        Text(L10n.tr("Budget mensuel confirmé", en: "Confirmed monthly budget")).foregroundStyle(.secondary)
         Text(budget.total).font(.largeTitle.bold()).monospacedDigit()
         Divider()
         if payments.isEmpty {
-            Text("Choisis un abonnement pour confirmer ton premier paiement.")
+            Text(L10n.tr("Choisis un abonnement pour confirmer ton premier paiement.", en: "Choose a subscription to confirm your first payment."))
         }
         ForEach(budget.keys.filter { payments[$0] != nil }, id: \.self) { key in
             let payment = payments[key]!
@@ -169,11 +179,11 @@ struct SettingsView: View {
                             Text(budget.name(of: key)).fontWeight(.medium)
                             if let plan = payment.plan, !plan.isEmpty { PlanBadge(text: plan) }
                         }
-                        if payment.isOfferOver() { Text("Offre terminée · prix à revoir").font(.caption).foregroundStyle(.orange) }
-                        if let date = payment.due { Text("Échéance · " + Budget.date(date)).font(.caption) }
+                        if payment.isOfferOver() { Text(L10n.tr("Offre terminée · prix à revoir", en: "Offer ended · check price")).font(.caption).foregroundStyle(.orange) }
+                        if let date = payment.due { Text(L10n.tr("Échéance · ", en: "Due · ") + Budget.date(date)).font(.caption) }
                     }
                     Spacer()
-                    Text(Budget.price(payment.amount, payment.currency) + (payment.annual ? "/an" : "/mois")).monospacedDigit()
+                    Text(Budget.price(payment.amount, payment.currency) + (payment.annual ? L10n.tr("/an", en: "/yr") : L10n.tr("/mois", en: "/mo"))).monospacedDigit()
                     Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
@@ -189,6 +199,7 @@ private final class DropTargetState: ObservableObject {
 }
 
 private struct DisplaySettings: View {
+    @ObservedObject private var languageStore = LanguageStore.shared
     @ObservedObject var accounts: Accounts
     @ObservedObject var shares: SharesModel
     @ObservedObject var panel: PanelModel
@@ -197,56 +208,60 @@ private struct DisplaySettings: View {
 
     var body: some View {
         Card {
+            Picker(L10n.tr("Langue", en: "Language"), selection: $languageStore.language) {
+                ForEach(AppLanguage.allCases) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.menu)
             Toggle("Compact", isOn: $panel.compact).toggleStyle(.switch)
-            Picker("Contraste des logos", selection: $panel.logoContrast) {
+            Picker(L10n.tr("Contraste des logos", en: "Logo contrast"), selection: $panel.logoContrast) {
                 ForEach(PanelLogoContrast.allCases) { Text($0.name).tag($0) }
             }
             .pickerStyle(.segmented)
         }
-        Text("Actualisation").font(.headline)
+        Text(L10n.tr("Actualisation", en: "Refresh")).font(.headline)
         Card {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Cadence en arrière-plan")
-                Picker("Cadence en arrière-plan", selection: $accounts.refreshCadence) {
+                Text(L10n.tr("Cadence en arrière-plan", en: "Background refresh"))
+                Picker(L10n.tr("Cadence en arrière-plan", en: "Background refresh"), selection: $accounts.refreshCadence) {
                     ForEach(RefreshCadence.allCases) { Text($0.name).tag($0) }
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .accessibilityLabel("Cadence en arrière-plan")
+                .accessibilityLabel(L10n.tr("Cadence en arrière-plan", en: "Background refresh"))
             }
-            Text("Les quotas s’actualisent aussi automatiquement à l’ouverture du panneau (anti-rebond 1 min).")
+            Text(L10n.tr("Les quotas s’actualisent aussi automatiquement à l’ouverture du panneau (anti-rebond 1 min).", en: "Quotas also refresh when you open the panel, at most once per minute."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        Text("Onglet Essentiel").font(.headline)
+        Text(L10n.tr("Onglet Essentiel", en: "Essential tab")).font(.headline)
         Card {
             if accounts.monitored.isEmpty {
-                Text("Suis d’abord un fournisseur (volet Fournisseurs).").foregroundStyle(.secondary)
+                Text(L10n.tr("Suis d’abord un fournisseur (volet Fournisseurs).", en: "Follow a provider first in Providers.")).foregroundStyle(.secondary)
             } else {
-                Picker("Fournisseur principal", selection: Binding(get: { accounts.primary }, set: { accounts.select($0) })) {
+                Picker(L10n.tr("Fournisseur principal", en: "Primary provider"), selection: Binding(get: { accounts.primary }, set: { accounts.select($0) })) {
                     ForEach(accounts.monitored) { Text($0.name).tag(Provider?.some($0)) }
                 }
-                .help("La barre des menus affiche son logo et sa limite la plus chargée ; il reste toujours dans Essentiel.")
+                .help(L10n.tr("La barre des menus affiche son logo et sa limite la plus chargée ; il reste toujours dans Essentiel.", en: "The menu bar shows its logo and highest-used limit. It always appears in Essential."))
                 if accounts.monitored.count > 1 {
-                    Text("Aussi dans Essentiel")
+                    Text(L10n.tr("Aussi dans Essentiel", en: "Also in Essential"))
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
                         ForEach(accounts.monitored.filter { $0 != accounts.primary }) { p in
                             Toggle(isOn: Binding(get: { accounts.isChecked(p) },
                                                  set: { accounts.setEssential(p, $0) })) {
-                                Text(accounts.isHidden(p) ? p.name + " (masqué)" : p.name)
+                                Text(accounts.isHidden(p) ? p.name + L10n.tr(" (masqué)", en: " (hidden)") : p.name)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .toggleStyle(.checkbox)
                             .disabled(accounts.isHidden(p))
                         }
                     }
-                    .help("Les fournisseurs cochés s’affichent dans Essentiel ; les autres vont dans Abonnements.")
+                    .help(L10n.tr("Les fournisseurs cochés s’affichent dans Essentiel ; les autres vont dans Abonnements.", en: "Checked providers appear in Essential. The others appear in Subscriptions."))
                 }
             }
         }
         if accounts.monitored.count > 1 {
-            Text("Ordre des cartes").font(.headline)
+            Text(L10n.tr("Ordre des cartes", en: "Card order")).font(.headline)
             Card {
-                Picker("Classement", selection: $accounts.cardOrderMode) {
+                Picker(L10n.tr("Classement", en: "Sort order"), selection: $accounts.cardOrderMode) {
                     ForEach(CardOrderMode.allCases) { Text($0.name).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -260,10 +275,10 @@ private struct DisplaySettings: View {
                                 ProviderLogo(provider: p, size: 14).foregroundStyle(panel.logoContrast.foreground)
                                 Text(p.name)
                                 if p == accounts.primary {
-                                    PlanBadge(text: "Principal")
+                                    PlanBadge(text: L10n.tr("Principal", en: "Primary"))
                                 }
                                 if accounts.isHidden(p) {
-                                    Text("masqué").font(.caption2).foregroundStyle(.secondary)
+                                    Text(L10n.tr("masqué", en: "hidden")).font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 4)
                                 Button { accounts.moveProvider(p, offset: -1) } label: {
@@ -271,13 +286,13 @@ private struct DisplaySettings: View {
                                 }
                                 .buttonStyle(.borderless)
                                 .disabled(index == 0)
-                                .accessibilityLabel("Monter \(p.name)")
+                                .accessibilityLabel(L10n.tr("Monter \(p.name)", en: "Move \(p.name) up"))
                                 Button { accounts.moveProvider(p, offset: 1) } label: {
                                     Image(systemName: "chevron.down").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
                                 .disabled(index == list.count - 1)
-                                .accessibilityLabel("Descendre \(p.name)")
+                                .accessibilityLabel(L10n.tr("Descendre \(p.name)", en: "Move \(p.name) down"))
                             }
                             .padding(.vertical, 3)
                             .padding(.horizontal, 6)
@@ -304,16 +319,16 @@ private struct DisplaySettings: View {
                         }
                     }
                     if accounts.customOrder != nil {
-                        Button("Réinitialiser l’ordre") { accounts.resetProviderOrder() }
+                        Button(L10n.tr("Réinitialiser l’ordre", en: "Reset order")) { accounts.resetProviderOrder() }
                             .font(.caption)
                     }
                 } else {
-                    Text("Les cartes avec les limites les plus élevées apparaissent en premier.")
+                    Text(L10n.tr("Les cartes avec les limites les plus élevées apparaissent en premier.", en: "Cards with the highest usage appear first."))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Text("Cartes affichées").font(.headline)
-            Text("Masquer une carte la retire du panneau et de la barre ; son quota reste suivi.")
+            Text(L10n.tr("Cartes affichées", en: "Visible cards")).font(.headline)
+            Text(L10n.tr("Masquer une carte la retire du panneau et de la barre ; son quota reste suivi.", en: "Hiding a card removes it from the panel and menu bar. Its quota is still tracked."))
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Card {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
@@ -327,7 +342,7 @@ private struct DisplaySettings: View {
                         }
                         .toggleStyle(.switch).controlSize(.small)
                         .disabled(p == accounts.primary)
-                        .help(p == accounts.primary ? "Le fournisseur principal reste affiché." : "")
+                        .help(p == accounts.primary ? L10n.tr("Le fournisseur principal reste affiché.", en: "The primary provider stays visible.") : "")
                     }
                 }
             }
@@ -335,24 +350,26 @@ private struct DisplaySettings: View {
         Card {
             Toggle(isOn: $shares.shown) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Répartition des modèles")
-                    Text("Compte les tokens dans les journaux locaux de \(Self.frenchList(["Claude Code", "Codex", "Mistral Vibe"] + SharesModel.effectiveTokenSources.map(\.name))).")
+                    Text(L10n.tr("Répartition des modèles", en: "Model usage breakdown"))
+                    let sources = L10n.list(["Claude Code", "Codex", "Mistral Vibe"] + SharesModel.effectiveTokenSources.map(\.name))
+                    Text(L10n.tr("Compte les tokens dans les journaux locaux de \(sources).",
+                                 en: "Counts tokens in local logs from \(sources)."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
             Toggle(isOn: $panel.showMacStatus) {
-                Text("Mémoire et température du Mac").frame(maxWidth: .infinity, alignment: .leading)
+                Text(L10n.tr("Mémoire et température du Mac", en: "Mac memory and temperature")).frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
             Toggle(isOn: $panel.showBudget) {
-                Text("Mon budget dans Abonnements").frame(maxWidth: .infinity, alignment: .leading)
+                Text(L10n.tr("Mon budget dans Abonnements", en: "My budget in Subscriptions")).frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
             if ExtensionSlots.usesBuiltinLocalModels && !localModels.servers.isEmpty {
                 Toggle(isOn: $localModels.showCard) {
-                    Text("Modèles locaux dans Essentiel").frame(maxWidth: .infinity, alignment: .leading)
+                    Text(L10n.tr("Modèles locaux dans Essentiel", en: "Local models in Essential")).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .toggleStyle(.switch)
             }
@@ -360,14 +377,14 @@ private struct DisplaySettings: View {
                 ExtensionSlots.displaySettings[index]()
             }
         }
-        Text("Lanceurs rapides").font(.headline)
+        Text(L10n.tr("Lanceurs rapides", en: "Quick launchers")).font(.headline)
         Card {
             let installed = panel.installedLaunchers()
             if installed.isEmpty {
-                Text("Aucune application compatible détectée sur ce Mac.")
+                Text(L10n.tr("Aucune application compatible détectée sur ce Mac.", en: "No supported apps found on this Mac."))
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("Affiche en bas du panneau les applications cochées qui sont fermées.")
+                Text(L10n.tr("Affiche en bas du panneau les applications cochées qui sont fermées.", en: "Show checked apps at the bottom of the panel when they’re closed."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
                     ForEach(installed, id: \.option.id) { item in
@@ -387,11 +404,6 @@ private struct DisplaySettings: View {
         }
         Card { LibraryLinks() }
     }
-
-    private static func frenchList(_ items: [String]) -> String {
-        guard items.count > 1 else { return items.first ?? "" }
-        return items.dropLast().joined(separator: ", ") + " et " + items.last!
-    }
 }
 
 @MainActor
@@ -403,6 +415,7 @@ private final class BarPreview: ObservableObject {
         let accessoryDescription: String?
         let accessoryLeading: Bool?
         let version: UInt64
+        let language: ResolvedLanguage
     }
 
     @Published private(set) var version: UInt64 = 0
@@ -421,7 +434,7 @@ private final class BarPreview: ObservableObject {
         let key = CacheKey(
             gauges: gauges, style: style, hasAccessory: accessory != nil,
             accessoryDescription: accessory?.description, accessoryLeading: accessory?.leading,
-            version: version
+            version: version, language: L10n.current
         )
         if key == lastKey { return cachedImage }
         let spacing: CGFloat = accessory?.leading == true ? (gauges.count >= BarMetrics.maximum ? 3 : 7) : 4
@@ -438,13 +451,14 @@ private final class BarPreview: ObservableObject {
 }
 
 private struct BarSettings: View {
+    @ObservedObject private var languageStore = LanguageStore.shared
     @StateObject private var appearance = BarPreview()
     @AppStorage("barStyle") private var barStyle = BarStyle.arc
     @ObservedObject var accounts: Accounts
 
     var body: some View {
-        Text("Limites affichées").font(.headline)
-        Text("Jusqu’à \(BarMetrics.maximum) jauges côte à côte. Le mode automatique montre les limites qui risquent de s’épuiser.")
+        Text(L10n.tr("Limites affichées", en: "Visible limits")).font(.headline)
+        Text(L10n.tr("Jusqu’à \(BarMetrics.maximum) jauges côte à côte. Le mode automatique montre les limites qui risquent de s’épuiser.", en: "Show up to \(BarMetrics.maximum) gauges side by side. Automatic mode shows the limits most likely to run out."))
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Card {
             ForEach(accounts.barOptions, id: \.id) { option in
@@ -456,14 +470,14 @@ private struct BarSettings: View {
                 .disabled(!on && accounts.barMetrics.count >= BarMetrics.maximum && option.id != BarMetrics.automatic)
             }
         }
-        Text("Apparence").font(.headline)
+        Text(L10n.tr("Apparence", en: "Appearance")).font(.headline)
         Card {
-            Picker("Style des jauges", selection: $barStyle) {
+            Picker(L10n.tr("Style des jauges", en: "Gauge style"), selection: $barStyle) {
                 ForEach(BarStyle.allCases) { Text($0.name).tag($0) }
             }
             .pickerStyle(.segmented)
             ForEach(ExtensionSlots.barSettings.indices, id: \.self) { ExtensionSlots.barSettings[$0]() }
-            if let preview { Image(nsImage: preview).renderingMode(.template).accessibilityLabel("Aperçu de la barre") }
+            if let preview { Image(nsImage: preview).renderingMode(.template).accessibilityLabel(L10n.tr("Aperçu de la barre", en: "Menu bar preview")) }
         }
     }
 
@@ -472,7 +486,7 @@ private struct BarSettings: View {
         var gauges = accounts.barPresentation.gauges
         if gauges.isEmpty {
             gauges = [BarGauge(provider: accounts.primary ?? .claude,
-                               quota: Quota(id: "apercu", title: "5 heures", used: 62, reset: nil, weekly: false, period: "5 h"))]
+                               quota: Quota(id: "apercu", title: L10n.tr("5 heures", en: "5 hours"), used: 62, reset: nil, weekly: false, period: "5 h"))]
         }
         return appearance.image(gauges: gauges, style: barStyle)
     }

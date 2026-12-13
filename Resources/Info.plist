@@ -3,6 +3,11 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>fr</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>fr</string>
+    <string>en</string>
+  </array>
   <key>CFBundleExecutable</key><string>Bief</string>
   <key>CFBundleIconFile</key><string>Bief.icns</string>
   <key>CFBundleIdentifier</key><string>io.github.oradixx.M5Bar</string>

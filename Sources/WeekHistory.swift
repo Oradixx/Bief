@@ -15,30 +15,32 @@ struct WeekHistory: View {
                 WeekChart(current: comparison.current, previous: comparison.previous, reset: comparison.reset,
                           shift: comparison.shift)
                     .accessibilityElement()
-                    .accessibilityLabel("Tendance de la semaine, \(title)")
+                    .accessibilityLabel(L10n.tr("Tendance de la semaine, \(title)", en: "Weekly trend, \(title)"))
                     .accessibilityValue(Self.trendSummary(current: comparison.current, previous: comparison.previous))
             }
             ForEach(weeks) { week in
                 HStack(spacing: 8) {
-                    Text(week.current ? "en cours" : "au " + Values.dayAndMonth(week.end.addingTimeInterval(-1)))
+                    Text(week.current ? L10n.tr("en cours", en: "current")
+                         : L10n.tr("au ", en: "to ") + Values.dayAndMonth(week.end.addingTimeInterval(-1)))
                         .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .frame(minWidth: 68, alignment: .leading)
                     QuotaBar(used: week.peak)
-                    Text("\(Int(week.peak.rounded())) %").monospacedDigit()
+                    Text(L10n.percent(Int(week.peak.rounded()))).monospacedDigit()
                         .fixedSize(horizontal: true, vertical: false)
                         .frame(minWidth: 40, alignment: .trailing)
                 }
                 .accessibilityElement(children: .combine)
             }
         }
-        .help("Plus haut relevé de chaque semaine. Une semaine sans relevé à sa fin peut avoir fini plus haut.")
+        .help(L10n.tr("Plus haut relevé de chaque semaine. Une semaine sans relevé à sa fin peut avoir fini plus haut.",
+                     en: "Highest reading of each week. A week with no reading at its end may have finished higher."))
     }
 
     private static func trendSummary(current: [UsageJournal.Sample], previous: [UsageJournal.Sample]) -> String {
         var parts: [String] = []
-        if let last = current.last { parts.append("cette semaine : \(Int(last.used.rounded())) %") }
-        if let prev = previous.last { parts.append("semaine précédente : \(Int(prev.used.rounded())) %") }
+        if let last = current.last { parts.append(L10n.tr("cette semaine : ", en: "this week: ") + L10n.percent(Int(last.used.rounded()))) }
+        if let prev = previous.last { parts.append(L10n.tr("semaine précédente : ", en: "previous week: ") + L10n.percent(Int(prev.used.rounded()))) }
         return parts.joined(separator: ", ")
     }
 }
@@ -70,9 +72,9 @@ private struct WeekChart: View {
             .frame(height: 30)
             .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.06)))
             HStack(spacing: 8) {
-                if UsageJournal.hasTrend(current) { legend("cette semaine", Color.accentColor, width: 2) }
-                if UsageJournal.hasTrend(previous) { legend("précédente", Color.secondary.opacity(0.45), width: 1.5) }
-                legend("usage régulier", Color.secondary.opacity(0.6), width: 1, dash: [3, 2])
+                if UsageJournal.hasTrend(current) { legend(L10n.tr("cette semaine", en: "this week"), Color.accentColor, width: 2) }
+                if UsageJournal.hasTrend(previous) { legend(L10n.tr("précédente", en: "previous"), Color.secondary.opacity(0.45), width: 1.5) }
+                legend(L10n.tr("usage régulier", en: "steady usage"), Color.secondary.opacity(0.6), width: 1, dash: [3, 2])
             }
             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }

@@ -129,8 +129,8 @@ enum BarStyle: String, CaseIterable, Identifiable {
     var name: String {
         switch self {
         case .arc: return "Arc"
-        case .ring: return "Anneau"
-        case .percent: return "Pourcentage"
+        case .ring: return L10n.tr("Anneau", en: "Ring")
+        case .percent: return L10n.tr("Pourcentage", en: "Percentage")
         }
     }
     static var current: BarStyle { BarStyle(rawValue: UserDefaults.standard.string(forKey: "barStyle") ?? "") ?? .arc }
@@ -189,7 +189,7 @@ struct StatusGauge: View {
     var style: BarStyle = .arc
     var body: some View {
         let percent = barPercent(quota.used)
-        let period = quota.period ?? (quota.weekly ? "sem." : "")
+        let period = quota.period ?? (quota.weekly ? L10n.tr("sem.", en: "wk") : "")
         Group {
             switch style {
             case .arc:
@@ -201,7 +201,7 @@ struct StatusGauge: View {
                         GaugeLogo(provider: provider).opacity(0.88).position(x: 13, y: 12.7)
                     }
                     .frame(width: 26, height: 22)
-                    if !["", "5 h", "sem."].contains(period) {
+                    if !["", "5 h", "sem.", "wk"].contains(period) {
                         Text(period).font(.system(size: 10.5, weight: .medium)).lineLimit(1).fixedSize().offset(y: 2.5)
                     }
                 }
@@ -224,7 +224,7 @@ struct StatusGauge: View {
                 HStack(spacing: 3) {
                     GaugeLogo(provider: provider, size: 13)
                     VStack(alignment: .leading, spacing: -3) {
-                        Text("\(percent) %").font(.system(size: 11, weight: .bold).monospacedDigit())
+                        Text(L10n.percent(percent)).font(.system(size: 11, weight: .bold).monospacedDigit())
                         if !period.isEmpty { Text(period).font(.system(size: 9, weight: .medium)) }
                     }.lineLimit(1).fixedSize()
                 }

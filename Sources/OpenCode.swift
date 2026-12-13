@@ -25,7 +25,7 @@ enum OpenCodeProvider {
         logo: .svg("opencode"),
         refreshInterval: 900,
         installURL: URL(string: "https://opencode.ai/"),
-        unavailableStatus: "OpenCode introuvable",
+        unavailableText: { L10n.tr("OpenCode introuvable", en: "OpenCode not found") },
         locate: { CommandRunner.findExecutable("opencode") },
         probe: { probe($0) }
     )
@@ -65,7 +65,7 @@ enum OpenCodeProvider {
     }
 
     private static func requestsText(_ count: Int) -> String {
-        "\(count) requête\(count > 1 ? "s" : "")"
+        L10n.tr("\(count) requête\(count > 1 ? "s" : "")", en: "\(count) request\(count > 1 ? "s" : "")")
     }
 
     private static func shortModelName(_ key: String) -> String {
@@ -82,17 +82,19 @@ enum OpenCodeProvider {
             }
         guard !active.isEmpty else {
             return Reading(plan: nil,
-                           limits: [Quota.counter(id: "week", title: "7 jours", value: "0 requête", detail: "0 tokens")],
-                           source: "Client OpenCode")
+                           limits: [Quota.counter(id: "week", title: L10n.tr("7 jours", en: "7 days"),
+                                                  value: L10n.tr("0 requête", en: "0 requests"), detail: "0 tokens")],
+                           source: L10n.tr("Client OpenCode", en: "OpenCode client"))
         }
         let top = active.prefix(4)
         var limits: [Quota] = top.map { key, w in
             let d = today[key] ?? Usage()
             return Quota.counter(
                 id: key,
-                title: shortModelName(key) + " · 7 jours",
+                title: shortModelName(key) + L10n.tr(" · 7 jours", en: " · 7 days"),
                 value: requestsText(w.requests),
-                detail: "\(Values.tokens(w.tokens)) tokens · aujourd’hui : \(requestsText(d.requests)), \(Values.tokens(d.tokens)) tokens"
+                detail: L10n.tr("\(Values.tokens(w.tokens)) tokens · aujourd’hui : \(requestsText(d.requests)), \(Values.tokens(d.tokens)) tokens",
+                                en: "\(Values.tokens(w.tokens)) tokens · today: \(requestsText(d.requests)), \(Values.tokens(d.tokens)) tokens")
             )
         }
         let rest = active.dropFirst(4)
@@ -101,18 +103,19 @@ enum OpenCodeProvider {
             let dSum = rest.map { today[$0.key] ?? Usage() }.reduce(Usage(), +)
             limits.append(Quota.counter(
                 id: "others",
-                title: "Autres (\(rest.count)) · 7 jours",
+                title: L10n.tr("Autres (\(rest.count)) · 7 jours", en: "Others (\(rest.count)) · 7 days"),
                 value: requestsText(wSum.requests),
-                detail: "\(Values.tokens(wSum.tokens)) tokens · aujourd’hui : \(requestsText(dSum.requests)), \(Values.tokens(dSum.tokens)) tokens"
+                detail: L10n.tr("\(Values.tokens(wSum.tokens)) tokens · aujourd’hui : \(requestsText(dSum.requests)), \(Values.tokens(dSum.tokens)) tokens",
+                                en: "\(Values.tokens(wSum.tokens)) tokens · today: \(requestsText(dSum.requests)), \(Values.tokens(dSum.tokens)) tokens")
             ))
         }
-        return Reading(plan: nil, limits: limits, source: "Client OpenCode")
+        return Reading(plan: nil, limits: limits, source: L10n.tr("Client OpenCode", en: "OpenCode client"))
     }
 
     static func probe(_ binary: URL) -> ProbeResult {
         guard let today = usage(binary: binary, period: ["--days", "0"]),
               let week = usage(binary: binary, period: ["--days", "7"]) else {
-            return .failed("OpenCode n’a pas répondu (opencode stats).")
+            return .failed(L10n.tr("OpenCode n’a pas répondu (opencode stats).", en: "OpenCode did not respond (opencode stats)."))
         }
         return .available(reading(today: today, week: week))
     }

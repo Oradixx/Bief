@@ -5,6 +5,7 @@ import AppKit
 @main @MainActor
 enum ExtensionsTests {
     static func main() async throws {
+        L10n.override = .fr
         identity()
         precondition(ExtensionSlots.panelCards.isEmpty && ExtensionSlots.settingsSections.isEmpty
                      && ExtensionSlots.panelMacStatus == nil && ExtensionSlots.barAccessory == nil && ExtensionSlots.panelWillOpen.isEmpty
