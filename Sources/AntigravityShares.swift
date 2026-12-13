@@ -115,9 +115,26 @@ enum AntigravityShares {
             let cleanDisplay = displayName.map(cleanModelName).flatMap { $0.isEmpty ? nil : $0 }
             let cleanRaw = rawID.map(cleanModelName).flatMap { $0.isEmpty ? nil : $0 }
             guard let name = cleanDisplay ?? cleanRaw else { continue }
-            let key = (cleanRaw ?? name).lowercased().replacingOccurrences(of: " ", with: "-")
+            let key = cleanModelKey(cleanRaw ?? name)
             models[id] = ModelInfo(key: key, name: name)
         }
+    }
+
+    /// Normalise les variantes d'identifiant (« gemini-4-hydrogen-tiered-high » → « gemini-4-hydrogen »,
+    /// « claude-opus-5.5 » → « claude-opus-5-5 ») pour regrouper le même modèle et correspondre aux tarifs API.
+    static func cleanModelKey(_ raw: String) -> String {
+        var key = raw.lowercased().replacingOccurrences(of: " ", with: "-")
+        key = key.replacingOccurrences(
+            of: #"-(?:tiered-)?(?:low|medium|high|xhigh|max|none)$"#,
+            with: "",
+            options: .regularExpression
+        )
+        key = key.replacingOccurrences(
+            of: #"^(claude-(?:opus|sonnet|haiku|fable)-\d+)\.(\d+)$"#,
+            with: "$1-$2",
+            options: .regularExpression
+        )
+        return key
     }
 
     private static func parseStep(_ data: Data) -> (seconds: UInt64, enumID: UInt64?, input: Int, output: Int)? {
@@ -171,13 +188,40 @@ enum AntigravityShares {
     }
 
     private static func scanDatabase(_ file: URL, since: Date, until: Date) -> DatabaseResult {
+        switch scanDatabaseOnce(file, since: since, until: until) {
+        case .ok(let counts):
+            return .ok(counts)
+        case .unreadable:
+            // Une base WAL activement écrite peut être verrouillée ou sans -shm accessible en lecture seule :
+            // on relit un instantané temporaire (.db + -wal + -shm) sans toucher à la base d'origine.
+            return scanDatabaseSnapshot(file, since: since, until: until)
+        }
+    }
+
+    private static func scanDatabaseSnapshot(_ file: URL, since: Date, until: Date) -> DatabaseResult {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("bief-agy-\(UUID().uuidString)", isDirectory: true)
+        guard (try? fm.createDirectory(at: tempDir, withIntermediateDirectories: true)) != nil else { return .unreadable }
+        defer { try? fm.removeItem(at: tempDir) }
+        let tempDB = tempDir.appendingPathComponent(file.lastPathComponent)
+        guard (try? fm.copyItem(at: file, to: tempDB)) != nil else { return .unreadable }
+        for suffix in ["-wal", "-shm"] {
+            let sidecar = URL(fileURLWithPath: file.path + suffix)
+            if fm.fileExists(atPath: sidecar.path) {
+                try? fm.copyItem(at: sidecar, to: URL(fileURLWithPath: tempDB.path + suffix))
+            }
+        }
+        return scanDatabaseOnce(tempDB, since: since, until: until)
+    }
+
+    private static func scanDatabaseOnce(_ file: URL, since: Date, until: Date) -> DatabaseResult {
         var database: OpaquePointer?
         guard sqlite3_open_v2(file.path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
             sqlite3_close(database)
             return .unreadable
         }
         defer { sqlite3_close(database) }
-        sqlite3_busy_timeout(database, 250)
+        sqlite3_busy_timeout(database, 1500)
 
         var models: [UInt64: ModelInfo] = [:]
         var genStmt: OpaquePointer?

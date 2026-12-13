@@ -125,6 +125,7 @@ enum ApiPrices {
         "gemini-3.1-pro-preview": (2, 12), "gemini-3.1-flash-lite": (0.25, 1.5),
         "gemini-3.8-flash": (0.75, 3.75), // tarif publié jusqu’au 2026-12-31
         "gemini-4-hydrogen": (1.5, 7.5), "gemini-4-neon": (3, 15), "gemini-4-argon": (4, 20), "gemini-4-carbon": (4, 20),
+        "gemini-flash-worker-agy": (1.5, 7.5), "gemini-pro-orchestrator-neon": (3, 15),
     ]
     // https://docs.mistral.ai/inference/pricing et https://mistral.ai/news/mistral-vibe-2-0/
     private static let mistral: [String: Rate] = [
@@ -139,7 +140,10 @@ enum ApiPrices {
     ]
 
     private static func modelID(_ name: String) -> String {
-        name.lowercased().replacingOccurrences(of: #"-(?:\d{8}|\d{4}-\d{2}-\d{2})$"#, with: "", options: .regularExpression)
+        name.lowercased()
+            .replacingOccurrences(of: #"-(?:\d{8}|\d{4}-\d{2}-\d{2})$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"-(?:tiered-)?(?:low|medium|high|xhigh|max|none)$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"^(claude-(?:opus|sonnet|haiku|fable)-\d+)\.(\d+)$"#, with: "$1-$2", options: .regularExpression)
     }
 
     /// La clé d’un relevé OpenCode commence par le fournisseur. Les fournisseurs locaux et les variantes
