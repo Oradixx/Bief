@@ -13,6 +13,7 @@ struct ConnectionsView: View {
     let finish: () -> Void
     @ObservedObject private var customStore = CustomProviderStore.shared
     @StateObject private var sheet = ConnectionsSheetState()
+    @ObservedObject private var keyPrompt = OpenRouterKeyPrompt.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -76,6 +77,13 @@ struct ConnectionsView: View {
             }
         }
         .padding(20)
+
+        .sheet(isPresented: $keyPrompt.requested) {
+            OpenRouterKeySheet(saved: {
+                accounts.discover()
+                if let p = Provider(rawValue: OpenRouterProvider.id), accounts.enabled.contains(p) { accounts.refresh(p) }
+            }, close: { keyPrompt.requested = false })
+        }
         .sheet(item: $sheet.editing) { config in
             CustomProviderEditor(initial: config) { saved in
                 let isNew = config.id.isEmpty
@@ -131,11 +139,14 @@ struct ConnectionsView: View {
             }
             Menu {
                 if accounts.clients[p] != nil {
-                    if accounts.canConnect(p) { Button(L10n.tr("Se connecter avec le client…", en: "Sign in with client…")) { accounts.connect(p) } }
+                    if accounts.canConnect(p), p.rawValue != OpenRouterProvider.id { Button(L10n.tr("Se connecter avec le client…", en: "Sign in with client…")) { accounts.connect(p) } }
                     if accounts.enabled.contains(p) {
                         Button(L10n.tr("Vérifier la connexion", en: "Check connection")) { accounts.refresh(p) }
                         Button(L10n.tr("Définir comme principal", en: "Set as primary")) { accounts.select(p) }
                     }
+                }
+                if p.rawValue == OpenRouterProvider.id {
+                    Button(L10n.tr("Clé API…", en: "API key…")) { keyPrompt.requested = true }
                 }
                 if p.builtin != nil { Button(L10n.tr("Choisir l’exécutable…", en: "Choose executable…")) { accounts.choosePath(for: p) } }
                 if p.isCustom, let config = customStore.config(id: p.rawValue) {

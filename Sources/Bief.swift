@@ -39,6 +39,7 @@ final class Bief: NSObject, NSApplicationDelegate {
     private var styleObserver: AnyCancellable?
     private var extensionObserver: AnyCancellable?
     private var statusObserver: AnyCancellable?
+    private var keyRequestObserver: AnyCancellable?
     private var timer: Timer?
     private var fastTimer: Timer?
     private var lastBarSignature: BarRenderSignature?
@@ -53,6 +54,7 @@ final class Bief: NSObject, NSApplicationDelegate {
             exit(78)
         }
         ProviderRegistry.registerDefault(OpenCodeProvider.definition)
+        ProviderRegistry.registerDefault(OpenRouterProvider.definition)
         CustomProviderStore.shared.loadAndRegister()
         if StatusCommand.requested(CommandLine.arguments) {
             ProviderRegistry.seal()
@@ -113,6 +115,8 @@ final class Bief: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        keyRequestObserver = NotificationCenter.default.publisher(for: .openRouterKeyRequested)
+            .receive(on: RunLoop.main).sink { [weak self] _ in self?.showSettings(.providers) }
         budget.following = { [weak accounts] in accounts?.enabled.map(\.rawValue) ?? [] }
         budget.detectedPlan = { [weak accounts] key in
             Provider(rawValue: key).flatMap { accounts?.readings[$0]?.value.plan }
