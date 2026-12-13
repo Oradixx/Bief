@@ -28,6 +28,8 @@ const water = document.querySelectorAll('.water');
 const forecast = document.querySelector('output');
 
 function updateGauge() {
+  // The slider always takes precedence over the first fill.
+  dial.classList.remove('arriving');
   const value = quota.valueAsNumber;
   const projected = Math.round(value * 300 / 140);
   used.forEach(text => { text.textContent = value + '%'; });
@@ -45,9 +47,25 @@ function updateGauge() {
     forecast.textContent = 'At this pace, you’ll use about ' + projected + '% by reset.';
   }
 }
+const dial = document.querySelector('.dial');
 quota.hidden = false;
 quota.addEventListener('input', updateGauge);
 updateGauge();
+
+// Keep the full page visible if motion or the observer is unavailable.
+const motion = window.matchMedia('(prefers-reduced-motion: no-preference)');
+if (motion.matches && 'IntersectionObserver' in window) {
+  const entrances = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entrances.unobserve(entry.target);
+      if (motion.matches) entry.target.classList.add('arriving');
+    }
+  });
+  document.querySelectorAll('.breakdown ul, .dial, .setup').forEach(element => {
+    entrances.observe(element);
+  });
+}
 
 const copy = document.querySelector('.copy');
 const commands = document.querySelector('pre code');

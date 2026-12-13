@@ -74,6 +74,10 @@ Use an 84% reading area capped at 1240px. The crest occupies the right edge, wit
 
 Use soft offset shadows for the menu strip, its panel and the setup screenshot. Separate long sections with whitespace and fine rules. The two marine prints run edge to edge.
 
+## Motion
+
+The opening swell and gulls follow the scroll position. The harbor settles around the red sail as it comes into view. Use native scroll timelines where supported. The token bars draw in sequence, the dial fills to the example reading and the setup screenshot settles once on entry. Direct input interrupts the fill. Keep all copy and actions visible, preserve native scrolling and use the final still composition with reduced motion.
+
 ## Shapes
 
 The app icon supplies the arc and the wave. Use rounded rectangular actions, a small pointer under the gauge and a circular opening for the water level. Preserve the proportions of the panel and screenshots.
