@@ -49,14 +49,14 @@
           <h1 id="headline">Cloud quotas.<br><em>Local models.</em></h1>
           <p>See where your AI tokens go and what you pay each month, right in your Mac’s menu bar.</p>
           <div class="actions">
-            <a class="button primary" href="https://github.com/Oradixx/Bief/releases/download/v0.3.0/Bief-0.3.0-installation.zip">
+            <a class="button primary" href="https://github.com/Oradixx/Bief/releases/download/v0.4.1/Bief-0.4.1-installation.zip">
               <svg aria-hidden="true"><use href="#apple"/></svg>Download for Mac
             </a>
             <a class="button secondary" href="#homebrew">
               <svg aria-hidden="true"><use href="#terminal"/></svg>Homebrew
             </a>
           </div>
-          <p class="requirements">Free &amp; open source <span>·</span> macOS 13+ <span>·</span> <a href="#install">Builds locally</a></p>
+          <p class="requirements">Free &amp; open source <span>·</span> macOS 13+ <span>·</span> English &amp; French <span>·</span> <a href="#install">Builds locally</a></p>
         </div>
 
         <svg class="gulls" viewBox="0 0 120 90" aria-hidden="true">
@@ -95,6 +95,7 @@
         <li><img src="assets/logos/mistral.svg" alt="">Mistral Vibe</li>
         <li><img src="assets/logos/antigravity.svg" alt="">Antigravity</li>
         <li><img src="assets/logos/opencode.svg" alt="">OpenCode</li>
+        <li><img src="assets/logos/openrouter.svg" alt="">OpenRouter</li>
         <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21V11a9 9 0 0 1 18 0v10l-4.5-3-4.5 3-4.5-3Z"/><path d="M9 10v3m6-3v3"/></svg>Kiro</li>
       </ul>
     </section>
@@ -103,7 +104,7 @@
       <div>
         <h2>Which plans are <em>worth keeping?</em></h2>
         <p>Enter what you pay for a plan. Bief shows your highest weekly quota usage alongside the price once it has enough readings for at least three of the last four weeks.</p>
-        <p>Before you renew, review up to eight weeks of history and compare your price with published plans and student offers. Bief tracks when discounts end and totals your monthly spending by currency.</p>
+        <p>Before you renew, review up to eight weeks of history, see an estimated 30-day Claude API equivalent next to your plan price, spot idle subscriptions, and compare what you pay with published plans and student offers. Switch to <strong>Priority</strong> mode to see only quotas at risk or about to go unused before reset — with optional resume notifications when a saturated window resets.</p>
       </div>
       <figure class="breakdown">
         <figcaption><strong>16.3M tokens</strong>7-day example</figcaption>
@@ -149,7 +150,7 @@
         <div>
           <h2>Low on quota?<br><em>Go local.</em></h2>
           <p>Bief estimates whether you’ll run out before your quota resets. Check which models are loaded, how much memory is free and whether your Mac is running hot.</p>
-          <p><strong>Planned for 0.4.0</strong> · Load a model with one click in your Mac’s menu bar. Switch it off to free up memory when you’re done.</p>
+          <p>Load a model with one click in your Mac’s menu bar on Ollama, LM Studio 0.4+ or <code>llama-server</code> in router mode. Switch it off to free up memory when you’re done, or open the app straight from the card when offline.</p>
           <figure class="model-preview" hidden>
             <div class="model-row">
               <span>Ollama <strong>qwen3:8b</strong></span>
@@ -194,7 +195,7 @@
       <div class="wrap shortcuts" id="launchers">
         <div>
           <h2>Open your <em>apps.</em></h2>
-          <p>Choose your apps in <strong lang="fr">Lanceurs rapides</strong> (Quick Launch). Open them right from Bief’s menu bar panel. Each shortcut disappears while its app is running and returns when you quit.</p>
+          <p>Choose your apps in <strong>Quick Launch</strong>. Open them right from Bief’s menu bar panel. Each shortcut disappears while its app is running and returns when you quit.</p>
         </div>
         <div class="launcher-demo" hidden>
           <div class="launcher-row" role="group" aria-label="Quick Launch simulation">
@@ -215,8 +216,8 @@
     <section class="wrap spread chapter" id="providers">
       <div>
         <h2>Already signed in? <em>Start there.</em></h2>
-        <p>Choose <strong lang="fr">Suivre le quota</strong> (track quota) next to a detected client. Bief reuses your session if it’s still valid.</p>
-        <p>Have an internal tool or a provider of your own? Add a local JSON file or a script that reports your quota. Test it right in Bief.</p>
+        <p>Choose <strong>Track quota</strong> next to a detected client (or save an OpenRouter API key in macOS Keychain). Bief reuses your session if it’s still valid.</p>
+        <p>Have an internal tool, a provider of your own, or a terminal status bar? Add a local JSON file or script, or read live quotas from your own scripts and agents with <code>Bief --json</code> (no local server or daemon).</p>
         <a class="link" href="https://github.com/Oradixx/Bief#connect-a-provider">Check client requirements <svg aria-hidden="true"><use href="#out"/></svg></a>
       </div>
       <figure class="setup">
@@ -226,7 +227,7 @@
             <path pathLength="1" d="M903 238C808 220 650 236 647 282S800 332 904 318C1036 300 1013 234 849 232" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
           </svg>
         </a>
-        <figcaption>First launch with demo clients. The app is in French.</figcaption>
+        <figcaption>First launch with demo clients. Available in English and French.</figcaption>
       </figure>
     </section>
 
@@ -251,7 +252,11 @@
         </details>
         <details>
           <summary>Local models</summary>
-          <p>Bief 0.3.0 only reads status from the servers you add. Model controls are planned for 0.4.0 on supported local servers running Ollama, LM Studio 0.4+ or llama-server in router mode. Other OpenAI-compatible servers will remain read-only.</p>
+          <p>Bief reads status from the local servers you add and supports one-click load/unload on Ollama, LM Studio 0.4+ and <code>llama-server</code> in router mode, restricted strictly to <code>127.0.0.1</code> and <code>localhost</code>. Other OpenAI-compatible servers remain read-only.</p>
+        </details>
+        <details>
+          <summary>OpenRouter &amp; <code>status.json</code></summary>
+          <p>OpenRouter API keys live exclusively in the macOS Keychain and are sent only over HTTPS to <code>openrouter.ai</code> without redirects. <code>status.json</code> is written atomically in mode <code>0600</code> without budget amounts or keys by default.</p>
         </details>
       </div>
     </section>
@@ -259,12 +264,12 @@
     <section class="install" id="install">
       <div class="wrap">
         <h2>Get <em>Bief.</em></h2>
-        <p>Both methods build Bief 0.3.0 on your Mac. You’ll need macOS 13 or later, Apple silicon or Intel, and Apple developer tools with Swift 5.9 or later.</p>
+        <p>Both methods build Bief 0.4.1 on your Mac. You’ll need macOS 13 or later, Apple silicon or Intel, and Apple developer tools with Swift 5.9 or later.</p>
         <div class="methods">
           <div>
             <h3>From the Finder</h3>
             <p>Unzip the download and open <code>Install.command</code>. If prompted, install Apple’s tools, then run it again. The first build can take a few minutes.</p>
-            <a class="button primary" href="https://github.com/Oradixx/Bief/releases/download/v0.3.0/Bief-0.3.0-installation.zip"><svg aria-hidden="true"><use href="#apple"/></svg>Download ZIP</a>
+            <a class="button primary" href="https://github.com/Oradixx/Bief/releases/download/v0.4.1/Bief-0.4.1-installation.zip"><svg aria-hidden="true"><use href="#apple"/></svg>Download ZIP</a>
           </div>
           <div id="homebrew">
             <h3>With Homebrew</h3>
@@ -286,7 +291,7 @@ bief</code></pre>
 
   <footer class="wrap">
     <a class="brand" href="#top"><img src="assets/bief.svg" width="36" height="36" alt="">Bief</a>
-    <a href="https://github.com/Oradixx/Bief/releases/tag/v0.3.0">Release notes</a>
+    <a href="https://github.com/Oradixx/Bief/releases/tag/v0.4.1">Release notes</a>
     <a href="https://github.com/Oradixx/Bief/blob/main/LICENSE">MIT license</a>
     <a href="https://github.com/Oradixx/Bief#license-and-credits">Credits</a>
   </footer>
