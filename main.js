@@ -52,6 +52,23 @@ quota.hidden = false;
 quota.addEventListener('input', updateGauge);
 updateGauge();
 
+// This preview only changes page state. It never contacts a model server.
+const modelPreview = document.querySelector('.model-preview');
+const modelSwitch = modelPreview.querySelector('button');
+const modelStatus = modelPreview.querySelector('[role="status"]');
+modelPreview.hidden = false;
+modelSwitch.addEventListener('click', () => {
+  if (modelSwitch.hasAttribute('aria-disabled')) return;
+  const load = modelSwitch.getAttribute('aria-checked') === 'false';
+  modelSwitch.setAttribute('aria-disabled', 'true');
+  modelStatus.textContent = load ? 'Loading…' : 'Unloading…';
+  setTimeout(() => {
+    modelSwitch.setAttribute('aria-checked', String(load));
+    modelStatus.textContent = load ? 'Loaded' : 'Unloaded';
+    modelSwitch.removeAttribute('aria-disabled');
+  }, 550);
+});
+
 // Simulate the app's row of closed apps without opening anything on the device.
 const launchers = document.querySelector('.launcher-demo');
 const shortcuts = launchers.querySelectorAll('.launcher-row button');

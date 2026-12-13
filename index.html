@@ -144,12 +144,20 @@
         <path d="M0 143Q95 155 262 118T569 118T960 126T1270 109T1440 130V181H0Z" fill="var(--ink)"/>
       </svg>
     </div>
-    <section class="deep">
+    <section class="deep" id="local-models">
       <div class="wrap spread">
         <div>
           <h2>Low on quota?<br><em>Go local.</em></h2>
-          <p>Let Bief put the quotas most at risk in your menu bar. When it knows the reset time and window length, it estimates whether you’ll run out early at your current pace.</p>
-          <p>Before you switch to a local model, check what’s loaded in Ollama, how much memory is free and whether your Mac is running hot. You can also connect LM Studio or llama-server.</p>
+          <p>Bief estimates whether you’ll run out before your quota resets. Check which models are loaded, how much memory is free and whether your Mac is running hot.</p>
+          <p><strong>Planned for 0.4.0</strong> · Load a model with one click in your Mac’s menu bar. Switch it off to free up memory when you’re done.</p>
+          <figure class="model-preview" hidden>
+            <div class="model-row">
+              <span>Ollama <strong>qwen3:8b</strong></span>
+              <span role="status">Unloaded</span>
+              <button type="button" role="switch" aria-checked="false" aria-label="Load qwen3:8b in the demo"></button>
+            </div>
+            <figcaption>Try the switch. This demo doesn’t connect to your Mac.</figcaption>
+          </figure>
         </div>
         <figure class="demo">
           <svg class="dial" viewBox="0 0 320 256" aria-hidden="true">
@@ -185,7 +193,7 @@
       </div>
       <div class="wrap shortcuts" id="launchers">
         <div>
-          <h2>One click to <em>open.</em></h2>
+          <h2>Open your <em>apps.</em></h2>
           <p>Choose your apps in <strong lang="fr">Lanceurs rapides</strong> (Quick Launch). Open them right from Bief’s menu bar panel. Each shortcut disappears while its app is running and returns when you quit.</p>
         </div>
         <div class="launcher-demo" hidden>
@@ -243,7 +251,7 @@
         </details>
         <details>
           <summary>Local models</summary>
-          <p>Check loaded models, available memory and thermal pressure. Bief sends read-only requests to the local Ollama or OpenAI-compatible servers you add.</p>
+          <p>Bief 0.3.0 only reads status from the servers you add. Model controls are planned for 0.4.0 on supported local servers running Ollama, LM Studio 0.4+ or llama-server in router mode. Other OpenAI-compatible servers will remain read-only.</p>
         </details>
       </div>
     </section>
