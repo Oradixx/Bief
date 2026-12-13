@@ -217,7 +217,7 @@
       <div>
         <h2>Already signed in? <em>Start there.</em></h2>
         <p>Choose <strong>Track quota</strong> next to a detected client (or save an OpenRouter API key in macOS Keychain). Bief reuses your session if it’s still valid.</p>
-        <p>Have an internal tool, a provider of your own, or a terminal status bar? Add a local JSON file or script, or read live quotas from your own scripts and agents with <code>Bief --json</code> (no local server or daemon).</p>
+        <p>Have an internal tool, a provider of your own, or a terminal status bar? Add a local JSON file or script, or read saved quotas from your own scripts and agents with <code>Bief --json</code> (add <code>--refresh</code> for a live read — no local server or daemon).</p>
         <a class="link" href="https://github.com/Oradixx/Bief#connect-a-provider">Check client requirements <svg aria-hidden="true"><use href="#out"/></svg></a>
       </div>
       <figure class="setup">
@@ -256,7 +256,7 @@
         </details>
         <details>
           <summary>OpenRouter &amp; <code>status.json</code></summary>
-          <p>OpenRouter API keys live exclusively in the macOS Keychain and are sent only over HTTPS to <code>openrouter.ai</code> without redirects. <code>status.json</code> is written atomically in mode <code>0600</code> without budget amounts or keys by default.</p>
+          <p>OpenRouter API keys live exclusively in the macOS Keychain and are sent only over HTTPS to <code>openrouter.ai</code> without redirects. <code>status.json</code> is written atomically in mode <code>0600</code>, never contains keys, and omits budget amounts by default.</p>
         </details>
       </div>
     </section>
