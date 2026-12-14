@@ -313,7 +313,7 @@ struct QuotasPanel: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         } else if panel.compact && panel.priorityOnly {
-            compactPriorityCard(providers)
+            TimelineView(.everyMinute) { compactPriorityCard(providers, now: $0.date) }
         } else {
             ForEach(providers) { card($0) }
         }
@@ -327,8 +327,7 @@ struct QuotasPanel: View {
         if shares.shown { SharesCard(model: shares, shared: shared, compact: panel.compact) }
     }
 
-    private func compactPriorityCard(_ providers: [Provider]) -> some View {
-        let now = Date()
+    private func compactPriorityCard(_ providers: [Provider], now: Date) -> some View {
         let items: [(id: String, provider: Provider, quota: Quota, priority: QuotaPriority, used: Double, rank: Int)] =
             providers.enumerated().flatMap { pOffset, provider in
                 Essentials.essentialLimits(for: provider, in: accounts.readings[provider]?.value.limits ?? []).enumerated().compactMap { qOffset, quota in
@@ -570,7 +569,10 @@ struct UnusedCard: View {
     var compact = false
 
     var body: some View {
-        let now = Date()
+        TimelineView(.everyMinute) { content(now: $0.date) }
+    }
+
+    private func content(now: Date) -> some View {
         Card(compact: compact) {
             if compact {
                 CardHeader(title: L10n.tr("Inutilisés", en: "Unused")) { PanelSymbol(name: "moon.zzz") } trailing: { EmptyView() }
