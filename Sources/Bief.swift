@@ -11,12 +11,14 @@ final class Bief: NSObject, NSApplicationDelegate {
     private lazy var budget = BudgetModel(journal: accounts.journal, plans: plans)
     private let panelModel = PanelModel()
     private let settings = SettingsModel()
+    private let tasksStore = ProjectTasksStore()
     private var item: NSStatusItem!
     private let panel = NSPopover()
     private lazy var panelHost: NSHostingController<QuotasPanel> = {
         let host = NSHostingController(rootView: QuotasPanel(
             accounts: accounts, shares: shares, budget: budget, panel: panelModel,
-            open: { [weak self] in self?.showSettings($0) }))
+            open: { [weak self] in self?.showSettings($0) },
+            openTasks: { [weak self] in self?.showTasks() }))
         host.sizingOptions.insert(.preferredContentSize)
         return host
     }()
@@ -35,6 +37,8 @@ final class Bief: NSObject, NSApplicationDelegate {
 
     private var preparedPanelLimit: CGFloat?
     private var window: NSWindow?
+    private var tasksWindow: NSWindow?
+    private var tasksFocusObserver: AnyCancellable?
     private var observer: AnyCancellable?
     private var styleObserver: AnyCancellable?
     private var extensionObserver: AnyCancellable?
@@ -292,8 +296,29 @@ final class Bief: NSObject, NSApplicationDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
+    private func showTasks() {
+        panel.performClose(nil)
+        tasksStore.reloadIfChanged()
+        if tasksWindow == nil {
+            let content = ProjectTasksView(store: tasksStore)
+            let w = NSWindow(contentViewController: NSHostingController(rootView: content))
+            w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+            w.setContentSize(NSSize(width: 560, height: 380))
+            w.contentMinSize = NSSize(width: 480, height: 320)
+            w.isReleasedWhenClosed = false
+            w.center()
+            tasksWindow = w
+            tasksFocusObserver = NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification, object: w)
+                .receive(on: RunLoop.main).sink { [weak self] _ in self?.tasksStore.reloadIfChanged() }
+        }
+        updateSettingsTitle()
+        NSApp.activate(ignoringOtherApps: true)
+        tasksWindow?.makeKeyAndOrderFront(nil)
+    }
+
     private func updateSettingsTitle() {
         window?.title = "\(L10n.tr("Réglages", en: "Settings")) · \(AppIdentity.name)"
+        tasksWindow?.title = "\(L10n.tr("Tâches", en: "Tasks")) · \(AppIdentity.name)"
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

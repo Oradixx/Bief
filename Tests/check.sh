@@ -45,6 +45,7 @@ build_core_test localization Tests/LocalizationTests.swift
 build_core_test status Tests/StatusExportTests.swift
 build_core_test resume Tests/ResumeAlertsTests.swift
 build_core_test openrouter Tests/OpenRouterTests.swift
+build_core_test project-tasks Tests/ProjectTasksTests.swift
 # Optimisé : sans cela, les refus du registre arrêtent le programme (assertionFailure) au lieu de rendre `false`.
 build_test extensions -O "${library[@]}" Tests/ExtensionsTests.swift
 

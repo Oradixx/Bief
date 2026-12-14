@@ -408,6 +408,10 @@ private struct DisplaySettings: View {
                 Text(L10n.tr("Mémoire et température du Mac", en: "Mac memory and temperature")).frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
+            Toggle(isOn: $panel.showTasksButton) {
+                Text(L10n.tr("Bouton Tâches dans le panneau", en: "Tasks button in panel")).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
             Toggle(isOn: $panel.showBudget) {
                 Text(L10n.tr("Mon budget dans Abonnements", en: "My budget in Subscriptions")).frame(maxWidth: .infinity, alignment: .leading)
             }

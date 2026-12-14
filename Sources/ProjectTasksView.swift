@@ -1,0 +1,440 @@
+// Fenêtre dédiée « Tâches par projet » : colonne projets à gauche, checklist concise à droite.
+// Pas de @State : certaines installations de swiftc sans Xcode ne fournissent pas sa macro.
+
+import AppKit
+import SwiftUI
+
+@MainActor
+private final class ProjectTasksUIState: ObservableObject {
+    @Published var newTaskText = ""
+    @Published var renamingID: String?
+    @Published var renameDraft = ""
+    @Published var hoveredTaskID: String?
+    @Published var statusBanner: String?
+    @Published var copiedFilePath = false
+}
+
+struct ProjectTasksView: View {
+    @ObservedObject var store: ProjectTasksStore
+    @ObservedObject private var languageStore = LanguageStore.shared
+    @StateObject private var ui = ProjectTasksUIState()
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+            Divider()
+            detailPane
+        }
+        .frame(minWidth: 480, minHeight: 320)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.locale, languageStore.locale)
+        .onAppear { store.reloadIfChanged() }
+    }
+
+    // MARK: - Sidebar
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(L10n.tr("Projets", en: "Projects"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if store.totalPendingCount > 0 {
+                    Text("\(store.totalPendingCount)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
+
+            if store.projects.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L10n.tr("Aucun projet", en: "No projects"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Text(L10n.tr("Ajoute un dossier ou importe depuis T3 Code.",
+                                 en: "Add a folder or import from T3 Code."))
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(store.projects) { project in
+                            projectRow(project)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                }
+            }
+
+            if let statusBanner = ui.statusBanner {
+                Text(statusBanner)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.secondary.opacity(0.08))
+            }
+
+            Divider()
+
+            HStack(spacing: 6) {
+                Button(action: pickFolder) {
+                    Label(L10n.tr("Ajouter", en: "Add"), systemImage: "folder.badge.plus")
+                        .font(.caption)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.tr("Ajouter un dossier de projet", en: "Add a project folder"))
+
+                Spacer()
+
+                Button(action: runT3Import) {
+                    Label(L10n.tr("Scan T3", en: "Scan T3"), systemImage: "arrow.down.circle")
+                        .font(.caption)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.tr("Importer les projets enregistrés dans T3 Code (lecture seule)",
+                              en: "Import projects registered in T3 Code (read-only)"))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+        }
+        .frame(width: 185)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+    }
+
+    private func projectRow(_ project: ProjectEntry) -> some View {
+        let selected = store.selectedProject?.id == project.id
+        return Group {
+            if ui.renamingID == project.id {
+                TextField("", text: $ui.renameDraft, onCommit: {
+                    store.renameProject(id: project.id, name: ui.renameDraft)
+                    ui.renamingID = nil
+                })
+                .textFieldStyle(.roundedBorder)
+                .font(.callout)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 3)
+            } else {
+                Button {
+                    store.selectedProjectID = project.id
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "folder")
+                            .font(.caption)
+                            .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                            .accessibilityHidden(true)
+                        Text(project.name)
+                            .font(.callout.weight(selected ? .medium : .regular))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 4)
+                        if project.pendingCount > 0 {
+                            Text("\(project.pendingCount)")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.secondary.opacity(selected ? 0.2 : 0.12),
+                                            in: RoundedRectangle(cornerRadius: 4))
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(selected ? Color.accentColor.opacity(0.18) : Color.clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button(L10n.tr("Renommer", en: "Rename")) {
+                        ui.renameDraft = project.name
+                        ui.renamingID = project.id
+                    }
+                    Button(L10n.tr("Ouvrir dans le Finder", en: "Reveal in Finder")) {
+                        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: project.path)
+                    }
+                    Divider()
+                    Button(L10n.tr("Retirer de la liste", en: "Remove from list"), role: .destructive) {
+                        store.removeProject(id: project.id)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Detail
+
+    @ViewBuilder
+    private var detailPane: some View {
+        if let project = store.selectedProject {
+            VStack(alignment: .leading, spacing: 0) {
+                detailHeader(project)
+                Divider()
+                taskList(project)
+                Divider()
+                addTaskBar(project)
+            }
+        } else {
+            emptyState
+        }
+    }
+
+    private func detailHeader(_ project: ProjectEntry) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(project.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                Button {
+                    NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: project.path)
+                } label: {
+                    Text(project.displayPath)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .buttonStyle(.plain)
+                .help(L10n.tr("Ouvrir le dossier dans le Finder", en: "Reveal folder in Finder"))
+            }
+
+            Spacer(minLength: 8)
+
+            if project.completedCount > 0 {
+                Button {
+                    store.clearCompleted(projectID: project.id)
+                } label: {
+                    Image(systemName: "trash")
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help(L10n.tr("Effacer les tâches terminées", en: "Clear completed tasks"))
+                .accessibilityLabel(L10n.tr("Effacer les tâches terminées", en: "Clear completed tasks"))
+            }
+
+            Button(action: copyTasksFilePath) {
+                Image(systemName: ui.copiedFilePath ? "checkmark" : "doc.on.doc")
+                    .foregroundStyle(ui.copiedFilePath ? Color.green : Color.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("Copier le chemin de tasks.json (pour tes agents)",
+                          en: "Copy tasks.json path (for your agents)"))
+            .accessibilityLabel(L10n.tr("Copier le chemin du fichier de tâches", en: "Copy tasks file path"))
+
+            Button { store.reload(force: true) } label: {
+                Image(systemName: "arrow.clockwise")
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help(L10n.tr("Relire tasks.json", en: "Reload tasks.json"))
+            .accessibilityLabel(L10n.tr("Relire le fichier de tâches", en: "Reload tasks file"))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private func taskList(_ project: ProjectEntry) -> some View {
+        if project.tasks.isEmpty {
+            VStack(spacing: 6) {
+                Spacer()
+                Text(L10n.tr("Aucune tâche pour ce projet", en: "No tasks for this project"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Text(L10n.tr("Ajoute quelques mots ci-dessous ou laisse tes agents écrire dans tasks.json.",
+                             en: "Add a short note below or let your agents update tasks.json."))
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(project.tasks) { item in
+                        taskRow(item, in: project)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+            }
+        }
+    }
+
+    private func taskRow(_ item: ProjectTaskItem, in project: ProjectEntry) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Button {
+                store.toggleTask(projectID: project.id, taskID: item.id)
+            } label: {
+                Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
+                    .font(.callout)
+                    .foregroundStyle(item.done ? Color.green : Color.secondary)
+                    .frame(width: 18, height: 18)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(item.done ? L10n.tr("Marquer à faire", en: "Mark incomplete")
+                                          : L10n.tr("Marquer terminée", en: "Mark complete"))
+
+            Text(item.text)
+                .font(.callout)
+                .strikethrough(item.done, color: .secondary)
+                .foregroundStyle(item.done ? .secondary : .primary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                store.deleteTask(projectID: project.id, taskID: item.id)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .opacity(ui.hoveredTaskID == item.id ? 1 : 0.25)
+            .help(L10n.tr("Supprimer", en: "Delete"))
+            .accessibilityLabel(L10n.tr("Supprimer la tâche", en: "Delete task"))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(ui.hoveredTaskID == item.id ? Color.secondary.opacity(0.08) : Color.clear)
+        )
+        .onHover { inside in
+            ui.hoveredTaskID = inside ? item.id : (ui.hoveredTaskID == item.id ? nil : ui.hoveredTaskID)
+        }
+    }
+
+    private func addTaskBar(_ project: ProjectEntry) -> some View {
+        HStack(spacing: 8) {
+            TextField(L10n.tr("Nouvelle tâche courte…", en: "Short task…"), text: $ui.newTaskText)
+                .textFieldStyle(.plain)
+                .font(.callout)
+                .onSubmit { submitTask(for: project.id) }
+
+            Button {
+                submitTask(for: project.id)
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(ui.newTaskText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                     ? Color.secondary.opacity(0.4) : Color.accentColor)
+            }
+            .buttonStyle(.plain)
+            .disabled(ui.newTaskText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityLabel(L10n.tr("Ajouter la tâche", en: "Add task"))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "checklist")
+                .font(.system(size: 28))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(L10n.tr("Tâches par projet", en: "Project tasks"))
+                .font(.headline)
+            Text(L10n.tr("Un pense-bête local et privé, stocké dans un seul fichier JSON que tes agents peuvent aussi lire ou compléter.",
+                         en: "A local, private checklist stored in a single JSON file your agents can also read or update."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 280)
+            HStack(spacing: 8) {
+                Button(L10n.tr("Ajouter un dossier…", en: "Add folder…"), action: pickFolder)
+                    .buttonStyle(.borderedProminent)
+                Button(L10n.tr("Scanner T3 Code", en: "Scan T3 Code"), action: runT3Import)
+                    .buttonStyle(.bordered)
+            }
+            Button(action: copyTasksFilePath) {
+                Label(ui.copiedFilePath
+                      ? L10n.tr("Chemin copié", en: "Path copied")
+                      : L10n.tr("Copier le chemin de tasks.json", en: "Copy tasks.json path"),
+                      systemImage: ui.copiedFilePath ? "checkmark" : "doc.on.doc")
+                    .font(.caption)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(ui.copiedFilePath ? .green : .secondary)
+            .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(20)
+    }
+
+    // MARK: - Actions
+
+    private func submitTask(for projectID: String) {
+        guard store.addTask(projectID: projectID, text: ui.newTaskText) != nil else { return }
+        ui.newTaskText = ""
+    }
+
+    private func pickFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = L10n.tr("Ajouter", en: "Add")
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            store.addProject(path: url.path)
+        }
+    }
+
+    private func runT3Import() {
+        switch store.importFromT3() {
+        case .imported(let count):
+            let fr = count == 1 ? "1 projet T3 importé." : "\(count) projets T3 importés."
+            let en = count == 1 ? "1 T3 project imported." : "\(count) T3 projects imported."
+            flashStatus(L10n.tr(fr, en: en))
+        case .upToDate:
+            flashStatus(L10n.tr("Projets T3 déjà à jour.", en: "T3 projects already up to date."))
+        case .notFound:
+            flashStatus(L10n.tr("Aucune base T3 Code trouvée.", en: "No T3 Code database found."))
+        }
+    }
+
+    private func copyTasksFilePath() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(store.fileURL.path, forType: .string)
+        ui.copiedFilePath = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { ui.copiedFilePath = false }
+    }
+
+    private func flashStatus(_ message: String) {
+        ui.statusBanner = message
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+            if ui.statusBanner == message { ui.statusBanner = nil }
+        }
+    }
+}

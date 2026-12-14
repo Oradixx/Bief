@@ -61,6 +61,7 @@ final class PanelModel: ObservableObject {
     /// Indices d’arbitrage : quota qui va se perdre, équivalent API, abonnement inutilisé.
     @Published var showArbitrage: Bool { didSet { defaults.set(showArbitrage, forKey: Arbitrage.settingKey) } }
     @Published var showMacStatus: Bool { didSet { defaults.set(showMacStatus, forKey: "showMacStatus") } }
+    @Published var showTasksButton: Bool { didSet { defaults.set(showTasksButton, forKey: "showTasksButton") } }
     @Published private(set) var mac: MacStatus
     @Published var copied = false  // image du panneau copiée, signalée quelques secondes
     @Published private(set) var closedApps: [ClosedApp]
@@ -81,6 +82,7 @@ final class PanelModel: ObservableObject {
         showBudget = defaults.object(forKey: "showBudget") as? Bool ?? true
         showArbitrage = defaults.object(forKey: Arbitrage.settingKey) as? Bool ?? true
         showMacStatus = defaults.object(forKey: "showMacStatus") as? Bool ?? true
+        showTasksButton = defaults.object(forKey: "showTasksButton") as? Bool ?? true
         self.mac = mac
     }
 
@@ -121,6 +123,7 @@ struct QuotasPanel: View {
     @ObservedObject var budget: BudgetModel
     @ObservedObject var panel: PanelModel
     let open: (SettingsPane) -> Void
+    var openTasks: () -> Void = {}
     /// Rendu destiné à être partagé : tout le contenu, sans boutons ni montants.
     var shared = false
     var contentHeightLimit = PanelLayout.contentLimit(visibleHeight: 750)
@@ -228,6 +231,14 @@ struct QuotasPanel: View {
             Spacer()
             if !shared {
                 HStack(spacing: 4) {
+                    if panel.showTasksButton {
+                        Button(action: openTasks) {
+                            Image(systemName: "checklist").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(L10n.tr("Tâches par projet", en: "Project tasks"))
+                        .accessibilityLabel(L10n.tr("Tâches par projet", en: "Project tasks"))
+                    }
                     if !panel.compact {
                         Button { DispatchQueue.main.async { copyPicture() } } label: {
                             Image(systemName: "camera").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
@@ -247,6 +258,7 @@ struct QuotasPanel: View {
                     .help(L10n.tr("Réglages", en: "Settings")).accessibilityLabel(L10n.tr("Réglages", en: "Settings"))
                     Menu {
                         Button(L10n.tr("Actualiser les quotas", en: "Refresh quotas"), action: refresh)
+                        Button(L10n.tr("Tâches par projet…", en: "Project tasks…"), action: openTasks)
                         Picker(L10n.tr("Style de la barre", en: "Menu bar style"), selection: $barStyle) {
                             ForEach(BarStyle.allCases) { Text($0.name).tag($0) }
                         }
