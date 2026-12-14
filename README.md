@@ -18,6 +18,8 @@ The app’s interface is available in **English** and **French** (follows your m
 
 **In the panel.** The **Essential** tab offers three clear modes in **Settings → Display**: **My choices** (custom order), **By usage** (highest limits first), or **Priority** (only limits at risk of running out or with unused quota before reset, including a compact single-card view). Checked providers show their subscription plan badge next to their name, alongside optional **Local models** controls and Mac memory/thermal status. The **Subscriptions** tab shows your budget, the remaining providers, and groups those still at 0%. A **Compact** mode (`320 pt`), configurable **Quick launchers** for installed AI apps that are closed, and **Copy panel image** (without buttons, amounts or local servers; check before sharing) are built in.
 
+**Project tasks.** **Project tasks…** opens a window with a to-do list per project, sorted by open tasks. Everything lives in one `tasks.json` file in Bief’s Application Support folder, so your agents can read and update it too. **Scan** imports project folders from T3 Code, Codex and Claude Code (read-only).
+
 **Refresh cadence.** Background checks default to every 15 minutes (pick **5 min**, **15 min**, **30 min**, **1 h** or **Manuel** in **Réglages → Affichage**), and opening the panel triggers an automatic refresh with a one-minute debounce.
 
 **Pace, forecasts and arbitrage.** When the length of a quota window is known, a mark on the bar shows where steady use would be by now. Hover for the gap in points and the projected level at the next reset. A warning appears when, at the current pace, you would reach the limit before the reset, and a blue hint highlights windows that will leave a large share unused at reset (e.g. `70% left · resets in 3 h`). Under **My budget**, paid plans can also show a 30-day Claude API equivalent estimate and flag subscriptions unused for several days. Optional **resume notifications** can alert you when a saturated window (≥ 90%) resets. These are straight-line estimates, not promises.
@@ -40,7 +42,7 @@ Choose one of the two methods below. Both are free and compile the same app on y
 
 ### From the Finder
 
-**[Download Bief 0.4.1 for macOS (ZIP to build)][archive-macos]**
+**[Download Bief 0.4.2 for macOS (ZIP to build)][archive-macos]**
 
 1. Unzip the archive and open **Install.command**. If Apple’s tools are missing, accept their installation (**Install.command** asks in French; press **Return** to say yes), then run **Install.command** again. Apple may ask for an administrator account.
 2. The script installs **Bief.app** in your personal Applications folder and opens it.
@@ -160,4 +162,4 @@ Bief’s code is available under the [MIT License](LICENSE), including the code 
 
 Provider icons come from [OpenUsage](https://github.com/robinebers/openusage) and the [Mistral Vibe repository](https://github.com/mistralai/mistral-vibe). See [icon sources and notices](Notices/README.md). Bief is an independent app, not affiliated with or endorsed by these projects or providers. Names and logos belong to their owners.
 
-[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.4.1/Bief-0.4.1-installation.zip
+[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.4.2/Bief-0.4.2-installation.zip
