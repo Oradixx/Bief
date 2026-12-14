@@ -67,9 +67,112 @@ enum ModelSharesTests {
                                               ofItemAtPath: url.path)
     }
 
+    static func checkJournalDecoding() throws {
+        let root = home.appendingPathComponent("decodage")
+        let time = stamp(0.25)
+        let model = "claude-opus-5-5"
+        let usage = #"{"output_tokens":2.0,"input_tok\u0065ns":1e1,"cache_creation":{"ephemeral_1h_input_tokens":4,"ephemeral_5m_input_tokens":3}}"#
+        let nested = #"[{"usage":{"input_tokens":800},"text":"\uD83C\uDF0D é \"usage\" \\ [}]"},null,false,true,-1.2e+3]"#
+        let reordered = #" { "message" : {"content":\#(nested),"usage":\#(usage),"model":"claude-op\u0075s-5-5","id":"a\u0022b"}, "timestamp":"\#(time)", "type":"ass\u0069stant" }"#
+        let noUsage = #"{"timestamp":"\#(time)","type":"assistant","message":{"id":"b","model":"\#(model)","content":\#(nested)}}"#
+        let good = claude("c", model, usage: #"{"input_tokens":3,"cache_creation_input_tokens":6,"cache_creation":{}}"#)
+        let bad = claude("invalid", model, usage: #"{"input_tokens":999}"#)
+        var examples = [
+            claude(#"a\"b"#, model, usage: #"{"input_tokens":99}"#), reordered, noUsage, good,
+            bad.replacingOccurrences(of: "assistant", with: "user").replacingOccurrences(of: #""texte""#, with: nested),
+            bad + "x", String(bad.dropLast()), bad.replacingOccurrences(of: "texte", with: #"\x0f"#),
+            bad.replacingOccurrences(of: "texte", with: #"\uDC00"#),
+            bad.replacingOccurrences(of: #""texte""#, with: #"[1,{} true]"#),
+            bad.replacingOccurrences(of: #""texte""#, with: #"{"x":[1,]}"#),
+            bad.replacingOccurrences(of: #""texte""#, with: #"{"a":1e+}"#),
+            claude("bad-detail", model, usage: #"{"input_tokens":5,"cache_creation":{"ephemeral_1h_input_tokens":false}}"#)
+        ]
+        for (index, token) in ["false", "true", "-1", "3.14", "1e-1", "01", "1.", "null", #""1""#, "[]", "{}",
+                               "1000000000001", "999999999999999999999999999"].enumerated() {
+            examples.append(claude("invalid-\(index)", model, usage: #"{"input_tokens":1,"output_tokens":\#(token)}"#))
+        }
+        try write(".claude/projects/p/claude.jsonl", examples.joined(separator: "\n") + "\n", in: root)
+        let turn = #"{"payload":{"content":\#(nested),"model":"gpt-5.\u0035"},"type":"turn_context"}"#
+        let event = #"{"payload":{"info":{"total_token_usage":{"output_tokens":2,"input_tokens":1.2e1}},"type":"token_count"},"type":"event_msg","timestamp":"\#(time)"}"#
+        let corrupt = count(0.3, input: 100).replacingOccurrences(of: #""cached_input_tokens":0"#, with: #""cached_input_tokens":true"#)
+        try write(".codex/sessions/rollout-p.jsonl", lines(turn, corrupt, event, count(0.1, input: 900) + "]"), in: root)
+        let scanner = TokenScanner(home: root)
+        let shares = scanner.shares(days: 1, now: now)
+        expect(shares.list.map(\.tokens) == [28, 14] && shares.list.map(\.key) == ["claude/" + model, "codex/gpt-5.5"],
+               "JSON : ordre, chaînes échappées, champs imbriqués, erreurs et compteurs invalides")
+        expect(shares.list.first?.cacheWriteTokens == 13 && abs(shares.claudeCost - 139e-6) < 1e-12,
+               "création du cache : détail ou total explicite, coût d’après le détail")
+        let read = scanner.bytesRead
+        expect(scanner.shares(days: 7, now: now).total == 42 && scanner.bytesRead == read, "changement de période sans lecture")
+
+        let repeated = #"{"input_tokens":11,"input_tokens":23}"#
+        let reference = try JSONSerialization.jsonObject(with: Data(repeated.utf8)) as! [String: Any]
+        let duplicateKeys = root.appendingPathComponent("cles-repetees")
+        try write(".claude/projects/p/usage.jsonl", lines(claude("r", model, usage: repeated)), in: duplicateKeys)
+        expect(TokenScanner(home: duplicateKeys).shares(days: 1, now: now).total == TokenMath.value(reference["input_tokens"]),
+               "clé répétée : même valeur que JSONSerialization")
+
+        // L’ordre de fin des tâches ne doit pas décider du dernier bloc d’un même message.
+        let duplicates = root.appendingPathComponent("doublons")
+        for index in 1...8 {
+            let item = claude("copie", model, usage: #"{"input_tokens":\#(index)}"#)
+            try write(".claude/projects/p\(index)/\(index).jsonl", String(repeating: " ", count: index * 1000) + item + "\n",
+                      in: duplicates)
+        }
+        let projects = duplicates.appendingPathComponent(".claude/projects")
+        let order = FileManager.default.enumerator(at: projects, includingPropertiesForKeys: nil)!
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "jsonl" }
+        let expected = Int(order.last!.deletingPathExtension().lastPathComponent)!
+        for _ in 1...3 {
+            expect(TokenScanner(home: duplicates).shares(days: 1, now: now).total == expected,
+                   "doublons entre projets fusionnés dans l’ordre des fichiers")
+        }
+
+        // Une ligne à la limite sur plusieurs blocs, une trop longue puis une dernière ligne à compléter.
+        let path = root.appendingPathComponent("blocs")
+        try "abcd\n12345\nok\nfin".write(to: path, atomically: true, encoding: .utf8)
+        for chunk in [1, 2, 4, 5, 6, 40] {
+            var cursor = Cursor()
+            let file = try FileHandle(forReadingFrom: path)
+            var seen = [String]()
+            let bytes = LineReader.scanLines(of: file, cursor: &cursor, maxLine: 4, chunk: chunk) {
+                seen.append(String(decoding: $0, as: UTF8.self))
+            }
+            try file.close()
+            expect(seen == ["abcd", "ok"] && cursor.offset == 14 && !cursor.skipping && bytes == 17,
+                   "lecture directe à la limite, blocs de \(chunk)")
+        }
+    }
+
+    static func checkTimestampsAndRates() {
+        let precise = ISO8601DateFormatter()
+        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        for stamp in ["2000-02-29T23:59:59.987654Z", "2024-03-01T00:15:00.1+01:30",
+                      "2024-02-29T21:15:00.100-01:30", "1970-01-01T00:00:00.001Z"] {
+            let bytes = Array(stamp.utf8)
+            let expected = precise.date(from: stamp)
+            expect(expected != nil && Values.timestamp(stamp) == expected
+                   && bytes.withUnsafeBufferPointer(Values.timestamp) == expected, "date et fuseau : \(stamp)")
+        }
+        expect(Values.timestamp("1970-01-01T01:00:00+01:00") == Date(timeIntervalSince1970: 0), "origine Unix")
+        for invalid in ["1900-02-29T10:00:00Z", "2023-02-29T10:00:00Z", "2024-04-31T12:00:00Z",
+                        "2024-12-01T24:00:00Z", "2024-12-01T12:00:00-03:60", "2024-12-01T12:00:00+24:00"] {
+            expect(Values.timestamp(invalid) == nil, "date invalide : \(invalid)")
+        }
+        expect(ApiPrices.rate(for: "claude/CLAUDE-OPUS-5.5-tiered-xhigh-20260101")?.input == 4
+               && ApiPrices.rate(for: "anthropic/claude-fable-5.2-none")?.input == 8
+               && ApiPrices.rate(for: "codex/GPT-5.5-medium-2026-01-01")?.output == 30, "suffixes de modèle")
+        for id in ["claude-opus-5.5-2026010", "claude-opus-5.5-2026-1-01", "claude-opus-5.5-20260101-max",
+                   "claude-opus-5.5-tiered", "claude-opus-5.5.0", "claude-opus-5.5-low-high"] {
+            expect(ApiPrices.rate(for: "claude/" + id) == nil, "suffixe conservé : \(id)")
+        }
+    }
+
     static func main() async throws {
         L10n.override = .fr
         defer { try? FileManager.default.removeItem(at: home) }
+        try checkJournalDecoding()
+        checkTimestampsAndRates()
         let scanner = TokenScanner(home: home)
         expect(scanner.shares(days: 7, now: now).list.isEmpty, "Mac sans journaux")
 

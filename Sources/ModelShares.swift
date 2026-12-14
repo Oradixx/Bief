@@ -140,10 +140,33 @@ enum ApiPrices {
     ]
 
     private static func modelID(_ name: String) -> String {
-        name.lowercased()
-            .replacingOccurrences(of: #"-(?:\d{8}|\d{4}-\d{2}-\d{2})$"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"-(?:tiered-)?(?:low|medium|high|xhigh|max|none)$"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"^(claude-(?:opus|sonnet|haiku|fable)-\d+)\.(\d+)$"#, with: "$1-$2", options: .regularExpression)
+        var id = name.lowercased()
+        func digits(_ part: Substring) -> Bool {
+            !part.isEmpty && part.unicodeScalars.allSatisfy { $0.properties.numericType == .decimal }
+        }
+        let date = id.suffix(11)
+        if date.count == 11, date.first == "-", date.dropFirst(5).first == "-", date.dropFirst(8).first == "-",
+           digits(date.dropFirst().prefix(4)), digits(date.dropFirst(6).prefix(2)), digits(date.suffix(2)) {
+            id.removeLast(11)
+        } else if id.suffix(9).first == "-", id.suffix(9).count == 9, digits(id.suffix(8)) {
+            id.removeLast(9)
+        }
+        if let dash = id.lastIndex(of: "-") {
+            switch id[id.index(after: dash)...] {
+            case "low", "medium", "high", "xhigh", "max", "none":
+                id.removeSubrange(dash...)
+                if id.hasSuffix("-tiered") { id.removeLast(7) }
+            default: break
+            }
+        }
+        if id.hasPrefix("claude-"), let dot = id.firstIndex(of: "."), let dash = id.lastIndex(of: "-"), dash < dot,
+           digits(id[id.index(after: dash)..<dot]), digits(id[id.index(after: dot)...]) {
+            switch id[..<dash] {
+            case "claude-opus", "claude-sonnet", "claude-haiku", "claude-fable": id.replaceSubrange(dot...dot, with: "-")
+            default: break
+            }
+        }
+        return id
     }
 
     /// La clé d’un relevé OpenCode commence par le fournisseur. Les fournisseurs locaux et les variantes
@@ -168,25 +191,28 @@ enum ApiPrices {
 
     /// Chaque compteur du champ « usage » est absent ou valide, sinon le relevé est incohérent.
     static func isConsistent(_ usage: [String: Any]) -> Bool {
-        let detail = usage["cache_creation"] as? [String: Any] ?? [:]
-        return (["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].map { usage[$0] }
-                + ["ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"].map { detail[$0] })
-            .allSatisfy { $0 == nil || TokenMath.value($0) != nil }
+        let detail = usage["cache_creation"] as? [String: Any]
+        func valid(_ value: Any?) -> Bool { value == nil || TokenMath.value(value) != nil }
+        return valid(usage["input_tokens"]) && valid(usage["output_tokens"])
+            && valid(usage["cache_read_input_tokens"]) && valid(usage["cache_creation_input_tokens"])
+            && valid(detail?["ephemeral_5m_input_tokens"]) && valid(detail?["ephemeral_1h_input_tokens"])
     }
 
-    /// Coût d’un message d’après son champ « usage » ; `nil` : modèle sans prix.
     static func claudeCost(_ model: String, _ usage: [String: Any]) -> Double? {
-        guard let price = claude[model] ?? claude[modelID(model)] else { return nil }
         func count(_ object: [String: Any], _ key: String) -> Double { (object[key] as? NSNumber)?.doubleValue ?? 0 }
-        let writes: Double
-        if let detail = usage["cache_creation"] as? [String: Any] {  // écritures de cache détaillées par durée
-            writes = count(detail, "ephemeral_5m_input_tokens") * price.write5m
-                + count(detail, "ephemeral_1h_input_tokens") * price.write1h
-        } else {
-            writes = count(usage, "cache_creation_input_tokens") * price.write5m
-        }
-        return (count(usage, "input_tokens") * price.input + count(usage, "output_tokens") * price.output
-                + count(usage, "cache_read_input_tokens") * price.read + writes) / 1e6
+        let detail = usage["cache_creation"] as? [String: Any]
+        return claudeCost(model, input: count(usage, "input_tokens"), output: count(usage, "output_tokens"),
+                          read: count(usage, "cache_read_input_tokens"), writes: count(usage, "cache_creation_input_tokens"),
+                          detail: detail.map { (count($0, "ephemeral_5m_input_tokens"), count($0, "ephemeral_1h_input_tokens")) })
+    }
+
+    /// Les écritures détaillées priment pour le prix, le total explicite pour le nombre de tokens.
+    static func claudeCost(_ model: String, input: Double, output: Double, read: Double, writes: Double,
+                           detail: (short: Double, long: Double)?) -> Double? {
+        guard let price = claude[model] ?? claude[modelID(model)] else { return nil }
+        let cost = detail.map { $0.short * price.write5m + $0.long * price.write1h }
+            ?? writes * price.write5m
+        return (input * price.input + output * price.output + read * price.read + cost) / 1e6
     }
 }
 
@@ -208,35 +234,66 @@ enum LineReader {
     @discardableResult
     static func lines(of handle: FileHandle, cursor: inout Cursor, maxLine: Int = .max, chunk: Int = 8 << 20,
                       onError: () -> Void = {}, body: (Data) -> Void) -> Int {
+        scanLines(of: handle, cursor: &cursor, maxLine: maxLine, chunk: chunk, onError: onError) { body(Data(buffer: $0)) }
+    }
+
+    /// Le tampon n’est valide que pendant l’appel. Seules les lignes à cheval sur deux blocs sont recopiées.
+    @discardableResult
+    static func scanLines(of handle: FileHandle, cursor: inout Cursor, maxLine: Int = .max, chunk: Int = 8 << 20,
+                          onError: () -> Void = {}, body: (UnsafeBufferPointer<UInt8>) -> Void) -> Int {
         do { try handle.seek(toOffset: cursor.offset) } catch { onError(); return 0 }
-        var carry = Data()
+        var carry = [UInt8]()
         var read = 0
-        var more = true
-        while more {
-            autoreleasepool {
-                let next: Data?
-                do { next = try handle.read(upToCount: chunk) } catch { onError(); more = false; return }
-                guard let piece = next, !piece.isEmpty else { more = false; return }
+        do {
+            while let piece = try handle.read(upToCount: chunk), !piece.isEmpty {
                 read += piece.count
-                let data = carry + piece
-                var start = data.startIndex
-                while let newline = data[start...].firstIndex(of: 0x0A) {
-                    if cursor.skipping { cursor.skipping = false }
-                    else if newline > start, newline - start <= maxLine { body(Data(data[start..<newline])) }
-                    start = data.index(after: newline)
-                }
-                let tail = data.endIndex - start
-                cursor.offset += UInt64(start - data.startIndex)
-                if cursor.skipping || tail > maxLine {
-                    cursor.skipping = true
-                    cursor.offset += UInt64(tail)
-                    carry = Data()
-                } else {
-                    carry = Data(data[start...])
+                piece.withUnsafeBytes { raw in
+                    let bytes = raw.bindMemory(to: UInt8.self)
+                    var start = 0
+                    while start < bytes.count {
+                        let rest = Bytes(rebasing: bytes[start...])
+                        let newline = rest.firstByte(10)
+                        let length = newline ?? rest.count
+                        let size = carry.count + length
+                        if cursor.skipping || size > maxLine {
+                            cursor.skipping = newline == nil
+                        } else if newline == nil {
+                            carry.append(contentsOf: rest)
+                            break
+                        } else if !carry.isEmpty {
+                            carry.append(contentsOf: rest.prefix(length))
+                            carry.withUnsafeBufferPointer(body)
+                        } else if length > 0 {
+                            body(Bytes(rebasing: rest.prefix(length)))
+                        }
+                        let delimiter = newline == nil ? 0 : 1
+                        cursor.offset += UInt64(size + delimiter)
+                        start += length + delimiter
+                        carry.removeAll(keepingCapacity: true)
+                    }
                 }
             }
-        }
+        } catch { onError() }
         return read
+    }
+}
+
+private typealias Bytes = UnsafeBufferPointer<UInt8>
+
+private extension UnsafeBufferPointer where Element == UInt8 {
+    func firstByte(_ byte: UInt8) -> Int? {
+        guard let baseAddress, let match = memchr(baseAddress, Int32(byte), count) else { return nil }
+        return match - UnsafeMutableRawPointer(mutating: baseAddress)
+    }
+
+    func after(_ needle: StaticString) -> Bytes? {
+        guard let baseAddress, let match = memmem(baseAddress, count, needle.utf8Start, needle.utf8CodeUnitCount) else { return nil }
+        let end = match - UnsafeMutableRawPointer(mutating: baseAddress) + needle.utf8CodeUnitCount
+        return Bytes(rebasing: self[end...])
+    }
+
+    func matches(_ key: StaticString) -> Bool {
+        count == key.utf8CodeUnitCount && memcmp(baseAddress!, key.utf8Start, count) == 0
     }
 }
 
@@ -247,13 +304,15 @@ final class TokenScanner: @unchecked Sendable {
     private let vibeRoot: URL
 
     private let lock = NSLock()  // protège tout ce qui suit
+    private let errorLock = NSLock()  // erreurs concurrentes pendant l’énumération des répertoires
     private var cursors: [String: Cursor] = [:]  // lecture des journaux Claude
-    private var messages: [String: (date: Date, count: TokenCount, cost: Double?)] = [:]  // par message.id
+    private var messages: [String: Message] = [:]  // par message.id
     private var unreadableSources = Set<String>()
     private var streams: [String: TokenStream] = [:]  // cumuls Codex (un journal) et Vibe (une session) déjà lus
 
     private let maxLine: Int  // une ligne plus longue est ignorée
-    private(set) var bytesRead = 0  // octets lus depuis la création, pour vérifier que seul l’ajout est relu
+    private var totalBytes = 0  // octets lus depuis la création, pour vérifier que seul l’ajout est relu
+    var bytesRead: Int { lock.withLock { totalBytes } }
     var trackedJournals: Int { lock.lock(); defer { lock.unlock() }; return cursors.count + streams.count }
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser, maxLine: Int = 16 << 20) {
@@ -297,6 +356,7 @@ final class TokenScanner: @unchecked Sendable {
             scanCumulative(horizon: now.addingTimeInterval(-Double(ModelShares.choices.max()!) * 86400))
             // Un événement recopié dans une session reprise (même instant, mêmes cumuls) n’est compté qu’une fois.
             var counted = Set<EventKey>()
+            counted.reserveCapacity(streams.values.reduce(0) { $0 + $1.events.count })
             for (_, stream) in streams.sorted(by: { $0.key < $1.key }) {
                 for event in stream.events where event.date >= since && counted.insert(event.key).inserted {
                     add(event.count)
@@ -322,184 +382,252 @@ final class TokenScanner: @unchecked Sendable {
                            otherApiCost: otherApiCost, missingTokenDetails: missingTokenDetails.sorted())
     }
 
-    private func recordReadError(_ error: Error, source: String) {
+    private static func missing(_ error: Error) -> Bool {
         let failure = error as NSError
-        if failure.domain == NSCocoaErrorDomain,
-           [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(failure.code) { return }
-        unreadableSources.insert(source)
+        return failure.domain == NSCocoaErrorDomain && [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(failure.code)
+    }
+
+    private func recordReadError(_ error: Error, source: String) {
+        if Self.missing(error) { return }
+        _ = errorLock.withLock { unreadableSources.insert(source) }
     }
 
     private func readFile<T>(source: String, _ read: () throws -> T) -> T? {
         do { return try read() } catch { recordReadError(error, source: source); return nil }
     }
 
-    private func attributes(of url: URL, source: String) -> [FileAttributeKey: Any]? {
-        readFile(source: source) { try FileManager.default.attributesOfItem(atPath: url.path) }
+    private struct Journal {
+        let url: URL
+        let path: String
+        let size: UInt64
+        let modified: Date
     }
 
-    private func modified(_ url: URL, source: String) -> Date? {
-        attributes(of: url, source: source)?[.modificationDate] as? Date
-    }
+    private static let journalKeys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
 
-    private func journals(under root: URL, source: String) -> [URL] {
-        guard let attributes = attributes(of: root, source: source) else { return [] }
-        guard attributes[.type] as? FileAttributeType != .typeRegular else {
-            unreadableSources.insert(source)
-            return []
-        }
-        let all = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, errorHandler: { _, error in
+    /// L’énumérateur précharge les deux attributs, y compris au changement de période.
+    private func journals(under root: URL, source: String, byProject: Bool = false) -> [Journal] {
+        let manager = FileManager.default
+        let keys = Self.journalKeys
+        let options: FileManager.DirectoryEnumerationOptions = byProject ? [.skipsSubdirectoryDescendants] : []
+        guard let all = manager.enumerator(at: root, includingPropertiesForKeys: Array(keys), options: options,
+                                           errorHandler: { _, error in
             self.recordReadError(error, source: source)
             return true
-        })
-        return all?.compactMap { $0 as? URL }.filter { $0.pathExtension == "jsonl" } ?? []
+        }) else { return [] }
+        func journal(_ url: URL) -> Journal? {
+            guard url.pathExtension == "jsonl",
+                  let meta = readFile(source: source, { try url.resourceValues(forKeys: keys) }),
+                  let date = meta.contentModificationDate, let size = meta.fileSize else { return nil }
+            return Journal(url: url, path: url.path, size: UInt64(size), modified: date)
+        }
+        if byProject {
+            // Le parcours séquentiel des projets domine le coût d’un changement de période.
+            let projects = all.compactMap { $0 as? URL }
+            return parallelMap(projects) { url -> [Journal] in
+                if url.hasDirectoryPath { return journals(under: url, source: source) }
+                return journal(url).map { [$0] } ?? []
+            }.flatMap { $0 }
+        }
+        var result = [Journal]()
+        for case let url as URL in all {
+            if let file = journal(url) { result.append(file) }
+        }
+        return result
     }
 
-    /// Lit ce qui a été ajouté à un journal depuis `cursor`. Fichier plus court que la lecture précédente, ou qui ne
-    /// commence plus pareil : c’est un autre fichier, `reset` efface ce qu’on en avait tiré et la lecture repart du début.
-    private func advance(_ url: URL, source: String, _ cursor: inout Cursor, reset: () -> Void, body: (Data) -> Void) {
-        guard let size = attributes(of: url, source: source)?[.size] as? UInt64, size != cursor.offset || cursor.skipping,
-              let handle = readFile(source: source, { try FileHandle(forReadingFrom: url) }) else { return }
-        defer { try? handle.close() }
-        if cursor.offset > 0 {
-            try? handle.seek(toOffset: 0)
-            if size < cursor.offset || (try? handle.read(upToCount: cursor.head.count)) != cursor.head {
-                reset()
-                cursor = Cursor()
+    /// Une tâche par journal Claude ou session cumulative. Le verrou de shares interdit deux passages
+    /// simultanés. Chaque tâche garde ses erreurs et ses compteurs jusqu’à la fusion dans l’ordre initial.
+    private func parallelMap<Input, Output>(_ jobs: [Input], size: ((Input) -> UInt64)? = nil,
+                                           _ run: (Input) -> Output) -> [Output] {
+        guard jobs.count > 1 else { return jobs.map(run) }
+        let merge = NSLock()
+        var results = [Output?](repeating: nil, count: jobs.count)
+        // Les plus gros d’abord pour ne pas finir avec un seul cœur occupé.
+        let order = size.map { size in jobs.indices.sorted { size(jobs[$0]) > size(jobs[$1]) } }
+        DispatchQueue.concurrentPerform(iterations: jobs.count) { index in
+            let i = order?[index] ?? index
+            autoreleasepool {
+                let result = run(jobs[i])
+                merge.withLock { results[i] = result }
             }
         }
-        bytesRead += LineReader.lines(of: handle, cursor: &cursor, maxLine: maxLine, onError: {
-            self.unreadableSources.insert(source)
+        return results.map { $0! }
+    }
+
+    private struct ReadStats {
+        var bytes = 0
+        var unreadable = false
+    }
+
+    private func merge(_ stats: ReadStats, source: String) {
+        totalBytes += stats.bytes
+        if stats.unreadable { unreadableSources.insert(source) }
+    }
+
+    /// Une troncature ou un changement d’en-tête impose de repartir du début.
+    private func advance(_ file: Journal, _ cursor: inout Cursor, stats: inout ReadStats,
+                         reset: () -> Void, body: (Bytes) -> Void) {
+        guard file.size != cursor.offset || cursor.skipping else { return }
+        let handle: FileHandle
+        do { handle = try FileHandle(forReadingFrom: file.url) }
+        catch {
+            if !Self.missing(error) { stats.unreadable = true }
+            return
+        }
+        defer { try? handle.close() }
+        if cursor.offset > 0, file.size < cursor.offset || (try? handle.read(upToCount: cursor.head.count)) != cursor.head {
+            reset()
+            cursor = Cursor()
+        }
+        let bytes = LineReader.scanLines(of: handle, cursor: &cursor, maxLine: maxLine, onError: {
+            stats.unreadable = true
         }, body: body)
+        stats.bytes += bytes
         try? handle.seek(toOffset: 0)
         cursor.head = (try? handle.read(upToCount: Cursor.headSize)) ?? Data()
     }
 
-    // Claude Code écrit une ligne par bloc de réponse : le même message.id revient, et il est recopié dans les sessions
-    // reprises, d’où le dédoublonnage. Seuls les octets ajoutés depuis le passage précédent sont lus.
-    private func scanClaude(since: Date) {
-        let marker = Data(#""usage""#.utf8)
-        var live = Set<String>()
-        let source = "Claude Code"
-        for url in journals(under: claudeRoot, source: source) {
-            autoreleasepool {
-                guard let date = modified(url, source: source), date >= since else { return }
-                live.insert(url.path)
-                var cursor = cursors[url.path] ?? Cursor()
-                advance(url, source: source, &cursor, reset: {}) { line in  // un message relu garde son identifiant : rien à effacer
-                    guard line.range(of: marker) != nil,
-                          let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
-                          object["type"] as? String == "assistant",
-                          let message = object["message"] as? [String: Any],
-                          let model = message["model"] as? String, model.hasPrefix("claude"),
-                          let id = message["id"] as? String, let usage = message["usage"] as? [String: Any],
-                          let stamp = object["timestamp"] as? String,
-                          let date = Values.timestamp(stamp), date >= since,
-                          ApiPrices.isConsistent(usage)  // relevé incohérent : écarté
-                    else { return }
-                    let input = TokenMath.value(usage["input_tokens"]) ?? 0
-                    let output = TokenMath.value(usage["output_tokens"]) ?? 0
-                    let detail = usage["cache_creation"] as? [String: Any]
-                    let writes = TokenMath.value(usage["cache_creation_input_tokens"])
-                        ?? TokenMath.sum(["ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"].map {
-                            TokenMath.value(detail?[$0]) ?? 0
-                        })
-                    let count = TokenCount(key: "claude/" + model, tokens: TokenMath.sum([input, output, writes]),
-                                           inputTokens: input, outputTokens: output, cacheWriteTokens: writes)
-                    messages[id] = (date, count, ApiPrices.claudeCost(model, usage))
-                }
-                cursors[url.path] = cursor
-            }
-        }
-        cursors = cursors.filter { live.contains($0.key) }  // journaux disparus ou trop anciens
-        messages = messages.filter { $0.value.date >= since }
+    private typealias Message = (date: Date, count: TokenCount, cost: Double?)
+
+    private static func claudeMessage(_ line: Bytes, since: Date) -> (String, Message)? {
+        guard line.after(#""usage""#) != nil, let entry = try? JournalEntry(line, claude: true),
+              entry.type == "assistant", let model = entry.model, model.hasPrefix("claude"),
+              let id = entry.id, let date = entry.date, date >= since, let usage = entry.usage,
+              let input = usage.input, let output = usage.output, let cached = usage.cached,
+              let short = usage.short, let long = usage.long else { return nil }
+        // Chaque compteur est déjà borné à TokenMath.limit.
+        let writes = usage.writes ?? (short + long)
+        let count = TokenCount(key: "claude/" + model, tokens: input + output + writes,
+                               inputTokens: input, outputTokens: output, cacheWriteTokens: writes)
+        let cost = ApiPrices.claudeCost(model, input: Double(input), output: Double(output), read: Double(cached),
+                                       writes: Double(writes), detail: usage.detailed ? (Double(short), Double(long)) : nil)
+        return (id, (date, count, cost))
     }
 
-    // Codex et Vibe écrivent des cumuls de session horodatés : chaque relevé vaut la différence avec le précédent, au
-    // modèle actif à cet instant. Une période compte les différences qui y tombent, et une session qui a commencé avant
-    // elle n’est pas comptée entière.
+    // Le même message.id revient sur plusieurs blocs, parfois dans des sessions reprises.
+    private func scanClaude(since: Date) {
+        let source = "Claude Code"
+        var live = Dictionary<String, Cursor>(minimumCapacity: cursors.count)
+        var jobs = [(Journal, Cursor)]()
+        for file in journals(under: claudeRoot, source: source, byProject: true) where file.modified >= since {
+            let cursor = cursors[file.path] ?? Cursor()
+            if file.size == cursor.offset && !cursor.skipping { live[file.path] = cursor }
+            else { jobs.append((file, cursor)) }
+        }
+        let results = parallelMap(jobs, size: { $0.0.size }) { file, previous in
+            var cursor = previous, stats = ReadStats()
+            var updates = [(String, Message)]()
+            advance(file, &cursor, stats: &stats, reset: {}) { line in
+                if let message = Self.claudeMessage(line, since: since) { updates.append(message) }
+            }
+            return (file.path, cursor, stats, updates)
+        }
+        for (path, cursor, stats, updates) in results {
+            merge(stats, source: source)
+            live[path] = cursor
+            for (id, message) in updates { messages[id] = message }
+        }
+        cursors = live
+        if messages.values.contains(where: { $0.date < since }) {
+            messages = messages.filter { $0.value.date >= since }
+        }
+    }
+
+    private struct Session {
+        let stream: TokenStream
+        let files: [Journal]
+        let fallback: Date
+        let meta: URL?
+    }
+
+    // Un journal par session Codex, plusieurs journaux ordonnés par session Vibe.
     private func scanCumulative(horizon: Date) {
-        var live = Set<String>()
-        for url in codexRoots.flatMap({ journals(under: $0, source: "Codex") }) where url.lastPathComponent.hasPrefix("rollout-") {
-            autoreleasepool {
-                guard let date = modified(url, source: "Codex"), date >= horizon else { return }
-                live.insert("codex:" + url.path)
-                update("codex:" + url.path, source: "codex", files: [url], horizon: horizon, defaultModel: nil,
-                       fallback: date, line: codexReading)
+        var live = Dictionary<String, TokenStream>(minimumCapacity: streams.count)
+        var jobs = [Session]()
+        func register(_ id: String, files: [Journal], fallback: Date, meta: URL? = nil) {
+            let stream = streams[id] ?? TokenStream(source: meta == nil ? "codex" : "vibe")
+            live[id] = stream
+            if files.contains(where: { file in
+                guard let cursor = stream.cursors[file.path] else { return true }
+                return file.size != cursor.offset || cursor.skipping
+            }) {
+                jobs.append(Session(stream: stream, files: files, fallback: fallback, meta: meta))
             }
         }
-        let manager = FileManager.default
-        for session in readFile(source: "Mistral Vibe", { try manager.contentsOfDirectory(atPath: vibeRoot.path) }) ?? [] {
-            autoreleasepool {
-                let directory = vibeRoot.appendingPathComponent(session)
-                guard attributes(of: directory, source: "Mistral Vibe")?[.type] as? FileAttributeType == .typeDirectory else { return }
-                let files = journals(under: directory.appendingPathComponent("journal"), source: "Mistral Vibe").sorted { $0.path < $1.path }
-                guard let date = files.compactMap({ modified($0, source: "Mistral Vibe") }).max(), date >= horizon else { return }
-                live.insert("vibe:" + directory.path)
-                let meta = (try? Data(contentsOf: directory.appendingPathComponent("meta.json")))
-                    .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
-                let model = (meta?["config"] as? [String: Any])?["active_model"] as? String
-                update("vibe:" + directory.path, source: "vibe", files: files, horizon: horizon,
-                       defaultModel: model, fallback: date, line: vibeReading)
+        for root in codexRoots {
+            for file in journals(under: root, source: "Codex")
+                where file.modified >= horizon && file.url.lastPathComponent.hasPrefix("rollout-") {
+                register("codex:" + file.path, files: [file], fallback: file.modified)
             }
         }
-        streams = streams.filter { live.contains($0.key) }  // journaux disparus ou trop anciens
+        let directories = readFile(source: "Mistral Vibe") {
+            try FileManager.default.contentsOfDirectory(at: vibeRoot, includingPropertiesForKeys: [.isDirectoryKey])
+        }
+        let sessions = parallelMap(directories ?? []) { directory -> (URL, [Journal]) in
+            guard directory.hasDirectoryPath else { return (directory, []) }
+            let files = journals(under: directory.appendingPathComponent("journal", isDirectory: true), source: "Mistral Vibe")
+                .sorted { $0.path < $1.path }
+            return (directory, files)
+        }
+        for (directory, files) in sessions {
+            guard let date = files.lazy.map(\.modified).max(), date >= horizon else { continue }
+            register("vibe:" + directory.path, files: files, fallback: date, meta: directory.appendingPathComponent("meta.json", isDirectory: false))
+        }
+        let results = parallelMap(jobs, size: { $0.files.reduce(0) { $0 + $1.size } }) { update($0, horizon: horizon) }
+        for (job, stats) in zip(jobs, results) { merge(stats, source: job.meta == nil ? "Codex" : "Mistral Vibe") }
+        streams = live
         for stream in streams.values { stream.events.removeAll { $0.date < horizon } }
     }
 
-    private func update(_ id: String, source: String, files: [URL], horizon: Date, defaultModel: String?,
-                        fallback: Date, line: (Data, TokenStream, Date) -> CumulativeReading?) {
-        let stream = streams[id] ?? TokenStream(source: source)
-        streams[id] = stream
-        stream.defaultModel = defaultModel
+    private func update(_ session: Session, horizon: Date) -> ReadStats {
+        var stats = ReadStats()
+        let stream = session.stream
+        if let url = session.meta {
+            let meta = (try? Data(contentsOf: url)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+            stream.defaultModel = (meta?["config"] as? [String: Any])?["active_model"] as? String
+        }
         repeat {
             stream.restart = false
-            for url in files {
-                var cursor = stream.cursors[url.path] ?? Cursor()
-                advance(url, source: source == "codex" ? "Codex" : "Mistral Vibe", &cursor, reset: { stream.restart = true }) { data in
-                    if let reading = line(data, stream, fallback) { stream.ingest(reading, horizon: horizon) }
+            for file in session.files {
+                var cursor = stream.cursors[file.path] ?? Cursor()
+                advance(file, &cursor, stats: &stats, reset: { stream.restart = true }) { line in
+                    let reading = session.meta == nil ? codexReading(line, stream) : vibeReading(line, stream, session.fallback)
+                    if let reading { stream.ingest(reading, horizon: horizon) }
                 }
                 if stream.restart { break }
-                stream.cursors[url.path] = cursor
+                stream.cursors[file.path] = cursor
             }
             // Un journal remplacé change tout le cumul de la session : elle est relue depuis le début.
             if stream.restart { stream.reset() }
         } while stream.restart
+        return stats
     }
 
-    // Codex : « turn_context » donne le modèle actif ; « token_count » le cumul de la session (« total_token_usage »).
-    private func codexReading(_ line: Data, _ stream: TokenStream, _ fallback: Date) -> CumulativeReading? {
-        guard line.range(of: Data("token_count".utf8)) != nil || line.range(of: Data("turn_context".utf8)) != nil,
-              let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
-              let payload = object["payload"] as? [String: Any] else { return nil }
-        switch object["type"] as? String {
-        case "turn_context":
-            if let model = payload["model"] as? String, !model.isEmpty { stream.model = model }
-            return nil
-        case "event_msg":
-            guard payload["type"] as? String == "token_count", let info = payload["info"] as? [String: Any],
-                  let total = info["total_token_usage"] as? [String: Any], let stamp = object["timestamp"] as? String,
-                  let date = Values.timestamp(stamp),
-                  let input = TokenMath.value(total["input_tokens"]), let output = TokenMath.value(total["output_tokens"]),
-                  let cached = total["cached_input_tokens"] == nil ? 0 : TokenMath.value(total["cached_input_tokens"])
-            else { return nil }  // absent ou incohérent : écarté
-            let key = EventKey(source: "codex", milliseconds: Int64(date.timeIntervalSince1970 * 1000), input: input,
-                               cached: cached, output: output)
-            return CumulativeReading(date: date, key: key)
-        default:
-            return nil
-        }
+    private func codexReading(_ line: Bytes, _ stream: TokenStream) -> CumulativeReading? {
+        guard line.after("token_count") != nil || line.after("turn_context") != nil,
+              let entry = try? JournalEntry(line, claude: false) else { return nil }
+        if entry.type == "turn_context", let model = entry.model, !model.isEmpty { stream.model = model }
+        guard entry.type == "event_msg", entry.payloadType == "token_count", let date = entry.date,
+              let total = entry.usage, let input = total.input, let output = total.output, let cached = total.cached
+        else { return nil }
+        let key = EventKey(source: "codex", milliseconds: Int64(date.timeIntervalSince1970 * 1000), input: input,
+                           cached: cached, output: output)
+        return CumulativeReading(date: date, key: key)
     }
 
-    // Vibe : le journal d’une session répète son état ; « tokenUsage » (cumul) est suivi de « updatedAt » (millisecondes),
-    // et « completion » donne le modèle. Lecture sur les octets : certaines lignes pèsent des centaines de kilo-octets.
-    private func vibeReading(_ line: Data, _ stream: TokenStream, _ fallback: Date) -> CumulativeReading? {
-        if let model = Self.text(after: #""completion":{"#, before: #""model":""#, in: line) {
-            stream.model = model
+    // Vibe répète son état : conserver le dernier tokenUsage et le premier modèle de la ligne.
+    private func vibeReading(_ line: Bytes, _ stream: TokenStream, _ fallback: Date) -> CumulativeReading? {
+        if let completion = line.after(#""completion":{"#),
+           let value = Bytes(rebasing: completion.prefix(1000)).after(#""model":""#),
+           let end = value.firstByte(34), end > 0 {
+            stream.model = String(decoding: value.prefix(end), as: UTF8.self)
         }
-        guard let marker = line.range(of: Data(#""tokenUsage":{"#.utf8), options: .backwards) else { return nil }
-        let rest = line[marker.upperBound...].prefix(400)
-        guard let close = rest.firstIndex(of: UInt8(ascii: "}")) else { return nil }
-        let fields = rest[rest.startIndex..<close]
+        guard var last = line.after(#""tokenUsage":{"#) else { return nil }
+        while let next = last.after(#""tokenUsage":{"#) { last = next }
+        let rest = Bytes(rebasing: last.prefix(400))
+        guard let close = rest.firstByte(125) else { return nil }
+        let fields = Bytes(rebasing: rest.prefix(close))
         guard case let .some(input?) = Self.integer(after: #""inputTokens":"#, in: fields),
               case let .some(output?) = Self.integer(after: #""outputTokens":"#, in: fields) else { return nil }
         var cached = 0
@@ -508,8 +636,8 @@ final class TokenScanner: @unchecked Sendable {
             cached = value
         }
         var date = fallback
-        if case let .some(milliseconds?) = Self.integer(after: #","updatedAt":"#, in: rest[close...].prefix(40),
-                                                 limit: 100_000_000_000_000) {  // millisecondes : jusqu’à l’an 5138
+        if case let .some(milliseconds?) = Self.integer(after: #","updatedAt":"#, in: Bytes(rebasing: rest[close...].prefix(40)),
+                                                       limit: 100_000_000_000_000) {
             date = Date(timeIntervalSince1970: Double(milliseconds) / 1000)
         }
         let key = EventKey(source: "vibe", milliseconds: Int64(date.timeIntervalSince1970 * 1000), input: input,
@@ -517,21 +645,11 @@ final class TokenScanner: @unchecked Sendable {
         return CumulativeReading(date: date, key: key)
     }
 
-    /// Texte entre guillemets après `marker` puis `key` (cherché dans les 1 000 octets suivants).
-    private static func text(after marker: String, before key: String, in line: Data) -> String? {
-        guard let start = line.range(of: Data(marker.utf8)) else { return nil }
-        let window = line[start.upperBound...].prefix(1000)
-        guard let found = window.range(of: Data(key.utf8)) else { return nil }
-        let value = window[found.upperBound...]
-        guard let end = value.firstIndex(of: UInt8(ascii: "\"")), end > value.startIndex else { return nil }
-        return String(decoding: value[value.startIndex..<end], as: UTF8.self)
-    }
-
-    /// Entier qui suit `key` : `nil` si la clé est absente, `.some(nil)` s’il est incohérent (hors de 0 à `limit`).
-    private static func integer(after key: String, in bytes: Data.SubSequence, limit: Int = TokenMath.limit) -> Int?? {
-        guard let found = bytes.range(of: Data(key.utf8)) else { return nil }
+    /// Entier qui suit la clé : nil si absente, .some(nil) si incohérent.
+    private static func integer(after key: StaticString, in bytes: Bytes, limit: Int = TokenMath.limit) -> Int?? {
+        guard let rest = bytes.after(key) else { return nil }
         var value = 0, digits = 0
-        for byte in bytes[found.upperBound...] {
+        for byte in rest {
             guard byte >= 0x30, byte <= 0x39 else { break }
             digits += 1
             guard digits <= 15 else { return .some(nil) }
@@ -539,6 +657,310 @@ final class TokenScanner: @unchecked Sendable {
         }
         guard digits > 0, value <= limit else { return .some(nil) }
         return .some(value)
+    }
+}
+
+/// Lecteur JSON à usage unique. Les clés et les valeurs ne quittent pas le tampon de la ligne.
+/// Les champs ignorés restent validés, même après le dernier compteur utile.
+private struct JournalJSON {
+    enum Failure: Error { case invalid, duplicate }
+    let bytes: Bytes
+    var i = 0
+
+    private var current: UInt8 { i < bytes.count ? bytes[i] : 0 }
+
+    private mutating func take(_ byte: UInt8) -> Bool {
+        guard current == byte else { return false }
+        i += 1
+        return true
+    }
+
+    private mutating func space() {
+        while current == 32 || current == 9 || current == 13 || current == 10 { i += 1 }
+    }
+
+    mutating func finish() throws {
+        space()
+        guard i == bytes.count else { throw Failure.invalid }
+    }
+
+    /// Une chaîne échappée n’est décodée par Foundation que si on en a besoin.
+    private mutating func string<T>(_ consume: (Bytes, inout JournalJSON) throws -> T) throws -> T {
+        let start = i
+        let escaped = try skipString()
+        if !escaped {
+            let value = Bytes(rebasing: bytes[(start + 1)..<(i - 1)])
+            return try consume(value, &self)
+        }
+        let data = Data(buffer: Bytes(rebasing: bytes[start..<i]))
+        guard var text = try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) as? String
+        else { throw Failure.invalid }
+        return try text.withUTF8 { try consume($0, &self) }
+    }
+
+    mutating func text() throws -> String? {
+        guard current == 34 else { try skip(); return nil }
+        return try string { value, _ in String(decoding: value, as: UTF8.self) }
+    }
+
+    mutating func timestamp() throws -> Date? {
+        guard current == 34 else { try skip(); return nil }
+        return try string { value, _ in Values.timestamp(value) }
+    }
+
+    /// Numéro unique par clé utile pour repérer les doublons sans dictionnaire.
+    enum Key: Int {
+        case type, timestamp, message, payload, model, id, usage, info, total
+        case input, output, cached, read, writes, creation, short, long
+
+        init?(_ name: Bytes) {
+            if name.matches("type") { self = .type }
+            else if name.matches("timestamp") { self = .timestamp }
+            else if name.matches("message") { self = .message }
+            else if name.matches("payload") { self = .payload }
+            else if name.matches("model") { self = .model }
+            else if name.matches("id") { self = .id }
+            else if name.matches("usage") { self = .usage }
+            else if name.matches("info") { self = .info }
+            else if name.matches("total_token_usage") { self = .total }
+            else if name.matches("input_tokens") { self = .input }
+            else if name.matches("output_tokens") { self = .output }
+            else if name.matches("cached_input_tokens") { self = .cached }
+            else if name.matches("cache_read_input_tokens") { self = .read }
+            else if name.matches("cache_creation_input_tokens") { self = .writes }
+            else if name.matches("cache_creation") { self = .creation }
+            else if name.matches("ephemeral_5m_input_tokens") { self = .short }
+            else if name.matches("ephemeral_1h_input_tokens") { self = .long }
+            else { return nil }
+        }
+    }
+
+    /// Renvoie faux pour une valeur JSON d’un autre type.
+    @discardableResult
+    mutating func object(_ field: (Key, inout JournalJSON) throws -> Void) throws -> Bool {
+        space()
+        guard take(123) else { try skip(); return false }
+        space()
+        if take(125) { return true }
+        var seen = 0
+        repeat {
+            space()
+            try string { key, json in
+                json.space()
+                guard json.take(58) else { throw Failure.invalid }
+                json.space()
+                guard let name = Key(key) else { try json.skip(); return }
+                let bit = 1 << name.rawValue
+                guard seen & bit == 0 else { throw Failure.duplicate }
+                seen |= bit
+                try field(name, &json)
+            }
+            space()
+        } while take(44)
+        guard take(125) else { throw Failure.invalid }
+        return true
+    }
+
+    /// Entiers usuels sans NSNumber. Pour les décimales et exposants, garder les arrondis de TokenMath.
+    mutating func count() throws -> Int? {
+        guard current == 45 || current &- 48 < 10 else { try skip(); return nil }
+        let start = i
+        let integer = try number()
+        if integer && bytes[start] != 45 {
+            guard i - start <= 13 else { return nil }
+            var value = 0
+            for b in bytes[start..<i] { value = value * 10 + Int(b - 48) }
+            return value <= TokenMath.limit ? value : nil
+        }
+        let data = Data(buffer: Bytes(rebasing: bytes[start..<i]))
+        return TokenMath.value(try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed))
+    }
+
+    private mutating func digits() throws {
+        guard current &- 48 < 10 else { throw Failure.invalid }
+        repeat { i += 1 } while current &- 48 < 10
+    }
+
+    private mutating func number() throws -> Bool {
+        _ = take(45)
+        if !take(48) { try digits() }
+        var integer = true
+        if take(46) { integer = false; try digits() }
+        if take(101) || take(69) {
+            integer = false
+            if !take(43) { _ = take(45) }
+            try digits()
+        }
+        return integer
+    }
+
+    private mutating func hexUnit() throws -> Int {
+        var value = 0
+        for _ in 0..<4 {
+            let b = current, lower = b | 32
+            if b &- 48 < 10 { value = value * 16 + Int(b - 48) }
+            else if lower &- 97 < 6 { value = value * 16 + Int(lower - 87) }
+            else { throw Failure.invalid }
+            i += 1
+        }
+        return value
+    }
+
+    private mutating func skipString() throws -> Bool {
+        guard take(34) else { throw Failure.invalid }
+        var escaped = false
+        while i < bytes.count {
+            // Les longs fragments ASCII sans échappement se parcourent par groupes de 16 octets.
+            while bytes.count - i >= 16 {
+                let v = UnsafeRawPointer(bytes.baseAddress! + i).loadUnaligned(as: SIMD16<UInt8>.self)
+                let special = (v .== 34) .| (v .== 92) .| ((v &- 32) .>= 96)
+                let lanes = SIMD16<UInt8>(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+                let n = SIMD16<UInt8>(repeating: 16).replacing(with: lanes, where: special).min()
+                i += Int(n)
+                if n != 16 { break }
+            }
+            guard i < bytes.count else { break }
+            let b = bytes[i]
+            i += 1
+            switch b {
+            case 34: return escaped
+            case 92:
+                escaped = true
+                switch current {
+                case 34, 47, 92, 98, 102, 110, 114, 116: i += 1
+                case 117:
+                    i += 1
+                    let unit = try hexUnit()
+                    if (0xd800...0xdbff).contains(unit) {
+                        guard take(92), take(117), (0xdc00...0xdfff).contains(try hexUnit()) else { throw Failure.invalid }
+                    } else if (0xdc00...0xdfff).contains(unit) { throw Failure.invalid }
+                default: throw Failure.invalid
+                }
+            case 32...127: break
+            case 0xc2...0xf4:
+                // UTF-8 canonique, sans substitut UTF-16 ni point au-delà de U+10FFFF.
+                let second = current
+                guard !(b == 0xe0 && second < 0xa0 || b == 0xed && second >= 0xa0 ||
+                        b == 0xf0 && second < 0x90 || b == 0xf4 && second >= 0x90) else { throw Failure.invalid }
+                for _ in 0..<(b < 0xe0 ? 1 : b < 0xf0 ? 2 : 3) {
+                    guard current & 0xc0 == 0x80 else { throw Failure.invalid }
+                    i += 1
+                }
+            default: throw Failure.invalid
+            }
+        }
+        throw Failure.invalid
+    }
+
+    mutating func skip(depth: Int = 0) throws {
+        guard depth < 512 else { throw Failure.invalid }
+        switch current {
+        case 34: _ = try skipString()
+        case 123, 91:
+            let object = current == 123
+            let close: UInt8 = object ? 125 : 93
+            i += 1
+            space()
+            if take(close) { return }
+            repeat {
+                space()
+                if object {
+                    _ = try skipString()
+                    space()
+                    guard take(58) else { throw Failure.invalid }
+                    space()
+                }
+                try skip(depth: depth + 1)
+                space()
+            } while take(44)
+            guard take(close) else { throw Failure.invalid }
+        case 116, 102, 110:
+            let literal: StaticString = current == 116 ? "true" : current == 102 ? "false" : "null"
+            let end = i + literal.utf8CodeUnitCount
+            guard end <= bytes.count, Bytes(rebasing: bytes[i..<end]).matches(literal) else { throw Failure.invalid }
+            i = end
+        default: _ = try number()
+        }
+    }
+}
+
+private struct JournalUsage {
+    var input: Int?, output: Int?
+    var cached: Int? = 0
+    var writes: Int?
+    var short: Int? = 0, long: Int? = 0
+    var detailed = false
+
+    static func read(_ json: inout JournalJSON, claude: Bool) throws -> Self? {
+        var usage = Self(input: claude ? 0 : nil, output: claude ? 0 : nil)
+        let found = try json.object { key, value in
+            switch key {
+            case .input: usage.input = try value.count()
+            case .output: usage.output = try value.count()
+            case .read where claude, .cached where !claude: usage.cached = try value.count()
+            case .writes where claude:
+                guard let count = try value.count() else { throw JournalJSON.Failure.invalid }
+                usage.writes = count
+            case .creation where claude:
+                usage.detailed = try value.object { name, count in
+                    switch name {
+                    case .short: usage.short = try count.count()
+                    case .long: usage.long = try count.count()
+                    default: try count.skip()
+                    }
+                }
+            default: try value.skip()
+            }
+        }
+        return found ? usage : nil
+    }
+}
+
+private struct JournalEntry {
+    var type: String?, payloadType: String?, model: String?, id: String?
+    var date: Date?
+    var usage: JournalUsage?
+
+    private init() {}
+
+    init(_ bytes: Bytes, claude: Bool) throws {
+        do {
+            try parse(bytes, claude: claude)
+        } catch JournalJSON.Failure.duplicate {
+            // Les clés en double sont ambiguës. Garder la valeur retenue par Foundation sur ce système.
+            let object = try JSONSerialization.jsonObject(with: Data(buffer: bytes))
+            let normalized = try JSONSerialization.data(withJSONObject: object)
+            self = JournalEntry()
+            try normalized.withUnsafeBytes { try parse($0.bindMemory(to: UInt8.self), claude: claude) }
+        }
+    }
+
+    private mutating func parse(_ bytes: Bytes, claude: Bool) throws {
+        var json = JournalJSON(bytes: bytes)
+        if bytes.count >= 3, bytes[0] == 0xef, bytes[1] == 0xbb, bytes[2] == 0xbf { json.i = 3 } // marque UTF-8
+        try json.object { key, value in
+            switch key {
+            case .type: type = try value.text()
+            case .timestamp: date = try value.timestamp()
+            case .message where claude, .payload where !claude:
+                try value.object { name, field in
+                    switch name {
+                    case .model: model = try field.text()
+                    case .id where claude: id = try field.text()
+                    case .usage where claude: usage = try JournalUsage.read(&field, claude: true)
+                    case .type where !claude: payloadType = try field.text()
+                    case .info where !claude:
+                        try field.object { item, info in
+                            if item == .total { usage = try JournalUsage.read(&info, claude: false) }
+                            else { try info.skip() }
+                        }
+                    default: try field.skip()
+                    }
+                }
+            default: try value.skip()
+            }
+        }
+        try json.finish()
     }
 }
 
