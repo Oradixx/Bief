@@ -1,8 +1,8 @@
 class Bief < Formula
   desc "Monitor AI subscription quotas in the macOS menu bar"
   homepage "https://github.com/Oradixx/Bief"
-  url "https://github.com/Oradixx/Bief/releases/download/v0.4.2/Bief-0.4.2-installation.zip"
-  sha256 "1cf6a8715c481755f86eaaf0ce428e875f1a30515810379a5cbe4b348f9f40bc"
+  url "https://github.com/Oradixx/Bief/releases/download/v0.4.3/Bief-0.4.3-installation.zip"
+  sha256 "4240215ee9bbf7bdaa63181bd639651191827b130a4d3b5a5d09c8ae175d3051"
   license "MIT"
 
   depends_on macos: :ventura
