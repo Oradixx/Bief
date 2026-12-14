@@ -245,14 +245,18 @@ struct QuotaRow: View {
     var showWarningIcon = true
     var compactTitle: String? = nil
 
+    // Un relevé identique (même pourcentage, même échéance) ne redessine pas la ligne : sans horloge, le compte à rebours
+    // resterait celui du dernier changement, même après un relevé neuf.
     var body: some View {
-        let now = Date()
-        let analysis = Forecast.analyze(quota, now: now, arbitrage: arbitrage)
-        let message = Forecast.message(analysis.projection, now: now)
-        if compact {
-            compactRow(analysis, message: message, now: now)
-        } else {
-            detailedRow(analysis, message: message, now: now)
+        TimelineView(.everyMinute) { context in
+            let now = context.date
+            let analysis = Forecast.analyze(quota, now: now, arbitrage: arbitrage)
+            let message = Forecast.message(analysis.projection, now: now)
+            if compact {
+                compactRow(analysis, message: message, now: now)
+            } else {
+                detailedRow(analysis, message: message, now: now)
+            }
         }
     }
 
