@@ -244,8 +244,12 @@ enum LineReader {
         do { try handle.seek(toOffset: cursor.offset) } catch { onError(); return 0 }
         var carry = [UInt8]()
         var read = 0
-        do {
-            while let piece = try handle.read(upToCount: chunk), !piece.isEmpty {
+        var more = true
+        while more {
+            autoreleasepool {
+                let next: Data?
+                do { next = try handle.read(upToCount: chunk) } catch { onError(); more = false; return }
+                guard let piece = next, !piece.isEmpty else { more = false; return }
                 read += piece.count
                 piece.withUnsafeBytes { raw in
                     let bytes = raw.bindMemory(to: UInt8.self)
@@ -273,7 +277,7 @@ enum LineReader {
                     }
                 }
             }
-        } catch { onError() }
+        }
         return read
     }
 }
@@ -440,7 +444,7 @@ final class TokenScanner: @unchecked Sendable {
     /// simultanés. Chaque tâche garde ses erreurs et ses compteurs jusqu’à la fusion dans l’ordre initial.
     private func parallelMap<Input, Output>(_ jobs: [Input], size: ((Input) -> UInt64)? = nil,
                                            _ run: (Input) -> Output) -> [Output] {
-        guard jobs.count > 1 else { return jobs.map(run) }
+        guard jobs.count > 1 else { return jobs.map { job in autoreleasepool { run(job) } } }
         let merge = NSLock()
         var results = [Output?](repeating: nil, count: jobs.count)
         // Les plus gros d’abord pour ne pas finir avec un seul cœur occupé.
