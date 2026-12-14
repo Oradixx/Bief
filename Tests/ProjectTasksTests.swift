@@ -1,4 +1,4 @@
-// Tests du stockage centralisé des tâches par projet, du décodage tolérant (agents) et du scan SQLite T3 Code.
+// Tests du stockage centralisé des tâches par projet, du décodage tolérant (agents), du tri et des scans T3 Code, Codex et Claude Code.
 
 import Foundation
 import SQLite3
@@ -95,23 +95,147 @@ enum ProjectTasksTests {
             ("p5", "Missing", root.appendingPathComponent("Absent").path, "2026-12-06", nil, nil, nil),
         ])
 
-        let scanned = T3ProjectScanner.scan(databaseURL: dbURL, requireExistingDirectory: true)
+        // Dossier personnel fictif et zones système neutralisées : le dossier temporaire est sous /var.
+        let filter = ProjectScanFilter(home: root.appendingPathComponent("home").path, excludedRoots: [])
+        let scanned = T3ProjectScanner.scan(databaseURLs: [dbURL], filter: filter)
         expect(scanned?.count == 2, "filtre supprimés, archivés et dossiers absents")
         expect(scanned?.first?.name == "Beta Pinned" && scanned?.last?.name == "Alpha App",
                "projets épinglés en tête")
 
-        let import1 = store.importFromT3(databaseURL: dbURL, requireExistingDirectory: true)
+        let import1 = store.importFromT3(databaseURL: dbURL, filter: filter)
         expect(import1 == .imported(2), "import initial de 2 projets T3")
-        let import2 = store.importFromT3(databaseURL: dbURL, requireExistingDirectory: true)
+        let import2 = store.importFromT3(databaseURL: dbURL, filter: filter)
         expect(import2 == .upToDate, "second import idempotent")
         let missing = store.importFromT3(databaseURL: root.appendingPathComponent("nope.sqlite"))
         expect(missing == .notFound, "base T3 absente signalée proprement")
+
+        // 5. Tri : le plus de tâches ouvertes en haut, ordre d'origine à égalité
+        let sortFile = root.appendingPathComponent("sort/tasks.json")
+        let sortStore = ProjectTasksStore(fileURL: sortFile)
+        let sa = sortStore.addProject(path: "/tmp/SortA")!
+        let sb = sortStore.addProject(path: "/tmp/SortB")!
+        let sc = sortStore.addProject(path: "/tmp/SortC")!
+        let sd = sortStore.addProject(path: "/tmp/SortD")!
+        for _ in 0..<2 { sortStore.addTask(projectID: sc.id, text: "x") }
+        sortStore.addTask(projectID: sb.id, text: "x")
+        sortStore.addTask(projectID: sd.id, text: "x")
+        let done = sortStore.addTask(projectID: sa.id, text: "fait")!
+        sortStore.toggleTask(projectID: sa.id, taskID: done.id)
+        expect(sortStore.sortedProjects.map(\.name) == ["SortC", "SortB", "SortD", "SortA"],
+               "tri par tâches ouvertes décroissant, stable à égalité (terminées non comptées)")
+        expect(sortStore.projects.map(\.name) == ["SortA", "SortB", "SortC", "SortD"], "ordre stocké inchangé")
+        sortStore.selectedProjectID = nil
+        expect(sortStore.selectedProject?.name == "SortC", "sélection par défaut = premier projet trié")
+
+        // 6. Scan Codex : fil archivé et chemin caché ignorés, tri par activité récente, schéma inconnu toléré
+        let dirCodexOld = root.appendingPathComponent("CodexOld")
+        let dirCodexNew = root.appendingPathComponent("CodexNew")
+        let dirCodexArchived = root.appendingPathComponent("CodexArchived")
+        let dirHidden = root.appendingPathComponent(".hidden/Proj")
+        for d in [dirCodexOld, dirCodexNew, dirCodexArchived, dirHidden] {
+            try fm.createDirectory(at: d, withIntermediateDirectories: true)
+        }
+        let codexDir = root.appendingPathComponent("codex")
+        try fm.createDirectory(at: codexDir, withIntermediateDirectories: true)
+        // state_5 (trompeur) existe et est valide mais state_10 doit gagner : tri numérique, pas lexicographique.
+        try createMockCodexDB(at: codexDir.appendingPathComponent("state_5.sqlite"), rows: [(dirDeleted.path, 99, 0)])
+        try createMockCodexDB(at: codexDir.appendingPathComponent("state_10.sqlite"), rows: [
+            (dirCodexOld.path, 10, 0),
+            (dirCodexOld.path, 5, 0),
+            (dirCodexNew.path, 30, 0),
+            (dirCodexArchived.path, 50, 1),
+            (dirHidden.path, 60, 0),
+            (root.appendingPathComponent("Absent").path, 70, 0),
+        ])
+        let codex = CodexProjectScanner.scan(directory: codexDir, filter: filter)
+        expect(codex?.map(\.name) == ["CodexNew", "CodexOld"],
+               "Codex : state_10 > state_5 (numérique), archivé/caché/absent ignorés, tri par updated_at")
+        expect(CodexProjectScanner.scan(directory: root.appendingPathComponent("aucun"), filter: filter) == nil,
+               "Codex absent renvoie nil")
+        let badCodexDir = root.appendingPathComponent("codex-bad")
+        try fm.createDirectory(at: badCodexDir, withIntermediateDirectories: true)
+        try createMockT3DB(at: badCodexDir.appendingPathComponent("state_1.sqlite"), rows: [])
+        expect(CodexProjectScanner.scan(directory: badCodexDir, filter: filter)?.isEmpty == true,
+               "Codex : schéma différent renvoie []")
+
+        // 7. Scan Claude Code (~/.claude.json) et filtre commun
+        let dirClaude = root.appendingPathComponent("ClaudeProj")
+        try fm.createDirectory(at: dirClaude, withIntermediateDirectories: true)
+        let claudeJSON = root.appendingPathComponent("claude.json")
+        let claudeObject: [String: Any] = [
+            "numStartups": 3,
+            "projects": [
+                dirClaude.path: ["allowedTools": []],
+                dirCodexNew.path: [String: Any](),
+                dirHidden.path: [String: Any](),
+                "/": [String: Any](),
+                root.appendingPathComponent("Absent").path: [String: Any](),
+            ],
+        ]
+        try JSONSerialization.data(withJSONObject: claudeObject).write(to: claudeJSON)
+        let claude = ClaudeCodeProjectScanner.scan(configURL: claudeJSON, filter: filter)
+        expect(Set(claude?.map(\.name) ?? []) == ["ClaudeProj", "CodexNew"], "Claude Code : clés valides seulement")
+        expect(ClaudeCodeProjectScanner.scan(configURL: root.appendingPathComponent("nope.json"), filter: filter) == nil,
+               "Claude Code absent renvoie nil")
+        let strict = ProjectScanFilter(home: dirClaude.path, excludedRoots: [dirCodexOld.path])
+        let sous = dirCodexOld.appendingPathComponent("sous")
+        try fm.createDirectory(at: sous, withIntermediateDirectories: true)
+        expect(strict.accept(dirClaude.path) == nil, "dossier personnel exclu")
+        expect(strict.accept(dirCodexOld.path) == nil, "racine exclue elle-même")
+        expect(strict.accept(sous.path) == nil, "sous une racine exclue (dossier réel)")
+        expect(filter.accept("CodexOld") == nil && filter.accept("") == nil, "chemin relatif ou vide rejeté")
+        let linkHidden = root.appendingPathComponent("lien-cache")
+        try fm.createSymbolicLink(at: linkHidden, withDestinationURL: dirHidden)
+        expect(filter.accept(linkHidden.path) == nil, "lien symbolique vers un dossier caché rejeté")
+        let linkOK = root.appendingPathComponent("lien-claude")
+        try fm.createSymbolicLink(at: linkOK, withDestinationURL: dirClaude)
+        expect(filter.accept(linkOK.path) == filter.accept(dirClaude.path) && filter.accept(linkOK.path) != nil,
+               "lien symbolique résolu : même chemin que la cible (pas de doublon)")
+        let linkExcluded = root.appendingPathComponent("lien-exclu")
+        try fm.createSymbolicLink(at: linkExcluded, withDestinationURL: dirCodexOld)
+        expect(strict.accept(linkExcluded.path) == nil, "lien symbolique vers une racine exclue rejeté")
+        expect(ProjectScanFilter.standard.accept("/tmp") == nil && ProjectScanFilter.standard.accept("/var/log") == nil,
+               "filtre standard : /tmp et /var exclus")
+
+        // 8. Import multi-sources sans doublon (CodexNew présent chez Codex et Claude Code)
+        let multiStore = ProjectTasksStore(fileURL: root.appendingPathComponent("multi/tasks.json"))
+        let locations = ProjectSourceLocations(t3Databases: [root.appendingPathComponent("absent.sqlite")],
+                                               codexDirectory: codexDir, claudeConfig: claudeJSON)
+        expect(multiStore.importProjects(locations: locations, filter: filter) == .imported(3),
+               "import Codex + Claude Code dédoublonné par chemin")
+        expect(Set(multiStore.projects.map(\.path)).count == 3, "aucun doublon de chemin")
+        expect(multiStore.importProjects(locations: locations, filter: filter) == .upToDate, "second import idempotent")
+        // Un projet ajouté à la main via un lien symbolique n'est pas dupliqué par le scan.
+        let linkStore = ProjectTasksStore(fileURL: root.appendingPathComponent("link/tasks.json"))
+        linkStore.addProject(path: linkOK.path)
+        expect(linkStore.merge([ScannedProject(name: "ClaudeProj", path: filter.accept(dirClaude.path)!)]) == .upToDate,
+               "dédoublonnage sur chemin résolu")
+        let none = ProjectSourceLocations(t3Databases: [], codexDirectory: root.appendingPathComponent("aucun"),
+                                          claudeConfig: root.appendingPathComponent("nope.json"))
+        expect(multiStore.importProjects(locations: none, filter: filter) == .notFound, "aucune source : notFound")
 
         if failures > 0 {
             print("\(failures) échec(s)")
             exit(1)
         }
-        print("OK · tâches par projet et scan T3")
+        print("OK · tâches par projet, tri et scans T3, Codex, Claude Code")
+    }
+
+    private static func createMockCodexDB(at url: URL, rows: [(String, Int, Int)]) throws {
+        var db: OpaquePointer?
+        guard sqlite3_open(url.path, &db) == SQLITE_OK else {
+            sqlite3_close(db)
+            throw NSError(domain: "ProjectTasksTests", code: 5)
+        }
+        defer { sqlite3_close(db) }
+        var sql = "CREATE TABLE threads (id INTEGER PRIMARY KEY, cwd TEXT, updated_at INTEGER, archived INTEGER, title TEXT);"
+        for row in rows {
+            let cwd = row.0.replacingOccurrences(of: "'", with: "''")
+            sql += "INSERT INTO threads (cwd, updated_at, archived, title) VALUES ('\(cwd)', \(row.1), \(row.2), 't');"
+        }
+        guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
+            throw NSError(domain: "ProjectTasksTests", code: 6)
+        }
     }
 
     private static func createMockT3DB(

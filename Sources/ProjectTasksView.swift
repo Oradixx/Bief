@@ -58,8 +58,8 @@ struct ProjectTasksView: View {
                     Text(L10n.tr("Aucun projet", en: "No projects"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                    Text(L10n.tr("Ajoute un dossier ou importe depuis T3 Code.",
-                                 en: "Add a folder or import from T3 Code."))
+                    Text(L10n.tr("Ajoute un dossier ou scanne T3 Code, Codex et Claude Code.",
+                                 en: "Add a folder or scan T3 Code, Codex and Claude Code."))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -69,7 +69,7 @@ struct ProjectTasksView: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(store.projects) { project in
+                        ForEach(store.sortedProjects) { project in
                             projectRow(project)
                         }
                     }
@@ -102,14 +102,15 @@ struct ProjectTasksView: View {
 
                 Spacer()
 
-                Button(action: runT3Import) {
-                    Label(L10n.tr("Scan T3", en: "Scan T3"), systemImage: "arrow.down.circle")
+                Button(action: runScan) {
+                    Label(L10n.tr("Scanner", en: "Scan"), systemImage: "arrow.down.circle")
                         .font(.caption)
                         .lineLimit(1)
                 }
                 .buttonStyle(.borderless)
-                .help(L10n.tr("Importer les projets enregistrés dans T3 Code (lecture seule)",
-                              en: "Import projects registered in T3 Code (read-only)"))
+                .disabled(store.isScanning)
+                .help(L10n.tr("Importer les projets de T3 Code, Codex et Claude Code (lecture seule)",
+                              en: "Import projects from T3 Code, Codex and Claude Code (read-only)"))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -374,8 +375,11 @@ struct ProjectTasksView: View {
             HStack(spacing: 8) {
                 Button(L10n.tr("Ajouter un dossier…", en: "Add folder…"), action: pickFolder)
                     .buttonStyle(.borderedProminent)
-                Button(L10n.tr("Scanner T3 Code", en: "Scan T3 Code"), action: runT3Import)
+                Button(L10n.tr("Scanner les projets", en: "Scan projects"), action: runScan)
                     .buttonStyle(.bordered)
+                    .disabled(store.isScanning)
+                    .help(L10n.tr("Importer les projets de T3 Code, Codex et Claude Code (lecture seule)",
+                                  en: "Import projects from T3 Code, Codex and Claude Code (read-only)"))
             }
             Button(action: copyTasksFilePath) {
                 Label(ui.copiedFilePath
@@ -411,16 +415,24 @@ struct ProjectTasksView: View {
         }
     }
 
-    private func runT3Import() {
-        switch store.importFromT3() {
+    private func runScan() {
+        Task { @MainActor in
+            guard let result = await store.scanProjects() else { return }
+            reportScan(result)
+        }
+    }
+
+    private func reportScan(_ result: ProjectImportResult) {
+        switch result {
         case .imported(let count):
-            let fr = count == 1 ? "1 projet T3 importé." : "\(count) projets T3 importés."
-            let en = count == 1 ? "1 T3 project imported." : "\(count) T3 projects imported."
+            let fr = count == 1 ? "1 projet importé." : "\(count) projets importés."
+            let en = count == 1 ? "1 project imported." : "\(count) projects imported."
             flashStatus(L10n.tr(fr, en: en))
         case .upToDate:
-            flashStatus(L10n.tr("Projets T3 déjà à jour.", en: "T3 projects already up to date."))
+            flashStatus(L10n.tr("Projets déjà à jour.", en: "Projects already up to date."))
         case .notFound:
-            flashStatus(L10n.tr("Aucune base T3 Code trouvée.", en: "No T3 Code database found."))
+            flashStatus(L10n.tr("Aucune source trouvée (T3 Code, Codex, Claude Code).",
+                                en: "No source found (T3 Code, Codex, Claude Code)."))
         }
     }
 
