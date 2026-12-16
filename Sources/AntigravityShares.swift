@@ -174,7 +174,9 @@ enum AntigravityShares {
     private static func lastModified(of dbFile: URL) -> Date? {
         let fm = FileManager.default
         let dbDate = (try? fm.attributesOfItem(atPath: dbFile.path))?[.modificationDate] as? Date
-        let walDate = (try? fm.attributesOfItem(atPath: dbFile.path + "-wal"))?[.modificationDate] as? Date
+        let walAttrs = try? fm.attributesOfItem(atPath: dbFile.path + "-wal")
+        let walSize = (walAttrs?[.size] as? NSNumber)?.intValue ?? 0
+        let walDate = walSize > 0 ? (walAttrs?[.modificationDate] as? Date) : nil
         switch (dbDate, walDate) {
         case (let a?, let b?): return max(a, b)
         case (let a?, nil), (nil, let a?): return a
@@ -188,13 +190,20 @@ enum AntigravityShares {
     }
 
     private static func scanDatabase(_ file: URL, since: Date, until: Date) -> DatabaseResult {
-        switch scanDatabaseOnce(file, since: since, until: until) {
+        switch scanDatabaseOnce(file, since: since, until: until, readOnly: true) {
         case .ok(let counts):
             return .ok(counts)
         case .unreadable:
-            // Une base WAL activement écrite peut être verrouillée ou sans -shm accessible en lecture seule :
-            // on relit un instantané temporaire (.db + -wal + -shm) sans toucher à la base d'origine.
-            return scanDatabaseSnapshot(file, since: since, until: until)
+            guard FileManager.default.fileExists(atPath: file.path) else { return .ok([:]) }
+            // Une base WAL activement écrite peut être verrouillée ou en cours de checkpoint :
+            // on relit un instantané temporaire (.db + -wal, sans -shm) en lecture/écriture sur la copie.
+            for attempt in 0..<2 {
+                if case .ok(let counts) = scanDatabaseSnapshot(file, since: since, until: until) {
+                    return .ok(counts)
+                }
+                if attempt == 0 { Thread.sleep(forTimeInterval: 0.1) }
+            }
+            return .unreadable
         }
     }
 
@@ -205,18 +214,21 @@ enum AntigravityShares {
         defer { try? fm.removeItem(at: tempDir) }
         let tempDB = tempDir.appendingPathComponent(file.lastPathComponent)
         guard (try? fm.copyItem(at: file, to: tempDB)) != nil else { return .unreadable }
-        for suffix in ["-wal", "-shm"] {
-            let sidecar = URL(fileURLWithPath: file.path + suffix)
-            if fm.fileExists(atPath: sidecar.path) {
-                try? fm.copyItem(at: sidecar, to: URL(fileURLWithPath: tempDB.path + suffix))
+        let wal = URL(fileURLWithPath: file.path + "-wal")
+        if fm.fileExists(atPath: wal.path) {
+            do {
+                try fm.copyItem(at: wal, to: URL(fileURLWithPath: tempDB.path + "-wal"))
+            } catch {
+                if fm.fileExists(atPath: wal.path) { return .unreadable }
             }
         }
-        return scanDatabaseOnce(tempDB, since: since, until: until)
+        return scanDatabaseOnce(tempDB, since: since, until: until, readOnly: false)
     }
 
-    private static func scanDatabaseOnce(_ file: URL, since: Date, until: Date) -> DatabaseResult {
+    private static func scanDatabaseOnce(_ file: URL, since: Date, until: Date, readOnly: Bool) -> DatabaseResult {
         var database: OpaquePointer?
-        guard sqlite3_open_v2(file.path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+        let flags = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE
+        guard sqlite3_open_v2(file.path, &database, flags, nil) == SQLITE_OK else {
             sqlite3_close(database)
             return .unreadable
         }

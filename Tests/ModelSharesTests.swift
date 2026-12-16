@@ -535,6 +535,21 @@ enum ModelSharesTests {
         expect(agyWeekMap == ["antigravity/gemini-4-hydrogen": 200, "antigravity/gemini-3.8-flash-n": 500],
                "Antigravity 7 jours : étapes de la semaine comptées")
 
+        // Base WAL verrouillée en mode exclusif : repli sur instantané (.db + -wal sans -shm) sans marquer illisible.
+        var lockedDB: OpaquePointer?
+        expect(sqlite3_open(agyDBURL.path, &lockedDB) == SQLITE_OK, "réouverture base Antigravity")
+        defer { sqlite3_close(lockedDB) }
+        expect(sqlite3_exec(lockedDB, "PRAGMA journal_mode=WAL; PRAGMA locking_mode=EXCLUSIVE; BEGIN IMMEDIATE;", nil, nil, nil) == SQLITE_OK,
+               "verrou exclusif WAL")
+        insertBlob(lockedDB, "INSERT INTO steps VALUES (?, ?);", idx: 3,
+                   blob: pbBytes(1, pbInt(1, secAgo(1)))
+                       + pbBytes(9, pbInt(1, 1525) + pbInt(2, 60) + pbInt(3, 40)))
+        expect(sqlite3_exec(lockedDB, "COMMIT;", nil, nil, nil) == SQLITE_OK, "validation WAL verrouillée")
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: agyDBURL.path)
+        let agyLocked = AntigravityShares.rollingTokens(since: now.addingTimeInterval(-86400), days: 1, directories: [agyDir])
+        expect(agyLocked.issues.isEmpty && agyLocked.counts.count == 1 && agyLocked.counts.first?.tokens == 300,
+               "Antigravity WAL verrouillé : relu via instantané sans anomalie")
+
         let pricedHome = home.appendingPathComponent("tarifs")
         try write(".claude/projects/p/s.jsonl", lines(claude("p", "claude-opus-5-5", usage: opus)), in: pricedHome)
         try write(".codex/sessions/rollout-p.jsonl",
