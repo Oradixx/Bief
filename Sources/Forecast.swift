@@ -280,17 +280,15 @@ struct QuotaRow: View {
                         .frame(minWidth: 48, maxWidth: .infinity).accessibilityHidden(true)
                     if quota.value != nil, quota.reset == nil {
                         amount(used).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
-                            .fixedSize(horizontal: true, vertical: false).layoutPriority(1)
-                            .frame(minWidth: 50, alignment: .trailing)
+                            .frame(minWidth: 50, alignment: .trailing).layoutPriority(1)
                     } else {
                         amount(used).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
                             .foregroundStyle(quota.value == nil ? usageColor(used) : Color.primary)
-                            .fixedSize(horizontal: true, vertical: false).layoutPriority(1)
-                            .frame(minWidth: 36, alignment: .trailing)
+                            .frame(minWidth: 36, alignment: .trailing).layoutPriority(1)
                         Text(quota.reset.map { Forecast.countdown(to: $0, now: now) } ?? "")
                             .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                            .lineLimit(1).fixedSize(horizontal: true, vertical: false).layoutPriority(1)
-                            .frame(minWidth: 44, alignment: .trailing)
+                            .lineLimit(1)
+                            .frame(minWidth: 44, alignment: .trailing).layoutPriority(1)
                     }
                 } else {
                     Spacer(minLength: 6)
