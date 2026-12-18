@@ -24,7 +24,7 @@ Cloud quotas and local model status share a panel with Mac memory and thermal in
 
 Quick Launch opens selected, installed applications from the panel while they are closed. The website simulates this behavior with three examples.
 
-The downloadable 0.3.0 release monitors local models in read-only mode. Present per-model loading and unloading as a planned 0.4.0 feature until a published release confirms availability and server support. The website simulates the switch without connecting to any server.
+The downloadable 0.4.4 release can load and unload local models one by one where the local server supports it. The website simulates the switch without connecting to any server.
 
 The budget view pairs paid plans with a peak weekly quota reading when at least three of the past four completed weeks have enough data. The separate history view keeps up to eight weeks. A local JSON file or script can supply a custom quota.
 
@@ -36,7 +36,7 @@ The website speaks English. The app speaks French. Pair the original labels with
 
 ## Capabilities and Constraints
 
-Version 0.3.0 supports Intel and Apple silicon on macOS 13 or later. Both installation methods compile locally and require Apple developer tools with Swift 5.9 or later. Providers control the data available. Pace is a linear estimate. Model breakdown, local servers and online price checks are optional and have distinct access boundaries.
+Version 0.4.4 supports Intel and Apple silicon on macOS 13 or later. Both installation methods compile locally and require Apple developer tools with Swift 5.9 or later. Providers control the data available. Pace is a linear estimate. Model breakdown, local servers and online price checks are optional and have distinct access boundaries.
 
 ## Brand Commitments
 
