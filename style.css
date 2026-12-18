@@ -135,8 +135,8 @@ p { color: var(--text); font-weight: 500; font-size: 1.1rem; line-height: 1.65; 
 .secondary { border: 1px solid #163e505e; background: #ffffff38 }
 .requirements { font-size: .88rem; margin-top: 1.1rem; font-weight: 600 }
 .requirements span { margin-inline: .33em }
-.requirements a, .link { text-decoration: underline; text-decoration-thickness: 1px }
-.requirements a:hover { color: var(--teal) }
+.requirements a, .link, #source a { text-decoration: underline; text-decoration-thickness: 1px }
+.requirements a:hover, #source a:hover { color: var(--teal) }
 
 /* Both the menu gauge and the popover use pixels from the public screenshot. */
 .mac {
@@ -365,6 +365,9 @@ output { display: block; color: var(--paper); font-size: 1.1rem; margin-top: .5r
 .replay:focus-visible { outline-color: var(--foam) }
 .signature { display: block; width: min(68%, 310px); height: auto; margin: -.25rem 0 1.7rem; color: var(--teal) }
 .chapter + .chapter { border-top: 1px solid var(--rule) }
+#providers { row-gap: 0 }
+#agents { grid-column: 1 / -1 }
+#agents code { white-space: nowrap }
 .link { display: inline-flex; gap: .3em; align-items: center; min-height: 44px; margin-top: 1.3rem; font-weight: 750 }
 .link svg { width: 1em }
 .setup a { display: block; position: relative }
@@ -389,7 +392,9 @@ details p { padding-bottom: 1.5rem }
 .install .wrap { position: relative; z-index: 1 }
 .harbor { width: 100%; margin-top: -9%; mask-image: linear-gradient(transparent, black 42%) }
 .install .wrap > p { max-width: 64ch }
-.methods { align-items: start; border-top: 1px solid var(--rule); padding-top: 2.5rem; margin-top: 2.5rem }
+.methods, #source { border-top: 1px solid var(--rule); padding-top: 2.5rem; margin-top: 2.5rem }
+.methods { align-items: start }
+#source p { max-width: 64ch }
 h3 { font-size: 1.6rem; margin-bottom: .8rem; letter-spacing: -.03em }
 .methods .button { margin-top: 1.5rem; width: fit-content }
 code { font: .9em/1.65 ui-monospace, monospace; overflow-wrap: anywhere }
@@ -444,6 +449,8 @@ footer .brand { margin-right: auto; font-size: 1.5rem }
   .print { width: 155%; left: -55%; height: min(56%, 600px); mask-image: linear-gradient(transparent, black 12%) }
   .clients ul { padding-block: 2rem; gap: 1.25rem 1.6rem }
   .spread, .methods, .shortcuts { grid-template-columns: 1fr; gap: 2.5rem }
+  #providers { row-gap: 2.5rem }
+  #agents { margin-top: 0 }
   .spread, .install .wrap, .shortcuts { width: min(87%, 540px) }
   .launcher-feedback, .launcher-row span { font-size: .8rem }
   .launcher-row button { font-size: .74rem }
