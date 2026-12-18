@@ -20,19 +20,25 @@ Help visitors decide which subscriptions to keep and when a local model might be
 
 ## Positioning
 
+Users pick which providers to follow, including internal tools that report quotas through a local JSON file or script. They can order the full panel, focus on limits at risk of running out or going unused with Priority, and narrow the panel to 320 pt with Compact.
+
 Cloud quotas and local model status share a panel with Mac memory and thermal information. The optional token breakdown spans five tools. Users can compare the prices they enter with published plans and track offer end dates.
 
 Quick Launch opens selected, installed applications from the panel while they are closed. The website simulates this behavior with three examples.
 
 The downloadable 0.4.4 release can load and unload local models one by one where the local server supports it. The website simulates the switch without connecting to any server.
 
-The budget view pairs paid plans with a peak weekly quota reading when at least three of the past four completed weeks have enough data. The separate history view keeps up to eight weeks. A local JSON file or script can supply a custom quota.
+The budget view pairs paid plans with a peak weekly quota reading when at least three of the past four completed weeks have enough data. The separate history view keeps up to eight weeks.
 
-Free native macOS app under the MIT license. Bief uses selected clients and their existing sessions. Readings and budget stay on the Mac. No Bief account or telemetry. Enabled clients can contact their services.
+The Project tasks window puts projects with the most open tasks first. Scan imports project folders from T3 Code, Codex and Claude Code without modifying those tools. Bief and coding agents can read and update one local `tasks.json` file. For scripts, agents and status bars, `Bief --json` prints the latest saved quota snapshot. Add `--refresh` to check providers first.
+
+Free, open source native macOS app. Invite readers to fork Bief and adapt it to their workflow. Keep the MIT License text and Copyright (c) 2026 Oradixx with copies or substantial portions of the code. Third-party assets retain their own terms.
+
+Bief uses selected clients and their existing sessions. Readings and budget stay on the Mac. No Bief account or telemetry. Enabled clients can contact their services.
 
 ## Operating Context
 
-The website speaks English. The app speaks French. Pair the original labels with short explanations when guiding readers through setup.
+The website speaks English. Bief supports English and French. Use English labels in setup instructions and explain the French labels in screenshots.
 
 ## Capabilities and Constraints
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bief — Cloud quotas and local AI models in your Mac’s menu bar</title>
-  <meta name="description" content="Track AI quotas alongside local models, see token usage by model across five tools and compare what you pay with published plans. Free for macOS 13+, with no telemetry.">
+  <meta name="description" content="Choose which AI quotas and local models to show in your Mac’s menu bar. Share project tasks with your coding agents. Free, open source, no telemetry. macOS 13+.">
   <meta name="theme-color" content="#faf8ef">
   <link rel="icon" href="assets/bief.svg" type="image/svg+xml">
   <link rel="preload" href="assets/tide.webp" as="image">
@@ -56,7 +56,7 @@
               <svg aria-hidden="true"><use href="#terminal"/></svg>Homebrew
             </a>
           </div>
-          <p class="requirements">Free &amp; open source <span>·</span> macOS 13+ <span>·</span> English &amp; French <span>·</span> <a href="#install">Builds locally</a></p>
+          <p class="requirements"><a href="#source">Free &amp; open source</a> <span>·</span> macOS 13+ <span>·</span> English &amp; French <span>·</span> <a href="#install">Builds locally</a></p>
         </div>
 
         <svg class="gulls" viewBox="0 0 120 90" aria-hidden="true">
@@ -104,7 +104,7 @@
       <div>
         <h2>Which plans are <em>worth keeping?</em></h2>
         <p>Enter what you pay for a plan. Bief shows your highest weekly quota usage alongside the price once it has enough readings for at least three of the last four weeks.</p>
-        <p>Before you renew, review up to eight weeks of history, see an estimated 30-day Claude API equivalent next to your plan price, spot idle subscriptions, and compare what you pay with published plans and student offers. Switch to <strong>Priority</strong> mode to see only quotas at risk or about to go unused before reset — with optional resume notifications when a saturated window resets.</p>
+        <p>Before you renew, review up to eight weeks of history and spot idle subscriptions. Compare your price with published plans and student offers, or estimate what 30 days of Claude usage would cost at API rates.</p>
       </div>
       <figure class="breakdown">
         <figcaption><strong>16.3M tokens</strong>7-day example</figcaption>
@@ -149,8 +149,8 @@
       <div class="wrap spread">
         <div>
           <h2>Low on quota?<br><em>Go local.</em></h2>
-          <p>Bief estimates whether you’ll run out before your quota resets. Check which models are loaded, how much memory is free and whether your Mac is running hot.</p>
-          <p>Load a model with one click in your Mac’s menu bar on Ollama, LM Studio 0.4+ or <code>llama-server</code> in router mode. Switch it off to free up memory when you’re done, or open the app straight from the card when offline.</p>
+          <p>Bief estimates whether you’ll run out before reset. Used 90% or more? Bief can notify you when the quota resets.</p>
+          <p>Connect Ollama, LM Studio 0.4+ or <code>llama-server</code> in router mode. See what’s loaded, how much memory is free and whether your Mac is running hot. Load or unload a model from the menu bar, or open Ollama or LM Studio if it’s offline.</p>
           <figure class="model-preview" hidden>
             <div class="model-row">
               <span>Ollama <strong>qwen3:8b</strong></span>
@@ -215,9 +215,10 @@
 
     <section class="wrap spread chapter" id="providers">
       <div>
-        <h2>Already signed in? <em>Start there.</em></h2>
-        <p>Choose <strong>Track quota</strong> next to a detected client (or save an OpenRouter API key in macOS Keychain). Bief reuses your session if it’s still valid.</p>
-        <p>Have an internal tool, a provider of your own, or a terminal status bar? Add a local JSON file or script, or read saved quotas from your own scripts and agents with <code>Bief --json</code> (add <code>--refresh</code> for a live read — no local server or daemon).</p>
+        <h2>Choose what <em>you see.</em></h2>
+        <p>Choose <strong>Track quota</strong> only for the providers you use. Bief reuses your signed-in sessions. For OpenRouter, save your API key in macOS Keychain.</p>
+        <p>Have an internal tool? Add it as a custom provider with a local JSON file or a script that reports its quotas.</p>
+        <p>Order the full panel by usage or by hand. Switch to <strong>Priority</strong> to see only quotas likely to run out or go unused before reset. <strong>Compact</strong> narrows the panel to 320 pt.</p>
         <a class="link" href="https://github.com/Oradixx/Bief#connect-a-provider">Check client requirements <svg aria-hidden="true"><use href="#out"/></svg></a>
       </div>
       <figure class="setup">
@@ -227,8 +228,21 @@
             <path pathLength="1" d="M903 238C808 220 650 236 647 282S800 332 904 318C1036 300 1013 234 849 232" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
           </svg>
         </a>
-        <figcaption>First launch with demo clients. Available in English and French.</figcaption>
+        <figcaption>First launch in French. <span lang="fr">Suivre le quota</span> is <strong>Track quota</strong> in English.</figcaption>
       </figure>
+      <div class="methods" id="agents">
+        <div>
+          <h3>Project tasks</h3>
+          <p>Keep one list per project. Projects with the most open tasks come first. Run a read-only <strong>Scan</strong> to import project folders from T3 Code, Codex and Claude Code.</p>
+          <p>Bief saves all your lists in one local <code>tasks.json</code> file. Your coding agents can read and update it too.</p>
+        </div>
+        <div>
+          <h3>Quotas in Terminal</h3>
+          <p>Run <code>Bief --json</code> to print the latest saved quotas without opening the panel. Add <code>--refresh</code> to check your providers first.</p>
+          <p>Feed the result to a script or agent, or show your most-used quota in a terminal status bar.</p>
+          <a class="link" href="https://github.com/Oradixx/Bief#scripts-and-agents">See command examples <svg aria-hidden="true"><use href="#out"/></svg></a>
+        </div>
+      </div>
     </section>
 
     <section class="wrap spread chapter more" id="privacy">
@@ -284,6 +298,10 @@ bief</code></pre>
           </div>
         </div>
         <a class="link" href="https://github.com/Oradixx/Bief#install">Installation help and updates <svg aria-hidden="true"><use href="#out"/></svg></a>
+        <div id="source">
+          <h3>Make Bief your own</h3>
+          <p>Bief is free and open source. <a href="https://github.com/Oradixx/Bief/fork">Fork Bief on GitHub</a> to build a smaller panel or tune it for your workflow. Keep the <a href="https://github.com/Oradixx/Bief/blob/main/LICENSE">MIT License</a> text, including Copyright (c) 2026 Oradixx, with copies or substantial portions of the code.</p>
+        </div>
       </div>
       <img class="harbor" loading="lazy" src="assets/harbor.webp" alt="" width="2172" height="724">
     </section>
