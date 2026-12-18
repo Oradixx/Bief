@@ -42,7 +42,7 @@ Choose one of the two methods below. Both are free and compile the same app on y
 
 ### From the Finder
 
-**[Download Bief 0.4.4 for macOS (ZIP to build)][archive-macos]**
+**[Download Bief 0.4.5 for macOS (ZIP to build)][archive-macos]**
 
 1. Unzip the archive and open **Install.command**. If Apple’s tools are missing, accept their installation (**Install.command** asks in French; press **Return** to say yes), then run **Install.command** again. Apple may ask for an administrator account.
 2. The script installs **Bief.app** in your personal Applications folder and opens it.
@@ -162,4 +162,4 @@ Bief’s code is available under the [MIT License](LICENSE), including the code 
 
 Provider icons come from [OpenUsage](https://github.com/robinebers/openusage) and the [Mistral Vibe repository](https://github.com/mistralai/mistral-vibe). See [icon sources and notices](Notices/README.md). Bief is an independent app, not affiliated with or endorsed by these projects or providers. Names and logos belong to their owners.
 
-[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.4.4/Bief-0.4.4-installation.zip
+[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.4.5/Bief-0.4.5-installation.zip
