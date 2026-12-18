@@ -10,6 +10,10 @@ private final class ProjectTasksUIState: ObservableObject {
     @Published var renamingID: String?
     @Published var renameDraft = ""
     @Published var hoveredTaskID: String?
+    @Published var editingTaskID: String?
+    @Published var editTaskDraft = ""
+    @Published var editTaskOriginal = ""
+    @Published var expandedTaskIDs: Set<String> = []
     @Published var statusBanner: String?
     @Published var copiedFilePath = false
 }
@@ -18,6 +22,8 @@ struct ProjectTasksView: View {
     @ObservedObject var store: ProjectTasksStore
     @ObservedObject private var languageStore = LanguageStore.shared
     @StateObject private var ui = ProjectTasksUIState()
+    // Seul état hors de `ui` : le focus clavier ne peut être porté que par @FocusState.
+    @FocusState private var taskEditorFocused: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -29,6 +35,7 @@ struct ProjectTasksView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .environment(\.locale, languageStore.locale)
         .onAppear { store.reloadIfChanged() }
+        .onChange(of: store.selectedProject?.id) { _ in ui.editingTaskID = nil }
     }
 
     // MARK: - Sidebar
@@ -222,6 +229,9 @@ struct ProjectTasksView: View {
 
             if project.completedCount > 0 {
                 Button {
+                    if project.tasks.contains(where: { $0.done && $0.id == ui.editingTaskID }) {
+                        ui.editingTaskID = nil
+                    }
                     store.clearCompleted(projectID: project.id)
                 } label: {
                     Image(systemName: "trash")
@@ -290,7 +300,10 @@ struct ProjectTasksView: View {
     }
 
     private func taskRow(_ item: ProjectTaskItem, in project: ProjectEntry) -> some View {
-        HStack(alignment: .center, spacing: 8) {
+        let editing = ui.editingTaskID == item.id
+        let expanded = ui.expandedTaskIDs.contains(item.id)
+        let hovered = ui.hoveredTaskID == item.id
+        return HStack(alignment: .top, spacing: 8) {
             Button {
                 store.toggleTask(projectID: project.id, taskID: item.id)
             } label: {
@@ -300,18 +313,48 @@ struct ProjectTasksView: View {
                     .frame(width: 18, height: 18)
             }
             .buttonStyle(.plain)
+            .padding(.top, 1)
             .accessibilityLabel(item.done ? L10n.tr("Marquer à faire", en: "Mark incomplete")
                                           : L10n.tr("Marquer terminée", en: "Mark complete"))
 
-            Text(item.text)
-                .font(.callout)
-                .strikethrough(item.done, color: .secondary)
-                .foregroundStyle(item.done ? .secondary : .primary)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if editing {
+                taskEditor(item, in: project)
+            } else {
+                Button {
+                    toggleExpansion(item.id)
+                } label: {
+                    Text(item.text)
+                        .font(.callout)
+                        .strikethrough(item.done, color: .secondary)
+                        .foregroundStyle(item.done ? .secondary : .primary)
+                        .lineLimit(expanded ? nil : 2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(item.text)
+                .accessibilityHint(expanded ? L10n.tr("Replier le texte", en: "Collapse text")
+                                            : L10n.tr("Afficher tout le texte", en: "Show full text"))
+
+                Button {
+                    startEditing(item, in: project)
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(hovered ? 1 : 0)
+                .help(L10n.tr("Modifier", en: "Edit"))
+                .accessibilityLabel(L10n.tr("Modifier la tâche", en: "Edit task"))
+            }
 
             Button {
-                store.deleteTask(projectID: project.id, taskID: item.id)
+                deleteTask(item.id, in: project)
             } label: {
                 Image(systemName: "xmark")
                     .font(.caption2.weight(.semibold))
@@ -320,7 +363,7 @@ struct ProjectTasksView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .opacity(ui.hoveredTaskID == item.id ? 1 : 0.25)
+            .opacity(hovered ? 1 : 0.25)
             .help(L10n.tr("Supprimer", en: "Delete"))
             .accessibilityLabel(L10n.tr("Supprimer la tâche", en: "Delete task"))
         }
@@ -328,11 +371,58 @@ struct ProjectTasksView: View {
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: 6)
-                .fill(ui.hoveredTaskID == item.id ? Color.secondary.opacity(0.08) : Color.clear)
+                .fill(hovered || editing ? Color.secondary.opacity(0.08) : Color.clear)
         )
+        .contentShape(Rectangle())
         .onHover { inside in
             ui.hoveredTaskID = inside ? item.id : (ui.hoveredTaskID == item.id ? nil : ui.hoveredTaskID)
         }
+        .contextMenu {
+            Button(L10n.tr("Modifier", en: "Edit")) { startEditing(item, in: project) }
+            Button(L10n.tr("Copier", en: "Copy")) { copyToPasteboard(item.text) }
+            Divider()
+            Button(L10n.tr("Supprimer", en: "Delete"), role: .destructive) { deleteTask(item.id, in: project) }
+        }
+    }
+
+    private func taskEditor(_ item: ProjectTaskItem, in project: ProjectEntry) -> some View {
+        HStack(alignment: .top, spacing: 4) {
+            TextField(L10n.tr("Texte de la tâche", en: "Task text"), text: $ui.editTaskDraft, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .font(.callout)
+                .lineLimit(1...6)
+                .focused($taskEditorFocused)
+                .onSubmit { commitEdit(in: project) }
+                .onExitCommand { ui.editingTaskID = nil }
+                .onAppear { DispatchQueue.main.async { taskEditorFocused = true } }
+
+            Button {
+                commitEdit(in: project)
+            } label: {
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("Enregistrer (Entrée)", en: "Save (Return)"))
+            .accessibilityLabel(L10n.tr("Enregistrer la tâche", en: "Save task"))
+
+            Button {
+                ui.editingTaskID = nil
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("Annuler (Échap)", en: "Cancel (Esc)"))
+            .accessibilityLabel(L10n.tr("Annuler la modification", en: "Cancel editing"))
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func addTaskBar(_ project: ProjectEntry) -> some View {
@@ -403,6 +493,43 @@ struct ProjectTasksView: View {
         ui.newTaskText = ""
     }
 
+    private func toggleExpansion(_ taskID: String) {
+        if ui.expandedTaskIDs.remove(taskID) == nil { ui.expandedTaskIDs.insert(taskID) }
+    }
+
+    /// Une modification déjà ouverte sur une autre tâche est enregistrée, pour ne pas perdre la saisie.
+    private func startEditing(_ item: ProjectTaskItem, in project: ProjectEntry) {
+        guard ui.editingTaskID != item.id else { return }
+        commitEdit(in: project)
+        ui.editTaskOriginal = item.text
+        ui.editTaskDraft = item.text
+        ui.editingTaskID = item.id
+    }
+
+    /// Un brouillon vide ou inchangé ne réécrit pas ; si un agent a modifié la tâche sur disque entre-temps, on n'écrase pas.
+    private func commitEdit(in project: ProjectEntry) {
+        guard let taskID = ui.editingTaskID else { return }
+        let original = ui.editTaskOriginal
+        let cleaned = ProjectTaskItem.clean(ui.editTaskDraft)
+        ui.editingTaskID = nil
+        ui.editTaskOriginal = ""
+        guard !cleaned.isEmpty, cleaned != original else { return }
+        store.reloadIfChanged()
+        let latest = store.projects.first { $0.id == project.id }?.tasks.first { $0.id == taskID }
+        guard let latest, latest.text == original else {
+            flashStatus(L10n.tr("Tâche modifiée dans tasks.json entre-temps ; édition ignorée.",
+                                en: "Task changed in tasks.json meanwhile; edit skipped."))
+            return
+        }
+        store.updateTask(projectID: project.id, taskID: taskID, text: cleaned)
+    }
+
+    private func deleteTask(_ taskID: String, in project: ProjectEntry) {
+        if ui.editingTaskID == taskID { ui.editingTaskID = nil }
+        ui.expandedTaskIDs.remove(taskID)
+        store.deleteTask(projectID: project.id, taskID: taskID)
+    }
+
     private func pickFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -436,9 +563,13 @@ struct ProjectTasksView: View {
         }
     }
 
-    private func copyTasksFilePath() {
+    private func copyToPasteboard(_ text: String) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(store.fileURL.path, forType: .string)
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private func copyTasksFilePath() {
+        copyToPasteboard(store.fileURL.path)
         ui.copiedFilePath = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { ui.copiedFilePath = false }
     }

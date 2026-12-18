@@ -469,6 +469,19 @@ final class ProjectTasksStore: ObservableObject {
         save()
     }
 
+    /// Remplace le texte d'une tâche ; false (sans écriture) si le texte nettoyé est vide, inchangé ou la cible inconnue.
+    @discardableResult
+    func updateTask(projectID: String, taskID: String, text: String) -> Bool {
+        let cleaned = ProjectTaskItem.clean(text)
+        guard !cleaned.isEmpty,
+              let pIndex = projects.firstIndex(where: { $0.id == projectID }),
+              let tIndex = projects[pIndex].tasks.firstIndex(where: { $0.id == taskID }),
+              projects[pIndex].tasks[tIndex].text != cleaned else { return false }
+        projects[pIndex].tasks[tIndex].text = cleaned
+        save()
+        return true
+    }
+
     func deleteTask(projectID: String, taskID: String) {
         guard let pIndex = projects.firstIndex(where: { $0.id == projectID }) else { return }
         let before = projects[pIndex].tasks.count

@@ -53,6 +53,25 @@ enum ProjectTasksTests {
         store.renameProject(id: p1!.id, name: "Bief")
         expect(store.projects[0].name == "Bief", "renommage du projet")
 
+        // Modification d'une tâche : persistance, nettoyage, refus sans écriture
+        let tid = t2!.id
+        let persisted = { ProjectTasksStore(fileURL: tasksFile).projects[0].tasks[0] }
+        expect(store.updateTask(projectID: p1!.id, taskID: tid, text: "Tester la publication"), "tâche modifiée")
+        expect(persisted().text == "Tester la publication" && persisted().id == tid && !persisted().done,
+               "modification persistée avec id et état conservés")
+        expect(store.updateTask(projectID: p1!.id, taskID: tid, text: "  Relire\r\nle\ncode\rfinal \n"),
+               "modification avec retours à la ligne")
+        expect(persisted().text == "Relire le code final", "retours à la ligne et espaces nettoyés")
+        let before = try Data(contentsOf: tasksFile)
+        expect(!store.updateTask(projectID: p1!.id, taskID: tid, text: ""), "texte vide refusé")
+        expect(!store.updateTask(projectID: p1!.id, taskID: tid, text: " \n\t "), "texte blanc refusé")
+        expect(!store.updateTask(projectID: p1!.id, taskID: tid, text: " Relire le code final "), "texte inchangé")
+        expect(!store.updateTask(projectID: "inconnu", taskID: tid, text: "x"), "projet inconnu")
+        expect(!store.updateTask(projectID: p1!.id, taskID: "inconnu", text: "x"), "tâche inconnue")
+        let after = try Data(contentsOf: tasksFile)
+        expect(store.projects[0].tasks[0].text == "Relire le code final" && after == before,
+               "refus sans modification")
+
         // 3. Décodage tolérant pour fichier édité par un agent (sans id, sans done, sans name)
         let agentJSON = """
         {
