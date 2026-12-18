@@ -272,15 +272,13 @@ struct QuotaRow: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text(compactTitle ?? quota.compactLabel.title).lineLimit(1)
-                    .frame(minWidth: analysis.used == nil ? nil : 64,
-                           idealWidth: analysis.used == nil ? nil : 78,
-                           maxWidth: analysis.used == nil ? nil : 92, alignment: .leading)
+                    .frame(width: analysis.used == nil ? nil : 84, alignment: .leading)
                 if let used = analysis.used {
                     QuotaBar(used: used, mark: analysis.paceMark, compact: true)
                         .frame(minWidth: 48, maxWidth: .infinity).accessibilityHidden(true)
                     if quota.value != nil, quota.reset == nil {
-                        amount(used).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
-                            .frame(minWidth: 50, alignment: .trailing).layoutPriority(1)
+                        amount(used).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.75)
+                            .frame(width: 88, alignment: .trailing)
                     } else {
                         amount(used).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
                             .foregroundStyle(quota.value == nil ? usageColor(used) : Color.primary)
