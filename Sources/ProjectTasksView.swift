@@ -7,6 +7,8 @@ import SwiftUI
 @MainActor
 private final class ProjectTasksUIState: ObservableObject {
     @Published var newTaskText = ""
+    @Published var newTaskPriority: TaskPriority = .none
+    @Published var expandedDoneProjectIDs: Set<String> = []
     @Published var renamingID: String?
     @Published var renameDraft = ""
     @Published var hoveredTaskID: String?
@@ -35,7 +37,11 @@ struct ProjectTasksView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .environment(\.locale, languageStore.locale)
         .onAppear { store.reloadIfChanged() }
-        .onChange(of: store.selectedProject?.id) { _ in ui.editingTaskID = nil }
+        .onChange(of: store.selectedProject?.id) { _ in
+            ui.editingTaskID = nil
+            ui.newTaskPriority = .none
+            ui.hoveredTaskID = nil
+        }
     }
 
     // MARK: - Sidebar
@@ -271,6 +277,8 @@ struct ProjectTasksView: View {
 
     @ViewBuilder
     private func taskList(_ project: ProjectEntry) -> some View {
+        let open = project.openTasks
+        let completed = project.completedTasks
         if project.tasks.isEmpty {
             VStack(spacing: 6) {
                 Spacer()
@@ -289,8 +297,19 @@ struct ProjectTasksView: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(project.tasks) { item in
+                    if open.isEmpty {
+                        Text(L10n.tr("Toutes les tâches sont terminées", en: "All tasks completed"))
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 8)
+                            .padding(.bottom, 4)
+                    }
+                    ForEach(open) { item in
                         taskRow(item, in: project)
+                    }
+                    if !completed.isEmpty {
+                        doneSection(completed, in: project)
+                            .padding(.top, open.isEmpty ? 0 : 8)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -299,12 +318,59 @@ struct ProjectTasksView: View {
         }
     }
 
+    private func doneSection(_ completed: [ProjectTaskItem], in project: ProjectEntry) -> some View {
+        let expanded = ui.expandedDoneProjectIDs.contains(project.id)
+        return VStack(alignment: .leading, spacing: 4) {
+            Button {
+                if expanded {
+                    if completed.contains(where: { $0.id == ui.editingTaskID }) {
+                        commitEdit(in: project)
+                    }
+                    ui.expandedDoneProjectIDs.remove(project.id)
+                } else {
+                    ui.expandedDoneProjectIDs.insert(project.id)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
+                    Text(L10n.tr("Terminé", en: "Done"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text("\(completed.count)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(expanded ? L10n.tr("Replier les tâches terminées", en: "Collapse completed tasks")
+                                        : L10n.tr("Afficher les tâches terminées", en: "Show completed tasks"))
+
+            if expanded {
+                ForEach(completed) { item in
+                    taskRow(item, in: project)
+                }
+            }
+        }
+        .padding(.bottom, expanded ? 4 : 0)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.12), lineWidth: 1))
+    }
+
     private func taskRow(_ item: ProjectTaskItem, in project: ProjectEntry) -> some View {
         let editing = ui.editingTaskID == item.id
         let expanded = ui.expandedTaskIDs.contains(item.id)
         let hovered = ui.hoveredTaskID == item.id
         return HStack(alignment: .top, spacing: 8) {
             Button {
+                if ui.editingTaskID == item.id { commitEdit(in: project) }
                 store.toggleTask(projectID: project.id, taskID: item.id)
             } label: {
                 Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
@@ -353,6 +419,8 @@ struct ProjectTasksView: View {
                 .accessibilityLabel(L10n.tr("Modifier la tâche", en: "Edit task"))
             }
 
+            priorityMenu(item, in: project, hovered: hovered)
+
             Button {
                 deleteTask(item.id, in: project)
             } label: {
@@ -380,8 +448,69 @@ struct ProjectTasksView: View {
         .contextMenu {
             Button(L10n.tr("Modifier", en: "Edit")) { startEditing(item, in: project) }
             Button(L10n.tr("Copier", en: "Copy")) { copyToPasteboard(item.text) }
+            Menu(L10n.tr("Importance", en: "Priority")) {
+                ForEach(TaskPriority.allCases, id: \.self) { level in
+                    Button {
+                        store.setTaskPriority(projectID: project.id, taskID: item.id, priority: level)
+                    } label: {
+                        if item.priority == level {
+                            Label(priorityTitle(level), systemImage: "checkmark")
+                        } else {
+                            Text(priorityTitle(level))
+                        }
+                    }
+                }
+            }
             Divider()
             Button(L10n.tr("Supprimer", en: "Delete"), role: .destructive) { deleteTask(item.id, in: project) }
+        }
+    }
+
+    private func priorityMenu(_ item: ProjectTaskItem, in project: ProjectEntry, hovered: Bool) -> some View {
+        Menu {
+            ForEach(TaskPriority.allCases, id: \.self) { level in
+                Button {
+                    store.setTaskPriority(projectID: project.id, taskID: item.id, priority: level)
+                } label: {
+                    if item.priority == level {
+                        Label(priorityTitle(level), systemImage: "checkmark")
+                    } else {
+                        Text(priorityTitle(level))
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: item.priority == .none ? "flag" : "flag.fill")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(item.priority == .none ? Color.secondary : priorityColor(item.priority))
+                .opacity(item.done ? 0.5 : 1)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .opacity(item.priority != .none || hovered ? 1 : 0)
+        .help(L10n.tr("Importance : ", en: "Priority: ") + priorityTitle(item.priority))
+        .accessibilityLabel(L10n.tr("Importance", en: "Priority"))
+        .accessibilityValue(priorityTitle(item.priority))
+    }
+
+    private func priorityTitle(_ level: TaskPriority) -> String {
+        switch level {
+        case .none: return L10n.tr("Aucune", en: "None")
+        case .low: return L10n.tr("Basse", en: "Low")
+        case .medium: return L10n.tr("Moyenne", en: "Medium")
+        case .high: return L10n.tr("Haute", en: "High")
+        }
+    }
+
+    private func priorityColor(_ level: TaskPriority) -> Color {
+        switch level {
+        case .none: return .secondary
+        case .low: return .blue
+        case .medium: return .orange
+        case .high: return .red
         }
     }
 
@@ -431,6 +560,30 @@ struct ProjectTasksView: View {
                 .textFieldStyle(.plain)
                 .font(.callout)
                 .onSubmit { submitTask(for: project.id) }
+
+            Menu {
+                ForEach(TaskPriority.allCases, id: \.self) { level in
+                    Button {
+                        ui.newTaskPriority = level
+                    } label: {
+                        if ui.newTaskPriority == level {
+                            Label(priorityTitle(level), systemImage: "checkmark")
+                        } else {
+                            Text(priorityTitle(level))
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: ui.newTaskPriority == .none ? "flag" : "flag.fill")
+                    .foregroundStyle(ui.newTaskPriority == .none ? Color.secondary : priorityColor(ui.newTaskPriority))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(L10n.tr("Importance de la nouvelle tâche : ", en: "New task priority: ")
+                  + priorityTitle(ui.newTaskPriority))
+            .accessibilityLabel(L10n.tr("Importance de la nouvelle tâche", en: "New task priority"))
+            .accessibilityValue(priorityTitle(ui.newTaskPriority))
 
             Button {
                 submitTask(for: project.id)
@@ -489,8 +642,9 @@ struct ProjectTasksView: View {
     // MARK: - Actions
 
     private func submitTask(for projectID: String) {
-        guard store.addTask(projectID: projectID, text: ui.newTaskText) != nil else { return }
+        guard store.addTask(projectID: projectID, text: ui.newTaskText, priority: ui.newTaskPriority) != nil else { return }
         ui.newTaskText = ""
+        ui.newTaskPriority = .none
     }
 
     private func toggleExpansion(_ taskID: String) {

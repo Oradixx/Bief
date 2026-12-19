@@ -4,19 +4,47 @@
 import Foundation
 import SQLite3
 
+/// Niveau d'importance d'une tâche. `none` est le défaut et n'est pas écrit dans `tasks.json`.
+enum TaskPriority: String, Codable, CaseIterable, Sendable {
+    case none, low, medium, high
+
+    /// Rang d'affichage des tâches ouvertes : haute > moyenne > aucune > basse.
+    var sortRank: Int {
+        switch self {
+        case .high: return 3
+        case .medium: return 2
+        case .none: return 1
+        case .low: return 0
+        }
+    }
+
+    /// Valeurs canoniques et alias usuels (agents) ; nil si inconnue.
+    init?(lenient raw: String) {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "none", "normal": self = .none
+        case "low", "basse", "faible": self = .low
+        case "medium", "moyenne": self = .medium
+        case "high", "haute", "urgent", "critical": self = .high
+        default: return nil
+        }
+    }
+}
+
 struct ProjectTaskItem: Codable, Equatable, Identifiable {
     var id: String
     var text: String
     var done: Bool
+    var priority: TaskPriority
 
-    init(id: String = UUID().uuidString, text: String, done: Bool = false) {
+    init(id: String = UUID().uuidString, text: String, done: Bool = false, priority: TaskPriority = .none) {
         self.id = id
         self.text = Self.clean(text)
         self.done = done
+        self.priority = priority
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, text, done
+        case id, text, done, priority
     }
 
     init(from decoder: Decoder) throws {
@@ -26,6 +54,17 @@ struct ProjectTaskItem: Codable, Equatable, Identifiable {
         id = (rawID?.isEmpty == false) ? rawID! : UUID().uuidString
         text = Self.clean(try container.decode(String.self, forKey: .text))
         done = try container.decodeIfPresent(Bool.self, forKey: .done) ?? false
+        // Tolérant : clé absente, nulle, vide, inconnue ou d'un autre type → `.none`.
+        let rawPriority = (try? container.decodeIfPresent(String.self, forKey: .priority)) ?? nil
+        priority = rawPriority.flatMap { TaskPriority(lenient: $0) } ?? .none
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(text, forKey: .text)
+        try container.encode(done, forKey: .done)
+        if priority != .none { try container.encode(priority, forKey: .priority) }
     }
 
     static func clean(_ raw: String) -> String {
@@ -72,6 +111,20 @@ struct ProjectEntry: Codable, Equatable, Identifiable {
 
     var pendingCount: Int { tasks.reduce(0) { $0 + ($1.done ? 0 : 1) } }
     var completedCount: Int { tasks.reduce(0) { $0 + ($1.done ? 1 : 0) } }
+
+    /// Tâches ouvertes par importance décroissante, ordre d'origine à égalité (ne modifie pas `tasks.json`).
+    var openTasks: [ProjectTaskItem] {
+        tasks.enumerated()
+            .filter { !$0.element.done }
+            .sorted { lhs, rhs in
+                let (l, r) = (lhs.element.priority.sortRank, rhs.element.priority.sortRank)
+                return l != r ? l > r : lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+
+    /// Tâches terminées dans leur ordre d'origine.
+    var completedTasks: [ProjectTaskItem] { tasks.filter(\.done) }
 
     var displayPath: String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -452,11 +505,11 @@ final class ProjectTasksStore: ObservableObject {
     }
 
     @discardableResult
-    func addTask(projectID: String, text: String) -> ProjectTaskItem? {
+    func addTask(projectID: String, text: String, priority: TaskPriority = .none) -> ProjectTaskItem? {
         let cleaned = ProjectTaskItem.clean(text)
         guard !cleaned.isEmpty,
               let index = projects.firstIndex(where: { $0.id == projectID }) else { return nil }
-        let item = ProjectTaskItem(text: cleaned)
+        let item = ProjectTaskItem(text: cleaned, priority: priority)
         projects[index].tasks.append(item)
         save()
         return item
@@ -478,6 +531,18 @@ final class ProjectTasksStore: ObservableObject {
               let tIndex = projects[pIndex].tasks.firstIndex(where: { $0.id == taskID }),
               projects[pIndex].tasks[tIndex].text != cleaned else { return false }
         projects[pIndex].tasks[tIndex].text = cleaned
+        save()
+        return true
+    }
+
+    /// Change l'importance d'une tâche ; false (sans écriture) si la cible est inconnue ou la valeur inchangée.
+    @discardableResult
+    func setTaskPriority(projectID: String, taskID: String, priority: TaskPriority) -> Bool {
+        reloadIfChanged()
+        guard let pIndex = projects.firstIndex(where: { $0.id == projectID }),
+              let tIndex = projects[pIndex].tasks.firstIndex(where: { $0.id == taskID }),
+              projects[pIndex].tasks[tIndex].priority != priority else { return false }
+        projects[pIndex].tasks[tIndex].priority = priority
         save()
         return true
     }

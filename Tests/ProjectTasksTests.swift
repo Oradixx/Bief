@@ -233,6 +233,75 @@ enum ProjectTasksTests {
                                           claudeConfig: root.appendingPathComponent("nope.json"))
         expect(multiStore.importProjects(locations: none, filter: filter) == .notFound, "aucune source : notFound")
 
+        // 9. Importance des tâches et regroupement des terminées
+        let prioFile = root.appendingPathComponent("prio/tasks.json")
+        let prioStore = ProjectTasksStore(fileURL: prioFile)
+        let pp = prioStore.addProject(path: "/tmp/PrioProj")!
+        func rawTasks() throws -> [[String: Any]] {
+            let obj = try JSONSerialization.jsonObject(with: try Data(contentsOf: prioFile)) as? [String: Any]
+            let list = obj?["projects"] as? [[String: Any]]
+            return list?.first?["tasks"] as? [[String: Any]] ?? []
+        }
+        let a = prioStore.addTask(projectID: pp.id, text: "A normale")!
+        expect(a.priority == .none, "priorité par défaut : none")
+        expect(try rawTasks().first?["priority"] == nil, "priority omise du JSON quand none")
+        let b = prioStore.addTask(projectID: pp.id, text: "B basse", priority: .low)!
+        let c = prioStore.addTask(projectID: pp.id, text: "C haute", priority: .high)!
+        let d = prioStore.addTask(projectID: pp.id, text: "D moyenne", priority: .medium)!
+        let e = prioStore.addTask(projectID: pp.id, text: "E normale")!
+        let f = prioStore.addTask(projectID: pp.id, text: "F terminée haute", priority: .high)!
+        prioStore.toggleTask(projectID: pp.id, taskID: f.id)
+        let rawByID = Dictionary(uniqueKeysWithValues: try rawTasks().compactMap { t -> (String, [String: Any])? in
+            guard let id = t["id"] as? String else { return nil }
+            return (id, t)
+        })
+        expect(rawByID[c.id]?["priority"] as? String == "high", "priority présente dans le JSON si définie")
+        expect(rawByID[a.id]?["priority"] == nil, "priority absente du JSON pour une tâche normale")
+        var proj = prioStore.projects.first { $0.id == pp.id }!
+        expect(proj.openTasks.map(\.id) == [c.id, d.id, a.id, e.id, b.id], "tri high > medium > none > low, stable")
+        expect(proj.tasks.map(\.id) == [a.id, b.id, c.id, d.id, e.id, f.id], "ordre stocké inchangé")
+        expect(proj.completedTasks.map(\.id) == [f.id], "completedTasks : seulement les terminées")
+        prioStore.toggleTask(projectID: pp.id, taskID: a.id)
+        proj = prioStore.projects.first { $0.id == pp.id }!
+        expect(proj.completedTasks.map(\.id) == [a.id, f.id], "terminées dans l'ordre d'origine")
+        expect(!proj.openTasks.contains { $0.done }, "openTasks exclut les terminées")
+
+        let prioBefore = try Data(contentsOf: prioFile)
+        expect(!prioStore.setTaskPriority(projectID: pp.id, taskID: c.id, priority: .high), "priorité inchangée : false")
+        expect(!prioStore.setTaskPriority(projectID: pp.id, taskID: "inconnu", priority: .low), "tâche inconnue : false")
+        expect(!prioStore.setTaskPriority(projectID: "inconnu", taskID: c.id, priority: .low), "projet inconnu : false")
+        expect(try Data(contentsOf: prioFile) == prioBefore, "aucune écriture si rien ne change")
+        expect(prioStore.setTaskPriority(projectID: pp.id, taskID: c.id, priority: .low), "priorité modifiée : true")
+        expect(ProjectTasksStore(fileURL: prioFile).projects.first?.tasks.first { $0.id == c.id }?.priority == .low,
+               "priorité persistée")
+        expect(prioStore.setTaskPriority(projectID: pp.id, taskID: c.id, priority: .none), "retour à none : true")
+        let cRaw = try rawTasks().first { $0["id"] as? String == c.id }
+        expect(cRaw?["priority"] == nil, "retour à none omet la clé priority du JSON")
+
+        func decodePriority(_ raw: String?) throws -> TaskPriority {
+            let field = raw.map { ", \"priority\": \($0)" } ?? ""
+            let data = Data("{\"text\": \"x\"\(field)}".utf8)
+            return try JSONDecoder().decode(ProjectTaskItem.self, from: data).priority
+        }
+        expect(try decodePriority(nil) == .none, "priority absente → none")
+        expect(try decodePriority("null") == .none, "priority nulle → none")
+        expect(try decodePriority("\"\"") == .none, "priority vide → none")
+        expect(try decodePriority("\"bizarre\"") == .none, "priority inconnue → none")
+        expect(try decodePriority("42") == .none, "priority nombre → none")
+        expect(try decodePriority("true") == .none, "priority booléen → none")
+        expect(try decodePriority("{}") == .none, "priority objet → none")
+        expect(try decodePriority("[]") == .none, "priority tableau → none")
+        for level in TaskPriority.allCases {
+            expect(try decodePriority("\" \(level.rawValue.uppercased()) \"") == level, "valeur canonique \(level.rawValue)")
+        }
+        expect(try decodePriority("\"urgent\"") == .high, "alias urgent")
+        expect(try decodePriority("\"critical\"") == .high, "alias critical")
+        expect(try decodePriority("\"haute\"") == .high, "alias haute")
+        expect(try decodePriority("\"normal\"") == .none, "alias normal")
+        expect(try decodePriority("\"moyenne\"") == .medium, "alias moyenne")
+        expect(try decodePriority("\"basse\"") == .low, "alias basse")
+        expect(try decodePriority("\"faible\"") == .low, "alias faible")
+
         if failures > 0 {
             print("\(failures) échec(s)")
             exit(1)
