@@ -391,7 +391,15 @@ private func probeKiro(_ session: Session) throws -> ProbeResult {
     let identity = try session.run(["whoami", "--format", "json"])
     if let object = jsonObject(identity.out), object["account"] is NSNull { return .signedOut }
     guard identity.status == 0 else { return .failed(L10n.tr("Impossible de vérifier le compte Kiro.", en: "Unable to verify the Kiro account.")) }
-    let output = try session.run(["chat", "--no-interactive", "--trust-tools=", "/usage"])
+    // Avec le moteur V3 (3.14+, ex. chat.agentEngine = v3), « /usage » sans --v2 part au modèle et consomme des crédits.
+    let help = try session.run(["chat", "--help"])
+    guard help.status == 0 else { return .failed(L10n.tr("Quota Kiro momentanément indisponible.", en: "Kiro quota temporarily unavailable.")) }
+    let hasV2 = help.out.contains("--v2")
+    if !hasV2, atLeast(version.out, [3, 14, 0]) || help.out.contains("--v3") || help.out.contains("--agent-engine") {
+        return .failed(L10n.tr("Format du quota Kiro non reconnu.", en: "Kiro quota format not recognized."))
+    }
+    let chatArgs = (hasV2 ? ["chat", "--v2"] : ["chat"]) + ["--no-interactive", "--trust-tools=", "/usage"]
+    let output = try session.run(chatArgs)
     guard output.status == 0 else { return .failed(L10n.tr("Quota Kiro momentanément indisponible.", en: "Kiro quota temporarily unavailable.")) }
     return kiroReading(output.out + "\n" + output.err)
 }

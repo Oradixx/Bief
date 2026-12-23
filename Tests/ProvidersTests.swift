@@ -165,13 +165,17 @@ struct ProvidersTests {
     }
 
     static func kiro() {
-        func fake(version: String = "3.8.0", account: String = #"{"accountType":"BuilderId"}"#, usage: String) -> URL {
+        func fake(version: String = "3.8.0", account: String = #"{"accountType":"BuilderId"}"#,
+                  help: String = "Usage: kiro-cli chat [OPTIONS]", expectedChat: String = "chat --no-interactive --trust-tools= /usage",
+                  usage: String) -> URL {
             client("kiro-cli", """
             case "$1" in
             --version) echo 'kiro-cli \(version)' ;;
             whoami) echo '\(account)' ;;
-            chat) [ "$*" = 'chat --no-interactive --trust-tools= /usage' ] || exit 9
-            printf '%b' '\(usage)' ;;
+            chat)
+                if [ "$2" = '--help' ]; then printf '%s\n' '\(help)'; exit 0; fi
+                [ "$*" = '\(expectedChat)' ] || exit 9
+                printf '%b' '\(usage)' ;;
             esac
             """)
         }
@@ -184,6 +188,17 @@ struct ProvidersTests {
         check(value?.limits.map(\.window) == [nil, .month], "bonus Kiro sans fenêtre, crédits au mois")
         check(value?.limits.map(\.id) == ["bonus.essai", "plan"], "identifiants Kiro stables")
         check(value?.limits.map(\.expiresIn) == [3, nil], "expiration du bonus Kiro")
+        let v2 = reading(Provider.kiro.probe(
+            at: fake(version: "3.14.0", help: "  --v2  Use the V2 agent engine\n  --v3  Next gen",
+                     expectedChat: "chat --v2 --no-interactive --trust-tools= /usage", usage: usage),
+            timeout: 10))
+        check(v2?.plan == "Kiro Free" && v2?.limits.map(\.used) == [25, 10], "Kiro force --v2 si proposé")
+        check(failed(Provider.kiro.probe(
+            at: fake(version: "3.13.0", help: "  --v3  Next gen", usage: usage),
+            timeout: 10)), "Kiro refuse V3 sans --v2")
+        check(failed(Provider.kiro.probe(
+            at: fake(version: "4.0.0", help: "Usage: kiro-cli chat [OPTIONS]", usage: usage),
+            timeout: 10)), "Kiro >= 3.14 refuse sans --v2 même si --v3 est masqué")
         check(Provider.kiro.probe(at: fake(account: #"{"account":null}"#, usage: ""), timeout: 10) == .signedOut,
               "Kiro déconnecté")
         check(failed(Provider.kiro.probe(at: fake(version: "3.3.9", usage: usage), timeout: 10)), "Kiro trop ancien")
