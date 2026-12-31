@@ -122,7 +122,7 @@ struct ProjectTasksView: View {
 
             Divider()
 
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Button(action: pickFolder) {
                     Label(L10n.tr("Ajouter", en: "Add"), systemImage: "folder.badge.plus")
                         .font(.caption)
@@ -131,11 +131,11 @@ struct ProjectTasksView: View {
                 .buttonStyle(.borderless)
                 .help(L10n.tr("Ajouter un dossier de projet", en: "Add a project folder"))
 
-                Spacer()
+                Spacer(minLength: 0)
 
                 inboxMenu
 
-                Spacer()
+                Spacer(minLength: 0)
 
                 Button(action: runScan) {
                     Label(L10n.tr("Scanner", en: "Scan"), systemImage: "arrow.down.circle")
@@ -147,7 +147,7 @@ struct ProjectTasksView: View {
                 .help(L10n.tr("Importer les projets de T3 Code, Codex et Claude Code (lecture seule)",
                               en: "Import projects from T3 Code, Codex and Claude Code (read-only)"))
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 6)
             .padding(.vertical, 8)
         }
         .frame(width: 185)
