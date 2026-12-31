@@ -91,6 +91,24 @@ struct ProjectTasksView: View {
                 }
             }
 
+            if store.isFileUnreadable {
+                Text(L10n.tr("tasks.json est illisible : rien n’est modifié tant qu’il n’est pas réparé.",
+                             en: "tasks.json is unreadable: nothing changes until it is fixed."))
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if store.isInboxMissing {
+                inboxNotice(L10n.tr("Dossier de la boîte de réception introuvable ou inaccessible.",
+                                    en: "Inbox folder missing or not accessible."))
+            } else if store.inboxRejected > 0 {
+                inboxNotice(L10n.tr("Boîte de réception : \(store.inboxRejected) fichier(s) laissé(s) (vide, trop gros ou illisible).",
+                                    en: "Inbox: \(store.inboxRejected) file(s) left (empty, too big or unreadable)."))
+            }
+
             if let statusBanner = ui.statusBanner {
                 Text(statusBanner)
                     .font(.caption)
@@ -115,6 +133,10 @@ struct ProjectTasksView: View {
 
                 Spacer()
 
+                inboxMenu
+
+                Spacer()
+
                 Button(action: runScan) {
                     Label(L10n.tr("Scanner", en: "Scan"), systemImage: "arrow.down.circle")
                         .font(.caption)
@@ -130,6 +152,62 @@ struct ProjectTasksView: View {
         }
         .frame(width: 185)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+    }
+
+    private func inboxNotice(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.orange)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var inboxMenu: some View {
+        Menu {
+            if let folder = store.inboxFolder {
+                Button(L10n.tr("Ouvrir le dossier", en: "Open folder")) { NSWorkspace.shared.open(folder) }
+                Button(L10n.tr("Changer de dossier…", en: "Change folder…"), action: pickInbox)
+                Button(L10n.tr("Désactiver", en: "Turn off")) { store.setInbox(nil) }
+            } else {
+                Button(L10n.tr("Choisir un dossier…", en: "Choose folder…"), action: pickInbox)
+            }
+        } label: {
+            Image(systemName: store.inboxFolder == nil ? "tray" : "tray.and.arrow.down.fill")
+                .font(.caption)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(L10n.tr("Boîte de réception : chaque fichier .txt du dossier choisi devient une tâche",
+                      en: "Inbox: each .txt file in the chosen folder becomes a task"))
+        .accessibilityLabel(L10n.tr("Boîte de réception", en: "Inbox"))
+        .accessibilityValue(store.inboxFolder == nil ? L10n.tr("Désactivée", en: "Off") : L10n.tr("Activée", en: "On"))
+    }
+
+    private func pickInbox() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = L10n.tr("Choisir", en: "Choose")
+        panel.message = L10n.tr("Chaque fichier .txt de ce dossier devient une tâche, puis est supprimé.",
+                                en: "Each .txt file in this folder becomes a task, then is deleted.")
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        // Un dossier déjà rempli n'est peut-être pas celui voulu : confirmer avant de consommer ses fichiers.
+        let count = TaskInbox.candidates(in: folder)?.count ?? 0
+        if count > 0 {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = L10n.tr("Ce dossier contient \(count) fichier(s) .txt",
+                                        en: "This folder holds \(count) .txt file(s)")
+            alert.informativeText = L10n.tr("Ils deviendront des tâches puis seront supprimés du dossier.",
+                                            en: "They will become tasks and be deleted from the folder.")
+            alert.addButton(withTitle: L10n.tr("Annuler", en: "Cancel"))
+            alert.addButton(withTitle: L10n.tr("Importer et supprimer", en: "Import and delete"))
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+        store.setInbox(folder)
     }
 
     private func projectRow(_ project: ProjectEntry) -> some View {
@@ -668,14 +746,11 @@ struct ProjectTasksView: View {
         ui.editingTaskID = nil
         ui.editTaskOriginal = ""
         guard !cleaned.isEmpty, cleaned != original else { return }
-        store.reloadIfChanged()
-        let latest = store.projects.first { $0.id == project.id }?.tasks.first { $0.id == taskID }
-        guard let latest, latest.text == original else {
+        guard store.updateTask(projectID: project.id, taskID: taskID, text: cleaned, expecting: original) else {
             flashStatus(L10n.tr("Tâche modifiée dans tasks.json entre-temps ; édition ignorée.",
                                 en: "Task changed in tasks.json meanwhile; edit skipped."))
             return
         }
-        store.updateTask(projectID: project.id, taskID: taskID, text: cleaned)
     }
 
     private func deleteTask(_ taskID: String, in project: ProjectEntry) {

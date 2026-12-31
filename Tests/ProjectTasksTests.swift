@@ -302,6 +302,154 @@ enum ProjectTasksTests {
         expect(try decodePriority("\"basse\"") == .low, "alias basse")
         expect(try decodePriority("\"faible\"") == .low, "alias faible")
 
+        // 10. Aucune écriture n'écrase ce qu'un autre programme a mis dans tasks.json entre-temps
+        let sharedFile = root.appendingPathComponent("shared/tasks.json")
+        let shared = ProjectTasksStore(fileURL: sharedFile)
+        let sp = shared.addProject(path: "/tmp/Shared")!
+        func external(_ change: (inout [ProjectTaskItem]) -> Void) {
+            let other = ProjectTasksStore(fileURL: sharedFile)
+            var doc = ProjectTasksDocument(projects: other.projects)
+            change(&doc.projects[0].tasks)
+            try! JSONEncoder().encode(doc).write(to: sharedFile, options: .atomic)
+        }
+        func onDisk() -> [String] { ProjectTasksStore(fileURL: sharedFile).projects[0].tasks.map(\.text) }
+        external { $0.append(ProjectTaskItem(id: "A", text: "agent 1")) }
+        shared.addTask(projectID: sp.id, text: "app")
+        expect(onDisk() == ["agent 1", "app"], "ajout : la tâche écrite ailleurs est gardée")
+        external { $0.append(ProjectTaskItem(id: "B", text: "agent 2")) }
+        shared.toggleTask(projectID: sp.id, taskID: "A")
+        shared.renameProject(id: sp.id, name: "Partagé")
+        expect(onDisk() == ["agent 1", "app", "agent 2"], "coche et renommage : rien de perdu")
+        external { $0[0].done = false }
+        shared.reload()
+        external { $0[0].done = true }
+        shared.toggleTask(projectID: sp.id, taskID: "A")
+        expect(ProjectTasksStore(fileURL: sharedFile).projects[0].tasks[0].done, "déjà cochée ailleurs : reste cochée")
+        shared.reload()
+        external { $0[1].done = true }
+        shared.clearCompleted(projectID: sp.id)
+        expect(onDisk() == ["app", "agent 2"], "effacer les terminées : seulement celles affichées")
+        shared.reload()
+        external { $0.append(ProjectTaskItem(id: "C", text: "agent 3")) }
+        shared.removeProject(id: sp.id)
+        expect(shared.projects.count == 1 && onDisk().contains("agent 3"), "retrait refusé : tâche pas encore vue")
+        external { $0[0].text = "modifiée ailleurs" }
+        let appID = ProjectTasksStore(fileURL: sharedFile).projects[0].tasks[0].id
+        expect(!shared.updateTask(projectID: sp.id, taskID: appID, text: "mon texte", expecting: "app"),
+               "édition refusée si le texte a changé ailleurs")
+        shared.reload()
+        external { $0[0].text = "nouvelle version"; $0[0].done = true }
+        let before10 = onDisk()
+        shared.deleteTask(projectID: sp.id, taskID: appID)
+        expect(onDisk() == before10, "suppression refusée : tâche modifiée ailleurs")
+        shared.deleteTask(projectID: sp.id, taskID: appID)
+        expect(onDisk().count == before10.count - 1, "supprimée une fois la nouvelle version affichée")
+        shared.addTask(projectID: sp.id, text: "app")
+        // Verrou impossible à ouvrir : rien n'est écrit.
+        let lockPath = sharedFile.path + ".lock"
+        try fm.removeItem(atPath: lockPath)
+        try fm.createDirectory(atPath: lockPath, withIntermediateDirectories: true)
+        expect(shared.addTask(projectID: sp.id, text: "sans verrou possible") == nil, "pas d'écriture sans verrou")
+        try fm.removeItem(atPath: lockPath)
+        // Écrivain sans verrou entre la relecture et l'écriture : on recommence.
+        var interfered = false
+        shared.beforeWrite = {
+            guard !interfered else { return }
+            interfered = true
+            external { $0.append(ProjectTaskItem(id: "D", text: "sans verrou")) }
+        }
+        shared.addTask(projectID: sp.id, text: "après conflit")
+        shared.beforeWrite = nil
+        expect(onDisk().suffix(2) == ["sans verrou", "après conflit"], "écriture concurrente sans verrou gardée")
+
+        // Entrées sans id (agent) : la cible reste la même d'une relecture à l'autre ; chemins en double réunis.
+        try Data(#"{"projects":[{"path":"/tmp/Ids","tasks":[{"text":"x"},{"text":"x"}]},{"path":"/tmp/Ids","tasks":[{"text":"x","done":true},{"text":"y"}]}]}"#.utf8)
+            .write(to: sharedFile, options: .atomic)
+        shared.reload()
+        expect(shared.projects[0].tasks.count == 4, "projets en double réunis sans perte")
+        shared.toggleTask(projectID: shared.projects[0].id, taskID: shared.projects[0].tasks[1].id)
+        expect(ProjectTasksStore(fileURL: sharedFile).projects[0].tasks.map(\.done) == [false, true, true, false],
+               "tâche sans id cochée après relecture")
+
+        // Fichier illisible : jamais remplacé.
+        try Data("{ cassé".utf8).write(to: sharedFile, options: .atomic)
+        let broken = ProjectTasksStore(fileURL: sharedFile)
+        expect(broken.isFileUnreadable && broken.addProject(path: "/tmp/Autre") == nil, "fichier illisible signalé")
+        expect(broken.merge([ScannedProject(name: "n", path: "/tmp/n")]) == .upToDate, "scan sans écriture")
+        expect(shared.addTask(projectID: "auto:/tmp/Ids", text: "z") == nil, "ajout refusé")
+        expect(try String(contentsOf: sharedFile, encoding: .utf8) == "{ cassé", "fichier illisible intact")
+
+        // 11. Boîte de réception : 1 fichier .txt = 1 tâche, ni perdue ni doublée
+        let inbox = root.appendingPathComponent("inbox")
+        try fm.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let inboxStore = ProjectTasksStore(fileURL: root.appendingPathComponent("inbox-data/tasks.json"))
+        let later = Date().addingTimeInterval(60)
+        func drop(_ name: String, _ data: Data) throws -> URL {
+            let url = inbox.appendingPathComponent(name)
+            try data.write(to: url)
+            return url
+        }
+        let ok = try drop("a.txt", Data("\u{FEFF}Acheter du pain\net du lait\n".utf8))
+        let empty = try drop("vide.txt", Data(" \n".utf8))
+        let big = try drop("gros.txt", Data(repeating: 65, count: TaskInbox.maxBytes + 1))
+        let binary = try drop("binaire.txt", Data([0xFF, 0xFE, 0x00, 0xC3]))
+        let locked = try drop("protege.txt", Data("secret".utf8))
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        let other = try drop("notes.md", Data("pas une tâche".utf8))
+        let hidden = try drop(".syncthing.b.txt.tmp", Data("partiel".utf8))
+        let link = inbox.appendingPathComponent("lien.txt")
+        try fm.createSymbolicLink(at: link, withDestinationURL: other)
+        expect(TaskInbox.scan(inbox)?.ready.isEmpty == true && TaskInbox.scan(inbox)?.rejected == 0,
+               "fichiers tout juste écrits : attendre la fin de synchronisation")
+        let scan = TaskInbox.scan(inbox, now: later)!
+        expect(scan.ready.map(\.text) == ["Acheter du pain et du lait"] && scan.rejected == 4,
+               "un fichier prêt ; vide, gros, binaire et protégé laissés")
+        // Écriture impossible : le fichier reste.
+        let inboxData = root.appendingPathComponent("inbox-data/tasks.json")
+        try fm.createDirectory(at: inboxData.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{ cassé".utf8).write(to: inboxData)
+        expect(inboxStore.importInbox(scan, folder: inbox) == 0 && fm.fileExists(atPath: ok.path),
+               "tasks.json illisible : fichier gardé")
+        try fm.removeItem(at: inboxData)
+        expect(inboxStore.importInbox(scan, folder: inbox) == 1 && !fm.fileExists(atPath: ok.path),
+               "tâche enregistrée puis fichier retiré")
+        expect([empty, big, binary, locked, other, hidden].allSatisfy { fm.fileExists(atPath: $0.path) },
+               "les autres fichiers restent")
+        // Arrêt entre l'enregistrement et le retrait : le même fichier revient, sans doublon.
+        let again = try drop("c.txt", Data("Une fois".utf8))
+        let first = TaskInbox.scan(inbox, now: later)!
+        let kept = try Data(contentsOf: again)
+        let date = try fm.attributesOfItem(atPath: again.path)[.modificationDate] as! Date
+        inboxStore.importInbox(first, folder: inbox)
+        try kept.write(to: again)
+        try fm.setAttributes([.modificationDate: date], ofItemAtPath: again.path)
+        let replay = TaskInbox.scan(inbox, now: later)!
+        // La date réécrite par Foundation peut perdre des nanosecondes : rejouer le premier relevé suffit.
+        expect(inboxStore.importInbox(first, folder: inbox) == 0, "même fichier rejoué : pas de doublon")
+        inboxStore.importInbox(replay, folder: inbox)
+        func copies() -> Int { inboxStore.projects.flatMap(\.tasks).filter { $0.text == "Une fois" }.count }
+        expect(copies() == 1 && !fm.fileExists(atPath: again.path), "rejeu : une seule tâche, fichier retiré")
+        try kept.write(to: again)
+        try fm.setAttributes([.modificationDate: date.addingTimeInterval(-100)], ofItemAtPath: again.path)
+        inboxStore.importInbox(TaskInbox.scan(inbox, now: later)!, folder: inbox)
+        expect(copies() == 1, "resynchronisé avec une autre date : pas de doublon")
+        let p = inboxStore.projects[0]
+        inboxStore.toggleTask(projectID: p.id, taskID: p.tasks.first { $0.text == "Une fois" }!.id)
+        try kept.write(to: again)
+        inboxStore.importInbox(TaskInbox.scan(inbox, now: later)!, folder: inbox)
+        expect(copies() == 2, "même nom et contenu après la coche : nouvelle tâche, rien de perdu")
+        // Fichier modifié après la lecture : la nouvelle version reste dans la boîte.
+        let changing = try drop("d.txt", Data("version 1".utf8))
+        let stale = TaskInbox.scan(inbox, now: later)!
+        try Data("version 2, plus longue".utf8).write(to: changing)
+        inboxStore.importInbox(stale, folder: inbox)
+        expect(fm.fileExists(atPath: changing.path), "modifié depuis la lecture : pas supprimé")
+        expect(TaskInbox.scan(root.appendingPathComponent("absent")) == nil, "dossier introuvable signalé")
+        let inboxProject = inboxStore.projects.first { $0.path == inbox.path || $0.path.hasSuffix("/inbox") }
+        expect(inboxStore.projects.count == 1 && inboxProject?.tasks.first?.text == "Acheter du pain et du lait",
+               "un seul projet « Boîte de réception »")
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path)
+
         if failures > 0 {
             print("\(failures) échec(s)")
             exit(1)

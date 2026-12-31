@@ -51,7 +51,7 @@ struct ProjectTaskItem: Codable, Equatable, Identifiable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let rawID = try container.decodeIfPresent(String.self, forKey: .id)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        id = (rawID?.isEmpty == false) ? rawID! : UUID().uuidString
+        id = rawID ?? ""  // attribué par le projet, de façon stable d'une lecture à l'autre
         text = Self.clean(try container.decode(String.self, forKey: .text))
         done = try container.decodeIfPresent(Bool.self, forKey: .done) ?? false
         // Tolérant : clé absente, nulle, vide, inconnue ou d'un autre type → `.none`.
@@ -102,11 +102,19 @@ struct ProjectEntry: Codable, Equatable, Identifiable {
         let normalized = Self.normalizePath(rawPath)
         let rawName = try container.decodeIfPresent(String.self, forKey: .name)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        id = (rawID?.isEmpty == false) ? rawID! : UUID().uuidString
+        // Sans `id`, il est déduit du chemin et du texte : chaque relecture doit retrouver la même cible.
+        id = (rawID?.isEmpty == false) ? rawID! : "auto:" + normalized
         path = normalized
         name = (rawName?.isEmpty == false) ? rawName! : Self.defaultName(for: normalized)
         tasks = (try container.decodeIfPresent([ProjectTaskItem].self, forKey: .tasks) ?? [])
             .filter { !$0.text.isEmpty }
+        var used = Set(tasks.map(\.id))
+        for index in tasks.indices where tasks[index].id.isEmpty {
+            var number = 0
+            repeat { number += 1 } while used.contains("auto:\(tasks[index].text)#\(number)")
+            tasks[index].id = "auto:\(tasks[index].text)#\(number)"
+            used.insert(tasks[index].id)
+        }
     }
 
     var pendingCount: Int { tasks.reduce(0) { $0 + ($1.done ? 0 : 1) } }
@@ -419,13 +427,20 @@ final class ProjectTasksStore: ObservableObject {
     @Published var selectedProjectID: String?
     @Published private(set) var isScanning = false
 
-    let fileURL: URL
-    private var lastLoadedSignature: FileSignature?
+    /// Vrai quand `tasks.json` existe mais ne peut pas être lu : rien n'est alors écrit, pour ne pas l'écraser.
+    @Published private(set) var isFileUnreadable = false
 
-    private struct FileSignature: Equatable {
-        let modified: Date?
-        let size: UInt64?
-    }
+    /// Boîte de réception (voir `TaskInbox.swift`) ; nil : désactivée.
+    @Published var inboxFolder: URL?
+    @Published var inboxRejected = 0
+    @Published var isInboxMissing = false
+    var inboxTimer: Timer?
+    var isCheckingInbox = false
+
+    let fileURL: URL
+    private var lastLoadedData: Data?
+    /// Essais : appelé entre la relecture et l'écriture, pour simuler un autre programme.
+    var beforeWrite: (() -> Void)?
 
     init(fileURL: URL? = nil) {
         self.fileURL = fileURL ?? AppIdentity.dataDirectory.appendingPathComponent(Self.fileName)
@@ -456,130 +471,135 @@ final class ProjectTasksStore: ObservableObject {
     }
 
     func reload(force: Bool = true) {
-        let signature = currentSignature()
-        if !force && signature == lastLoadedSignature { return }
-        lastLoadedSignature = signature
-
-        guard let data = try? Data(contentsOf: fileURL),
-              let doc = try? JSONDecoder().decode(ProjectTasksDocument.self, from: data) else {
-            if !FileManager.default.fileExists(atPath: fileURL.path) {
-                if !projects.isEmpty { projects = [] }
-                selectedProjectID = nil
-            }
-            return
+        switch readFile() {
+        case .missing:
+            isFileUnreadable = false
+            lastLoadedData = nil
+            if !projects.isEmpty { projects = [] }
+            selectedProjectID = nil
+        case .unreadable:
+            isFileUnreadable = true
+        case .document(let data, let document):
+            isFileUnreadable = false
+            if !force && data == lastLoadedData { return }
+            lastLoadedData = data
+            publish(document.projects)
         }
-
-        let deduplicated = Self.deduplicate(doc.projects)
-        if projects != deduplicated { projects = deduplicated }
-        ensureValidSelection()
     }
 
     @discardableResult
     func addProject(path: String, name: String? = nil) -> ProjectEntry? {
         let normalized = ProjectEntry.normalizePath(path)
         guard !normalized.isEmpty else { return nil }
-        if let existing = projects.first(where: { $0.path == normalized }) {
-            selectedProjectID = existing.id
-            return existing
+        let entry: ProjectEntry? = mutate { projects in
+            if let existing = projects.first(where: { $0.path == normalized }) { return (existing, false) }
+            let entry = ProjectEntry(name: name, path: normalized)
+            projects.append(entry)
+            return (entry, true)
         }
-        let entry = ProjectEntry(name: name, path: normalized)
-        projects.append(entry)
-        selectedProjectID = entry.id
-        save()
+        if let entry { selectedProjectID = entry.id }
         return entry
     }
 
     func renameProject(id: String, name: String) {
-        guard let index = projects.firstIndex(where: { $0.id == id }) else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, projects[index].name != trimmed else { return }
-        projects[index].name = trimmed
-        save()
+        guard !trimmed.isEmpty else { return }
+        _ = mutate { projects -> (Bool, Bool)? in
+            guard let index = projects.firstIndex(where: { $0.id == id }), projects[index].name != trimmed else { return nil }
+            projects[index].name = trimmed
+            return (true, true)
+        }
     }
 
+    /// Ne retire rien si le projet a reçu entre-temps des tâches nouvelles ou modifiées, pas encore montrées.
     func removeProject(id: String) {
-        guard let index = projects.firstIndex(where: { $0.id == id }) else { return }
-        projects.remove(at: index)
-        ensureValidSelection()
-        save()
+        guard let shown = projects.first(where: { $0.id == id }) else { return }
+        let seen = shown.tasks
+        _ = mutate { projects -> (Bool, Bool)? in
+            guard let index = projects.firstIndex(where: { $0.id == id }),
+                  projects[index].tasks.allSatisfy({ seen.contains($0) }) else { return nil }
+            projects.remove(at: index)
+            return (true, true)
+        }
     }
 
+    /// nil si le texte est vide, le projet inconnu ou l'écriture impossible.
     @discardableResult
     func addTask(projectID: String, text: String, priority: TaskPriority = .none) -> ProjectTaskItem? {
         let cleaned = ProjectTaskItem.clean(text)
-        guard !cleaned.isEmpty,
-              let index = projects.firstIndex(where: { $0.id == projectID }) else { return nil }
-        let item = ProjectTaskItem(text: cleaned, priority: priority)
-        projects[index].tasks.append(item)
-        save()
-        return item
+        guard !cleaned.isEmpty else { return nil }
+        return mutate { projects in
+            guard let index = projects.firstIndex(where: { $0.id == projectID }) else { return nil }
+            let item = ProjectTaskItem(text: cleaned, priority: priority)
+            projects[index].tasks.append(item)
+            return (item, true)
+        }
     }
 
     func toggleTask(projectID: String, taskID: String) {
-        guard let pIndex = projects.firstIndex(where: { $0.id == projectID }),
-              let tIndex = projects[pIndex].tasks.firstIndex(where: { $0.id == taskID }) else { return }
-        projects[pIndex].tasks[tIndex].done.toggle()
-        save()
+        // L'état voulu est l'inverse de celui affiché : une coche déjà faite ailleurs n'est pas annulée.
+        guard let shown = task(projectID, taskID, in: projects) else { return }
+        let done = !shown.done
+        _ = mutateTask(projectID, taskID) { $0.done = done }
     }
 
-    /// Remplace le texte d'une tâche ; false (sans écriture) si le texte nettoyé est vide, inchangé ou la cible inconnue.
+    /// Remplace le texte d'une tâche ; false (sans écriture) si le texte nettoyé est vide, inchangé, la cible inconnue, ou
+    /// si le texte sur disque n'est plus `expecting` (modifié ailleurs pendant l'édition).
     @discardableResult
-    func updateTask(projectID: String, taskID: String, text: String) -> Bool {
+    func updateTask(projectID: String, taskID: String, text: String, expecting: String? = nil) -> Bool {
         let cleaned = ProjectTaskItem.clean(text)
-        guard !cleaned.isEmpty,
-              let pIndex = projects.firstIndex(where: { $0.id == projectID }),
-              let tIndex = projects[pIndex].tasks.firstIndex(where: { $0.id == taskID }),
-              projects[pIndex].tasks[tIndex].text != cleaned else { return false }
-        projects[pIndex].tasks[tIndex].text = cleaned
-        save()
-        return true
+        guard !cleaned.isEmpty else { return false }
+        return mutateTask(projectID, taskID) { item in
+            if expecting == nil || item.text == expecting { item.text = cleaned }
+        }
     }
 
     /// Change l'importance d'une tâche ; false (sans écriture) si la cible est inconnue ou la valeur inchangée.
     @discardableResult
     func setTaskPriority(projectID: String, taskID: String, priority: TaskPriority) -> Bool {
-        reloadIfChanged()
-        guard let pIndex = projects.firstIndex(where: { $0.id == projectID }),
-              let tIndex = projects[pIndex].tasks.firstIndex(where: { $0.id == taskID }),
-              projects[pIndex].tasks[tIndex].priority != priority else { return false }
-        projects[pIndex].tasks[tIndex].priority = priority
-        save()
-        return true
+        mutateTask(projectID, taskID) { $0.priority = priority }
     }
 
+    /// Ne supprime pas une tâche modifiée ailleurs : la nouvelle version s'affiche d'abord.
     func deleteTask(projectID: String, taskID: String) {
-        guard let pIndex = projects.firstIndex(where: { $0.id == projectID }) else { return }
-        let before = projects[pIndex].tasks.count
-        projects[pIndex].tasks.removeAll { $0.id == taskID }
-        guard projects[pIndex].tasks.count != before else { return }
-        save()
+        guard let shown = task(projectID, taskID, in: projects) else { return }
+        _ = mutate { projects -> (Bool, Bool)? in
+            guard let index = projects.firstIndex(where: { $0.id == projectID }) else { return nil }
+            let before = projects[index].tasks.count
+            projects[index].tasks.removeAll { $0 == shown }
+            guard projects[index].tasks.count != before else { return nil }
+            return (true, true)
+        }
     }
 
+    /// N'efface que les terminées telles qu'affichées : celles cochées ou modifiées ailleurs entre-temps restent à voir.
     func clearCompleted(projectID: String) {
-        guard let pIndex = projects.firstIndex(where: { $0.id == projectID }) else { return }
-        let before = projects[pIndex].tasks.count
-        projects[pIndex].tasks.removeAll { $0.done }
-        guard projects[pIndex].tasks.count != before else { return }
-        save()
+        guard let shown = projects.first(where: { $0.id == projectID }) else { return }
+        let seen = shown.completedTasks
+        _ = mutate { projects -> (Bool, Bool)? in
+            guard let index = projects.firstIndex(where: { $0.id == projectID }) else { return nil }
+            let before = projects[index].tasks.count
+            projects[index].tasks.removeAll { seen.contains($0) }
+            guard projects[index].tasks.count != before else { return nil }
+            return (true, true)
+        }
     }
 
     /// Fusionne sans doublon (par chemin résolu) un résultat de scan ; `.notFound` si aucune source n'existait (nil).
     @discardableResult
     func merge(_ scanned: [ScannedProject]?) -> ProjectImportResult {
         guard let scanned else { return .notFound }
-        reloadIfChanged()
-        var existingPaths = Set(projects.map { ProjectScanFilter.canonical($0.path) })
-        var added = 0
-        for item in scanned where existingPaths.insert(ProjectScanFilter.canonical(item.path)).inserted {
-            projects.append(ProjectEntry(name: item.name, path: item.path))
-            added += 1
+        let added: Int? = mutate { projects in
+            var existingPaths = Set(projects.map { ProjectScanFilter.canonical($0.path) })
+            var added = 0
+            for item in scanned where existingPaths.insert(ProjectScanFilter.canonical(item.path)).inserted {
+                projects.append(ProjectEntry(name: item.name, path: item.path))
+                added += 1
+            }
+            return (added, added > 0)
         }
-        if added > 0 {
-            ensureValidSelection()
-            save()
-            return .imported(added)
-        }
-        return .upToDate
+        guard let added, added > 0 else { return .upToDate }
+        return .imported(added)
     }
 
     /// Variante synchrone (tests) : scan puis fusion sur le thread courant.
@@ -617,34 +637,120 @@ final class ProjectTasksStore: ObservableObject {
         selectedProjectID = sortedProjects.first?.id
     }
 
-    private func currentSignature() -> FileSignature? {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path) else { return nil }
-        return FileSignature(modified: attrs[.modificationDate] as? Date,
-                             size: (attrs[.size] as? NSNumber)?.uint64Value)
+    // MARK: - Fichier
+
+    private enum FileContent {
+        case missing
+        case unreadable
+        case document(Data, ProjectTasksDocument)
     }
 
-    private func save() {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(ProjectTasksDocument(projects: projects)) else { return }
-        let files = FileManager.default
+    private func readFile() -> FileContent {
         do {
-            try files.createDirectory(at: fileURL.deletingLastPathComponent(),
-                                      withIntermediateDirectories: true,
-                                      attributes: [.posixPermissions: 0o700])
-            try data.write(to: fileURL, options: .atomic)
-            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
-            lastLoadedSignature = currentSignature()
+            let data = try Data(contentsOf: fileURL)
+            return .document(data, try JSONDecoder().decode(ProjectTasksDocument.self, from: data))
+        } catch CocoaError.fileReadNoSuchFile {
+            return .missing
         } catch {
-            return
+            return .unreadable
         }
     }
 
+    private func publish(_ entries: [ProjectEntry]) {
+        let deduplicated = Self.deduplicate(entries)
+        if projects != deduplicated { projects = deduplicated }
+        ensureValidSelection()
+    }
+
+    private func task(_ projectID: String, _ taskID: String, in projects: [ProjectEntry]) -> ProjectTaskItem? {
+        projects.first { $0.id == projectID }?.tasks.first { $0.id == taskID }
+    }
+
+    private func mutateTask(_ projectID: String, _ taskID: String, _ change: (inout ProjectTaskItem) -> Void) -> Bool {
+        mutate { projects -> (Bool, Bool)? in
+            guard let p = projects.firstIndex(where: { $0.id == projectID }),
+                  let t = projects[p].tasks.firstIndex(where: { $0.id == taskID }) else { return nil }
+            let before = projects[p].tasks[t]
+            change(&projects[p].tasks[t])
+            guard projects[p].tasks[t] != before else { return nil }
+            return (true, true)
+        } ?? false
+    }
+
+    /// Toute écriture passe par ici : verrou partagé avec les scripts (`tasks.json.lock`, `flock`), relecture du disque,
+    /// modification, puis écriture seulement si le fichier n'a pas changé entre-temps (sinon on recommence).
+    /// `change` renvoie nil pour renoncer, sinon le résultat et s'il faut écrire. nil si rien n'a pu être enregistré.
+    @discardableResult
+    func mutate<T>(_ change: (inout [ProjectEntry]) -> (T, Bool)?) -> T? {
+        let files = FileManager.default
+        try? files.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                   attributes: [.posixPermissions: 0o700])
+        let lock = open(fileURL.path + ".lock", O_CREAT | O_RDWR, 0o600)
+        defer { if lock >= 0 { close(lock) } }  // la fermeture libère le verrou
+        guard lock >= 0 else { return nil }
+        // Attente bornée : le fil principal ne doit pas geler si un script reste bloqué avec le verrou.
+        var tries = 0
+        while flock(lock, LOCK_EX | LOCK_NB) != 0 {
+            tries += 1
+            if tries > 100 { return nil }
+            usleep(10_000)
+        }
+
+        for _ in 0..<3 {
+            var original: Data?
+            var entries: [ProjectEntry] = []
+            switch readFile() {
+            case .missing: break
+            case .unreadable:
+                isFileUnreadable = true
+                return nil
+            case .document(let data, let document):
+                original = data
+                entries = Self.deduplicate(document.projects)
+            }
+            isFileUnreadable = false
+            guard let (result, write) = change(&entries) else {
+                lastLoadedData = original
+                publish(entries)
+                return nil
+            }
+            guard write else {
+                lastLoadedData = original
+                publish(entries)
+                return result
+            }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            guard let data = try? encoder.encode(ProjectTasksDocument(projects: entries)) else { return nil }
+            beforeWrite?()
+            // Un programme qui ignore le verrou a pu écrire depuis la relecture.
+            if (try? Data(contentsOf: fileURL)) != original { continue }
+            do {
+                try data.write(to: fileURL, options: .atomic)
+            } catch {
+                return nil
+            }
+            try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+            lastLoadedData = data
+            publish(entries)
+            return result
+        }
+        reload(force: true)
+        return nil
+    }
+
+    /// Deux entrées sur le même chemin sont réunies : aucune tâche n'est perdue à la réécriture.
     private static func deduplicate(_ entries: [ProjectEntry]) -> [ProjectEntry] {
-        var seen = Set<String>()
+        var index: [String: Int] = [:]
         var result: [ProjectEntry] = []
         for entry in entries where !entry.path.isEmpty {
-            if seen.insert(entry.path).inserted {
+            if let first = index[entry.path] {
+                for var item in entry.tasks where !result[first].tasks.contains(item) {
+                    if result[first].tasks.contains(where: { $0.id == item.id }) { item.id = UUID().uuidString }
+                    result[first].tasks.append(item)
+                }
+            } else {
+                index[entry.path] = result.count
                 result.append(entry)
             }
         }

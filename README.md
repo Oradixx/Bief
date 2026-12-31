@@ -18,7 +18,7 @@ The app’s interface is available in **English** and **French** (follows your m
 
 **In the panel.** The **Essential** tab offers three clear modes in **Settings → Display**: **My choices** (custom order), **By usage** (highest limits first), or **Priority** (only limits at risk of running out or with unused quota before reset, including a compact single-card view). Checked providers show their subscription plan badge next to their name, alongside optional **Local models** controls and Mac memory/thermal status. The **Subscriptions** tab shows your budget, the remaining providers, and groups those still at 0%. A **Compact** mode (`320 pt`), configurable **Quick launchers** for installed AI apps that are closed, and **Copy panel image** (without buttons, amounts or local servers; check before sharing) are built in.
 
-**Project tasks.** **Project tasks…** opens a window with a to-do list per project, sorted by open tasks. Everything lives in one `tasks.json` file in Bief’s Application Support folder, so your agents can read and update it too. **Scan** imports project folders from T3 Code, Codex and Claude Code (read-only).
+**Project tasks.** **Project tasks…** opens a window with a to-do list per project, sorted by open tasks. Everything lives in one `tasks.json` file in Bief’s Application Support folder, so your agents can read and update it too. **Scan** imports project folders from T3 Code, Codex and Claude Code (read-only). A task added by another program while the window is open is kept, and Bief writes nothing while `tasks.json` cannot be read. If your own script writes it, take an exclusive `flock` on `tasks.json.lock` while you read and replace the file. To [add tasks from your phone](#tasks-from-your-phone), turn on the inbox.
 
 **Refresh cadence.** Background checks default to every 15 minutes (pick **5 min**, **15 min**, **30 min**, **1 h** or **Manuel** in **Réglages → Affichage**), and opening the panel triggers an automatic refresh with a one-minute debounce.
 
@@ -42,7 +42,7 @@ Choose one of the two methods below. Both are free and compile the same app on y
 
 ### From the Finder
 
-**[Download Bief 0.4.5 for macOS (ZIP to build)][archive-macos]**
+**[Download Bief 0.4.6 for macOS (ZIP to build)][archive-macos]**
 
 1. Unzip the archive and open **Install.command**. If Apple’s tools are missing, accept their installation (**Install.command** asks in French; press **Return** to say yes), then run **Install.command** again. Apple may ask for an administrator account.
 2. The script installs **Bief.app** in your personal Applications folder and opens it.
@@ -111,6 +111,30 @@ Two features go further, and you should know what they do:
 
 Everything Bief writes is in `~/Library/Application Support/io.github.oradixx.M5Bar/`: `usage-history.json`, `payments.json`, `plan-prices.json`, `custom-providers.json` and `status.json` (see below). The folder is named after the app's bundle identifier, so a differently packaged edition writes to its own folder.
 
+## Tasks from your phone
+
+Off by default. In **Project tasks…**, click the tray button at the bottom of the sidebar and choose a folder that your Mac and phone both sync, for example a new folder in iCloud Drive, or one shared with Syncthing. Use an empty folder dedicated to this.
+
+- Each `.txt` file in that folder (not in subfolders) becomes one task in a project called **Inbox** (**Boîte de réception** in French). Line breaks become spaces.
+- Bief looks every 30 seconds while it is running, and when you open the tasks window. It waits until a file has been untouched for a few seconds and, with iCloud Drive, until it is downloaded.
+- The file is deleted only after the task is saved. The same file seen twice is not added twice.
+- Empty files, files over 8 KB and files that are not readable UTF-8 text stay in the folder, and the tasks window says how many.
+- Point only one Mac at a given folder, or both may import the same file.
+
+### iOS Shortcut (iCloud Drive)
+
+These steps describe Apple’s Shortcuts app; labels may differ between iOS versions, and the shortcut has not been tested on an iPhone by this project.
+
+1. On the Mac, create a folder such as `Bief Inbox` in iCloud Drive and select it in Bief. On the iPhone, check that it shows up in **Files → iCloud Drive**.
+2. In **Shortcuts**, tap **+** and name the shortcut **New task**.
+3. Add **Ask for Input**: type **Text**, prompt `Task?`.
+4. Add **Format Date**: date **Current Date**, format **Custom**, `yyyyMMdd-HHmmss`.
+5. Add **Save File** and set its input to **Provided Input**. Turn **Ask Where to Save** off, pick the `Bief Inbox` folder, and set **Subpath** to `task-`, the **Formatted Date** variable, then `.txt`.
+6. Run it once and allow the access it asks for. The file should appear in the folder, then turn into a task on the Mac.
+7. Optionally, add it to the Home Screen, a widget, the Action button, or say its name to Siri.
+
+With Syncthing, share the folder with a Syncthing client on the phone and save into that folder from the same shortcut.
+
 ## Scripts and agents
 
 After each reading, Bief writes `status.json` in that folder (atomically, mode `0600`, no server and no daemon). It holds, per provider, its id and name, state (`ready`, `signedOut`, `failed`, `loading`, `idle`), plan, reading date and quota windows (`usedPercent`, `resetsAt`). It never contains a key, token, path, server address or error message. **Réglages → Affichage** can turn the file off, and adds, only if you tick them, your monthly budget amounts (`budget`) and local model status (`localModels`). Unknown values are omitted, never `null`. The `version` field changes when the schema breaks.
@@ -162,4 +186,4 @@ Bief’s code is available under the [MIT License](LICENSE), including the code 
 
 Provider icons come from [OpenUsage](https://github.com/robinebers/openusage) and the [Mistral Vibe repository](https://github.com/mistralai/mistral-vibe). See [icon sources and notices](Notices/README.md). Bief is an independent app, not affiliated with or endorsed by these projects or providers. Names and logos belong to their owners.
 
-[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.4.5/Bief-0.4.5-installation.zip
+[archive-macos]: https://github.com/Oradixx/Bief/releases/download/v0.4.6/Bief-0.4.6-installation.zip

@@ -119,6 +119,7 @@ final class Bief: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        tasksStore.restoreInbox()
         keyRequestObserver = NotificationCenter.default.publisher(for: .openRouterKeyRequested)
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.showSettings(.providers) }
         budget.following = { [weak accounts] in accounts?.enabled.map(\.rawValue) ?? [] }
@@ -299,6 +300,7 @@ final class Bief: NSObject, NSApplicationDelegate {
     private func showTasks() {
         panel.performClose(nil)
         tasksStore.reloadIfChanged()
+        tasksStore.checkInbox()
         if tasksWindow == nil {
             let content = ProjectTasksView(store: tasksStore)
             let w = NSWindow(contentViewController: NSHostingController(rootView: content))
