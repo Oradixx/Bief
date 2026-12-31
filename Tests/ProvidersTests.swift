@@ -232,7 +232,8 @@ struct ProvidersTests {
         func fake(open: String, account: String) -> URL {
             let vibe = client("vibe", "exit 9")
             let source = client("vibe-app-server", server([
-                ("\"initialize\"", #"{"id":1,"result":{}}"#),
+                // Sans ce point d'entrée, Vibe ne lit pas la connexion par navigateur : le faux serveur ne répond pas.
+                ("\"entrypoint\":\"programmatic\"", #"{"id":1,"result":{}}"#),
                 ("session\\/start", open),
                 ("account\\/read", #"{"id":3,"result":{"account":"# + account + "}}"),
             ]))
