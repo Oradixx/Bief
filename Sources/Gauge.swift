@@ -106,7 +106,7 @@ let gaugeLogoScale: [Provider: CGFloat] = [.copilot: 1.06, .mistral: 1.08, .kiro
 
 struct GaugeLogo: View {
     let provider: Provider
-    var size: CGFloat = 14.5
+    var size: CGFloat = 14  // pair en pixels à 1× et 2× pour rester centré dans le cadre de 26 pt
     var body: some View {
         let s = size * (gaugeLogoScale[provider] ?? provider.addedGaugeScale ?? 1)
         Group {
