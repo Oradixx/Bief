@@ -32,7 +32,7 @@ The budget view pairs paid plans with a peak weekly quota reading when at least 
 
 The Project tasks window puts projects with the most open tasks first. Scan imports project folders from T3 Code, Codex and Claude Code without modifying those tools. Bief and coding agents can read and update one local `tasks.json` file. For scripts, agents and status bars, `Bief --json` prints the latest saved quota snapshot. Add `--refresh` to check providers first.
 
-Free, open source native macOS app. Invite readers to fork Bief and adapt it to their workflow. Keep the MIT License text and Copyright (c) 2026 Oradixx with copies or substantial portions of the code. Third-party assets retain their own terms.
+Free, open source native macOS app. Invite readers to fork Bief and adapt it to their workflow. Keep the MIT License text and Copyright (c) 2027 Oradixx with copies or substantial portions of the code. Third-party assets retain their own terms.
 
 Bief uses selected clients and their existing sessions. Readings and budget stay on the Mac. No Bief account or telemetry. Enabled clients can contact their services.
 
